@@ -43,7 +43,7 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
-import { learn as learnGlyphs, predict as predictLocal, isLive as readerIsLive, recordLive, recordShadow } from './captcha-reader'
+import { mayAnswer as readerMayAnswer, readLocal, recordLive, recordShadow } from './captcha-reader'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -369,6 +369,7 @@ export async function getCaptchaToken(
   site: CaptchaSite = BILLING_CAPTCHA,
 ): Promise<string> {
   let why = '' // the last reason an attempt failed: said in the final error, so «after 3 attempts» is never the whole story
+  let localRefused = false // the site refused the local reader's answer once in this request: the rest of it goes to the model, never back to the reader
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     // 1. PoW challenge
     onPhase?.('captcha_pow', attempt === 0 ? 'Solving proof-of-work challenge…' : `Retrying PoW (attempt ${attempt + 1})…`)
@@ -440,15 +441,15 @@ export async function getCaptchaToken(
         const known = recallPicture(key)
         let reading: CaptchaReading
         let via: 'memory' | 'local' | 'model' = 'model'
-        // the LOCAL reader (core/captcha-reader): it reads the picture too; it answers on its own only once it has proven itself (lib/captcha-reader), otherwise it just watches
-        const local = known ? null : predictLocal(analyze.challenge.imageBase64)
+        // the LOCAL reader (lib/captcha-ocr, 8 to 15 ms): it reads the picture too; it answers on its own only once it has proven itself and is not braked (lib/captcha-reader), otherwise it just watches
+        const local = known || localRefused ? null : await readLocal(analyze.challenge.imageBase64)
         if (known) {
           reading = { answer: known.answer, expr: known.expr }
           via = 'memory'
           noteMemoryHit(key)
           countCaptcha('memory_hits')
           console.log(`[captcha] picture known: ${known.expr ?? '(number)'} → answer=${known.answer} (no model call)`)
-        } else if (local && local.confident && readerIsLive()) {
+        } else if (local && readerMayAnswer()) {
           reading = { answer: local.answer, expr: local.expr }
           via = 'local'
           countCaptcha('local_used')
@@ -483,13 +484,12 @@ export async function getCaptchaToken(
           console.log('[captcha] math captcha SOLVED → token received')
           // only an answer the SITE accepted is kept (and learned from): a misreading never enters the memory or the reader
           if (via !== 'memory') {
-            if (via === 'model') countCaptcha('accepted_model')
+            countCaptcha(via === 'model' ? 'accepted_model' : 'accepted_local')
             rememberPicture(key, site.action, analyze.challenge.imageBase64, answer, reading.expr)
-            learnGlyphs(key, analyze.challenge.imageBase64, reading.expr)
           }
           if (via === 'local') recordLive(true)
-          // SHADOW: the reader was sure and a model answered; the site's verdict says which was right
-          if (via === 'model' && local && local.confident) recordShadow(local.answer === answer)
+          // SHADOW: a model answered while the reader also read the picture; the site's verdict says whether the reader would have been right
+          if (via === 'model' && local) recordShadow(local.answer === answer)
           return result.token
         }
         if (via === 'memory') {
@@ -497,6 +497,7 @@ export async function getCaptchaToken(
           countCaptcha('refused_remembered')
         } else if (via === 'local') {
           recordLive(false)
+          localRefused = true
           countCaptcha('refused_local')
         } else {
           countCaptcha('refused_model')

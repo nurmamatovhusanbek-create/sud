@@ -7,7 +7,7 @@ import { getDb } from './db'
  *
  *  - A picture is known by the SHA-256 of its bytes. Asked again (the site re-serving a picture, a retry of the same challenge) it is answered from here with no
  *    model call. Measured Nov 2026 on recaptcha.sud.uz: 48 pictures in a row were 48 different files (random font, colours, noise), so an exact repeat is the rare
- *    case; the memory's main worth is the labelled collection (picture + expression + verified answer) a local reader can be trained from.
+ *    case; the memory's main worth is the labelled collection (picture + expression + verified answer) a local reader can be fine-tuned from.
  *  - Only an answer the SITE ACCEPTED is kept (`remember` is called after the token came back), so a misreading never enters. A remembered answer the site REFUSES is
  *    forgotten at once (`forget`).
  *  - The counters (model calls, memory hits, refusals) live in `meta` so Settings can show what the memory saved.
@@ -62,16 +62,16 @@ export function noteHit(key: string, now = Date.now()): void {
 
 // ---- the counters -------------------------------------------------------------------------------------------------------------------
 
-export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model' | 'local_used' | 'refused_local'
+export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model' | 'local_used' | 'refused_local' | 'accepted_local'
 const META = 'captcha_counters'
 
 function readCounters(): Record<Counter, number> {
   try {
     const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
     const j = r ? (JSON.parse(String(r.v)) as Partial<Record<Counter, number>>) : {}
-    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0, local_used: j.local_used ?? 0, refused_local: j.refused_local ?? 0 }
+    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0, local_used: j.local_used ?? 0, refused_local: j.refused_local ?? 0, accepted_local: j.accepted_local ?? 0 }
   } catch {
-    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0, local_used: 0, refused_local: 0 }
+    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0, local_used: 0, refused_local: 0, accepted_local: 0 }
   }
 }
 

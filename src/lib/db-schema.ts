@@ -113,11 +113,18 @@ CREATE TABLE captcha_solved (
 `,
   },
   {
-    // the characters the LOCAL captcha reader has learned (lib/captcha-reader): one labelled feature vector per character of a picture the site accepted
+    // the first local reader (a nearest-neighbour matcher on character shapes) was replaced by a pre-trained ONNX model (lib/captcha-ocr): its table has no use
     v: 8,
     sql: `
 CREATE TABLE captcha_glyphs (id INTEGER PRIMARY KEY AUTOINCREMENT, ch TEXT NOT NULL, vec BLOB NOT NULL, sha TEXT NOT NULL);
 CREATE INDEX captcha_glyphs_by_sha ON captcha_glyphs (sha);
+`,
+  },
+  {
+    v: 9,
+    sql: `
+DROP INDEX IF EXISTS captcha_glyphs_by_sha;
+DROP TABLE IF EXISTS captcha_glyphs;
 `,
   },
 ]

@@ -60,21 +60,12 @@ const { readExpression, readCaptchaReply } = await import('@/core/captcha')
 const { getCaptchaToken } = await import('../billing')
 const mem = await import('../captcha-memory')
 const reader = await import('../captcha-reader')
-const { decodePng } = await import('../captcha-png')
-const { encodePng } = await import('../vlm-test-image')
-const { synthPicture, randomExpr, rng } = await import('@/core/__tests__/captcha-synth')
-const truthOf = (expr: string): number => Function(`return ${expr.replace('×', '*')}`)() as number
-/** a real PNG of a synthetic captcha (grey, 8 bit) as base64 */
-const pngOf = (expr: string, seed: number): string => {
-  const px = synthPicture(expr, seed)
-  const g = new Uint8Array(px.w * px.h)
-  for (let i = 0; i < g.length; i++) g[i] = px.rgb[i * 3]
-  return encodePng(px.w, px.h, g).toString('base64')
-}
+const fix = (name: string): string => fs.readFileSync(path.join(import.meta.dir, 'fixtures', 'captcha', name)).toString('base64')
 
 const png = (n: number) => Buffer.from(`not-a-real-png-${n}`).toString('base64') // the memory only hashes the bytes
 
 beforeEach(() => {
+  reader.resetReaderForTests()
   pictures = []
   truth = new Map()
   modelReply = '7-3'
@@ -176,78 +167,49 @@ describe('how often a token comes without a picture', () => {
   })
 })
 
-
-describe('the local reader: learning, shadow, live', () => {
-  test('a PNG is decoded to the same pixels it was made from', () => {
-    const px = synthPicture('7-3', 5)
-    const g = new Uint8Array(px.w * px.h)
-    for (let i = 0; i < g.length; i++) g[i] = px.rgb[i * 3]
-    const back = decodePng(encodePng(px.w, px.h, g))
-    expect(back).not.toBeNull()
-    expect([back!.w, back!.h]).toEqual([px.w, px.h])
-    expect(Buffer.from(back!.rgb).equals(Buffer.from(px.rgb))).toBe(true)
-    expect(decodePng(Buffer.from('not a png'))).toBeNull()
-  })
-
-  test('it learns only from pictures the site accepted, labelled with the expression; no examples means no answer', () => {
-    reader.resetReaderCacheForTests()
-    expect(reader.predict(pngOf('7-3', 1))).toBeNull() // nothing learned yet
-    expect(reader.readerStatus().mode).toBe('learning')
-    const r = rng(42)
-    let stored = 0
-    for (let i = 0; i < 170; i++) {
-      const expr = randomExpr(r)
-      stored += reader.learn(`syn${i}`, pngOf(expr, 2000 + i), expr) > 0 ? 1 : 0
-    }
-    expect(stored).toBeGreaterThanOrEqual(150)
-    expect(reader.learn('syn0', pngOf('1+1', 1), '1+1')).toBe(0) // a picture that already taught it teaches nothing twice
-    expect(reader.learn('x', pngOf('1+1', 1), null)).toBe(0) // no expression, no label
-    expect(reader.readerStatus()).toMatchObject({ mode: 'shadow' })
-    const got = reader.predict(pngOf('6+9', 777_777))
-    expect(got?.expr).toBe('6+9')
-    expect(got?.answer).toBe(15)
-  })
-
-  test('it goes LIVE only after enough confident readings were right, and drops back to SHADOW when its answers are refused', () => {
-    expect(reader.isLive()).toBe(false)
-    for (let i = 0; i < 59; i++) reader.recordShadow(true)
-    expect(reader.isLive()).toBe(false) // 59 is not enough
-    reader.recordShadow(true)
-    expect(reader.isLive()).toBe(true)
-    // refused answers: 18 accepted, 4 refused = 82 % of 22 < 90 %
-    for (let i = 0; i < 18; i++) reader.recordLive(true)
-    expect(reader.isLive()).toBe(true)
-    for (let i = 0; i < 4; i++) reader.recordLive(false)
-    expect(reader.isLive()).toBe(false)
-    expect(reader.readerStatus().shadowReadings).toBe(0) // it must prove itself again
-  })
-
-  test('in SHADOW the model still answers and the reader is only compared; in LIVE the model is not asked at all', async () => {
-    // SHADOW: the model's answer is right, the reader's reading is compared with it
-    const a = pngOf('8-5', 31_000)
-    truth.set(a, 3)
+describe('the local reader in a token request', () => {
+  const goLive = (): void => {
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
+  }
+  test('in SHADOW the model answers and the reader is only compared with the answer the site accepted', async () => {
+    const a = fix('4minus3.png')
+    truth.set(a, 1)
     pictures = [a]
-    modelReply = '8-5'
-    const before = reader.readerStatus().shadowReadings
+    modelReply = '4-3'
     expect(await getCaptchaToken(1)).toBe('tok-ok')
     expect(modelCalls).toBe(1)
-    expect(reader.readerStatus().shadowReadings).toBe(before + 1)
-    // LIVE: switch it on the honest way, then a picture is answered with no model call
-    for (let i = 0; i < 60; i++) reader.recordShadow(true)
-    expect(reader.isLive()).toBe(true)
-    const b = pngOf('9+4', 32_000)
-    truth.set(b, 13)
-    pictures = [b]
-    modelReply = '1+1' // were the model asked, it would answer wrongly
-    modelCalls = 0
+    expect((await reader.readerStatus()).shadowReadings).toBe(1)
+  })
+
+  test('in LIVE the reader answers first and the model is not asked at all', async () => {
+    goLive()
+    const a = fix('2plus6.png')
+    truth.set(a, 8)
+    pictures = [a]
+    modelReply = '9+9' // were the model asked, it would answer wrongly
+    const before = mem.captchaStats()
     expect(await getCaptchaToken(1)).toBe('tok-ok')
     expect(modelCalls).toBe(0)
-    expect(mem.captchaStats().local_used).toBeGreaterThanOrEqual(1)
-    // and a reader answer the site refuses is counted against it
-    const c = pngOf('3+4', 33_000)
-    truth.set(c, 99) // the site wants something else
-    pictures = [c, c, c]
-    await getCaptchaToken(1).catch(() => {})
-    expect(mem.captchaStats().refused_local).toBeGreaterThanOrEqual(1)
+    const after = mem.captchaStats()
+    expect(after.local_used).toBe(before.local_used + 1)
+    expect(after.accepted_local).toBe(before.accepted_local + 1)
+    expect(mem.recall(mem.pictureKey(a))?.answer).toBe(8) // kept, labelled, for later fine-tuning
+  })
+
+  test('after ONE refused local answer the rest of the request goes to the model, never back to the reader', async () => {
+    goLive()
+    const bad = fix('8minus7-misread.png') // read as 8-1; the site wants 1
+    const good = fix('9plus1.png') // the reader would read this one right
+    truth.set(bad, 1)
+    truth.set(good, 10)
+    pictures = [bad, good]
+    modelReply = '9+1'
+    const before = mem.captchaStats()
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(1) // only the second attempt, and only because the first local answer was refused
+    const after = mem.captchaStats()
+    expect(after.refused_local).toBe(before.refused_local + 1)
+    expect(after.local_used).toBe(before.local_used + 1)
+    expect(after.accepted_model).toBe(before.accepted_model + 1)
   })
 })

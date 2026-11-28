@@ -1,5 +1,5 @@
 import zlib from 'node:zlib'
-import type { Pixels } from '@/core/captcha-reader'
+import type { Pixels } from '@/core/captcha-ocr'
 
 /**
  * The pictures of recaptcha.sud.uz are 8-bit PNGs (RGB, 280×80). This reads such a PNG (no interlacing; grey, RGB or RGBA) into RGB bytes with zlib alone, so

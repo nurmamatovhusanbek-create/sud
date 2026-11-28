@@ -27,6 +27,7 @@
     "jszip": "^3.10.1",
     "lucide-react": "^0.525.0",
     "next": "16.4.6",
+    "onnxruntime-node": "1.31.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "socks-proxy-agent": "^8.0.5",

@@ -1,45 +1,54 @@
 import 'server-only'
 import { getDb } from './db'
-import { decodePng } from './captcha-png'
-import { addToLibrary, emptyLibrary, labelled, readPicture, VEC_LEN, type Library, type LocalReading } from '@/core/captcha-reader'
+import { ocrEngine, ocrFailure, ocrPredict } from './captcha-ocr'
+import type { OcrReading } from '@/core/captcha-ocr'
 
 /**
- * The local captcha reader's SERVER side: the labelled characters in SQLite, the in-memory example set, and the GATE that decides whether the reader may answer.
+ * The GATE of the local captcha reader (the reading itself is lib/captcha-ocr): when it may answer on its own, and when it must stop.
  *
- *  1. LEARNING. Every picture the site accepted an answer for (with the expression a model, or this reader, read) is cut into characters; when the number of
- *     pieces equals the number of characters in the expression, each piece is stored with its character. Nothing the site refused is ever learned.
- *  2. SHADOW. While the reader has not proven itself it only WATCHES: for each picture it reads, a model reads it too, and once the site has accepted the model's
- *     answer the two are compared. A reading the reader was SURE about (every character trusted) is counted right or wrong.
- *  3. LIVE. When there are enough examples and the last confident readings were right at least 98 % of the time, the reader answers on its own, for confident
- *     readings only; everything else still goes to the model. If its live answers start to be refused (under 90 % of the last 20 or more) it drops back to
- *     SHADOW and has to qualify again. So a bad reader costs a few refused attempts, never a lasting problem.
+ *  1. SHADOW. At first the reader only WATCHES: for every picture it reads, the model reads it too, and once the site has accepted the model's answer the two are
+ *     compared. This costs the model calls the reader is meant to save, but only until there is evidence.
+ *  2. LIVE. After `MIN_SHADOW` comparisons with at least `GO_LIVE` of them right, the reader sends its own answer first. A wrong answer is cheap (the site
+ *     refuses it, the next picture is asked for) and the model is still the fallback, so the bar is «clearly better than nothing», not «perfect».
+ *  3. BRAKES, because the site's reaction to wrong answers is not known:
+ *      - after ONE refusal in a token request the rest of that request goes to the model (the caller does this);
+ *      - at most `HOURLY_CAP` refused local answers in any hour: past that the reader is paused until the hour has passed;
+ *      - `STREAK` refusals in a row (a sudden change in the pictures, or a sign the site is unhappy) pause it for `PAUSE_MS`;
+ *      - if fewer than `LIVE_FLOOR` of its last 20 or more live answers were accepted, it drops back to SHADOW and has to qualify again.
+ *     A paused or demoted reader costs nothing: the model answers as it did before the reader existed.
  */
 
-export const MIN_PICTURES = 150 // pictures learned from, before the reader may go live
-export const MIN_SHADOW = 60 // confident shadow readings before the reader may go live
-export const SHADOW_ACCURACY = 0.98
-export const LIVE_FLOOR = 0.9
-export const LIVE_MIN = 20
+export const MIN_SHADOW = 40 // comparisons with the model's accepted answers before the reader may go live
+export const GO_LIVE = 0.55 // share of those the reader must have right
+export const LIVE_FLOOR = 0.4 // below this share of accepted live answers it drops back to shadow
+export const LIVE_MIN = 20 // live answers needed before that judgement
+export const HOURLY_CAP = 20 // refused local answers per hour
+export const STREAK = 5 // refusals in a row that pause it
+export const PAUSE_MS = 30 * 60 * 1000
+const HOUR = 60 * 60 * 1000
 const SHADOW_WINDOW = 200
 const LIVE_WINDOW = 50
-export const MAX_GLYPHS = 30_000
-
-let cache: Library | null = null
 const META = 'captcha_reader'
 
 interface State {
-  shadow: number[] // 1 = a confident reading was right, 0 = wrong; the last SHADOW_WINDOW
-  live: number[] // the same for live answers
+  shadow: number[] // 1 = the reader's answer equalled the accepted one; the last SHADOW_WINDOW
+  live: number[] // 1 = a live answer was accepted by the site; the last LIVE_WINDOW
   liveOn: boolean
+  refused: number[] // timestamps of refused live answers (the last hour matters)
+  streak: number // refusals in a row
+  pausedUntil: number
 }
+
+const fresh = (): State => ({ shadow: [], live: [], liveOn: false, refused: [], streak: 0, pausedUntil: 0 })
 
 function readState(): State {
   try {
     const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
     const j = r ? (JSON.parse(String(r.v)) as Partial<State>) : {}
-    return { shadow: Array.isArray(j.shadow) ? j.shadow : [], live: Array.isArray(j.live) ? j.live : [], liveOn: !!j.liveOn }
+    const nums = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n) => typeof n === 'number') : [])
+    return { shadow: nums(j.shadow), live: nums(j.live), liveOn: !!j.liveOn, refused: nums(j.refused), streak: Number(j.streak) || 0, pausedUntil: Number(j.pausedUntil) || 0 }
   } catch {
-    return { shadow: [], live: [], liveOn: false }
+    return fresh()
   }
 }
 
@@ -52,103 +61,45 @@ function writeState(s: State): void {
 }
 
 const rate = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
+const recent = (s: State, now: number): number[] => s.refused.filter((t) => now - t < HOUR)
 
-/** the example set, loaded once and kept in memory (a few megabytes at the cap) */
-function library(): Library {
-  if (cache) return cache
-  let lib = emptyLibrary()
-  try {
-    const rows = getDb().prepare('SELECT ch, vec FROM captcha_glyphs ORDER BY id').all() as Array<{ ch: string; vec: Uint8Array }>
-    const chs: string[] = []
-    const vec = new Uint8Array(rows.length * VEC_LEN)
-    rows.forEach((r, i) => {
-      const v = Buffer.from(r.vec)
-      if (v.length !== VEC_LEN) return
-      chs.push(String(r.ch))
-      vec.set(v, i * VEC_LEN)
-    })
-    lib = { ch: chs, vec: vec.subarray(0, chs.length * VEC_LEN) }
-  } catch {
-    /* an unreadable table is an empty reader */
-  }
-  cache = lib
-  return lib
+/** The reader's reading of a picture (null when it cannot read it or cannot run). Never throws. */
+export const readLocal = (pngBase64: string): Promise<OcrReading | null> => ocrPredict(pngBase64)
+
+/** may the reader send its own answer now */
+export function mayAnswer(now = Date.now()): boolean {
+  const s = readState()
+  return s.liveOn && now >= s.pausedUntil && recent(s, now).length < HOURLY_CAP
 }
 
-export function resetReaderCacheForTests(): void {
-  cache = null
-}
-
-/** Learn from a picture the site accepted: store its characters, labelled. Returns how many were stored (0 when the picture did not split as the expression says). */
-export function learn(sha: string, pngBase64: string, expr: string | null): number {
-  if (!expr) return 0
-  try {
-    const px = decodePng(Buffer.from(pngBase64, 'base64'))
-    if (!px) return 0
-    const parts = labelled(px, expr)
-    if (!parts) return 0
-    const db = getDb()
-    if (db.prepare('SELECT 1 AS x FROM captcha_glyphs WHERE sha = ? LIMIT 1').get(sha)) return 0 // this picture already taught it
-    const ins = db.prepare('INSERT INTO captcha_glyphs (ch, vec, sha) VALUES (?, ?, ?)')
-    let lib = library()
-    for (const p of parts) {
-      ins.run(p.ch, Buffer.from(p.v), sha)
-      lib = addToLibrary(lib, p.ch, p.v)
-    }
-    cache = lib
-    // a bounded set: the oldest examples go first
-    const n = Number((db.prepare('SELECT COUNT(*) AS n FROM captcha_glyphs').get() as { n: number }).n)
-    if (n > MAX_GLYPHS) {
-      db.prepare('DELETE FROM captcha_glyphs WHERE id IN (SELECT id FROM captcha_glyphs ORDER BY id ASC LIMIT ?)').run(n - MAX_GLYPHS)
-      cache = null
-    }
-    return parts.length
-  } catch {
-    return 0
-  }
-}
-
-/** The reader's reading of a picture, or null when it cannot read it. */
-export function predict(pngBase64: string): LocalReading | null {
-  try {
-    const lib = library()
-    if (lib.ch.length < 30) return null // too few examples to say anything
-    const px = decodePng(Buffer.from(pngBase64, 'base64'))
-    return px ? readPicture(px, lib) : null
-  } catch {
-    return null
-  }
-}
-
-export function pictureCount(): number {
-  try {
-    return Number((getDb().prepare('SELECT COUNT(DISTINCT sha) AS n FROM captcha_glyphs').get() as { n: number }).n)
-  } catch {
-    return 0
-  }
-}
-
-/** may the reader answer on its own now */
-export function isLive(): boolean {
-  return readState().liveOn
-}
-
-/** SHADOW: a confident reading was compared with the answer the site accepted. May switch the reader live. */
+/** SHADOW: the reader's answer was compared with the answer the site accepted. May switch the reader live. */
 export function recordShadow(correct: boolean): void {
   const s = readState()
   s.shadow = [...s.shadow, correct ? 1 : 0].slice(-SHADOW_WINDOW)
-  if (!s.liveOn && s.shadow.length >= MIN_SHADOW && rate(s.shadow) >= SHADOW_ACCURACY && pictureCount() >= MIN_PICTURES) {
+  if (!s.liveOn && s.shadow.length >= MIN_SHADOW && rate(s.shadow) >= GO_LIVE) {
     s.liveOn = true
     s.live = []
-    console.log(`[captcha] local reader is LIVE: ${s.shadow.length} confident readings, ${Math.round(rate(s.shadow) * 100)} % right, ${pictureCount()} pictures learned`)
+    s.streak = 0
+    console.log(`[captcha] local reader is LIVE: ${s.shadow.length} comparisons, ${Math.round(rate(s.shadow) * 100)} % right`)
   }
   writeState(s)
 }
 
-/** LIVE: the reader's own answer was accepted (true) or refused (false). Drops back to SHADOW when it is refused too often. */
-export function recordLive(accepted: boolean): void {
+/** LIVE: the reader's own answer was accepted (true) or refused (false) by the site. Applies the brakes. */
+export function recordLive(accepted: boolean, now = Date.now()): void {
   const s = readState()
   s.live = [...s.live, accepted ? 1 : 0].slice(-LIVE_WINDOW)
+  if (accepted) {
+    s.streak = 0
+  } else {
+    s.refused = [...recent(s, now), now]
+    s.streak++
+    if (s.streak >= STREAK) {
+      s.pausedUntil = now + PAUSE_MS
+      s.streak = 0
+      console.error(`[captcha] local reader PAUSED for ${Math.round(PAUSE_MS / 60000)} min: ${STREAK} refused answers in a row`)
+    }
+  }
   if (s.liveOn && s.live.length >= LIVE_MIN && rate(s.live) < LIVE_FLOOR) {
     s.liveOn = false
     s.shadow = [] // it must prove itself again
@@ -158,28 +109,48 @@ export function recordLive(accepted: boolean): void {
 }
 
 export interface ReaderStatus {
-  mode: 'learning' | 'shadow' | 'live'
-  pictures: number
-  glyphs: number
+  mode: 'unavailable' | 'shadow' | 'live' | 'paused'
+  /** why it cannot run, when it cannot */
+  problem: string | null
   shadowReadings: number
   shadowAccuracy: number
   liveAnswers: number
   liveAccuracy: number
+  /** refused live answers in the last hour, and the cap */
+  refusedLastHour: number
+  hourlyCap: number
   /** what must still happen before it can go live, in words */
   need: string[]
 }
 
-export function readerStatus(): ReaderStatus {
+export async function readerStatus(now = Date.now()): Promise<ReaderStatus> {
+  const engine = await ocrEngine()
   const s = readState()
-  const pictures = pictureCount()
-  const glyphs = library().ch.length
-  const mode: ReaderStatus['mode'] = s.liveOn ? 'live' : pictures >= 30 ? 'shadow' : 'learning'
+  const refusedLastHour = recent(s, now).length
+  const paused = now < s.pausedUntil || refusedLastHour >= HOURLY_CAP
+  const mode: ReaderStatus['mode'] = !engine ? 'unavailable' : !s.liveOn ? 'shadow' : paused ? 'paused' : 'live'
   const need: string[] = []
-  if (!s.liveOn) {
-    if (pictures < MIN_PICTURES) need.push(`yana ${MIN_PICTURES - pictures} ta rasm oʻrganishi kerak`)
-    if (s.shadow.length < MIN_SHADOW) need.push(`yana ${MIN_SHADOW - s.shadow.length} ta ishonchli oʻqish sinovi kerak`)
-    else if (rate(s.shadow) < SHADOW_ACCURACY) need.push(`aniqligi ${Math.round(rate(s.shadow) * 100)} %: ${Math.round(SHADOW_ACCURACY * 100)} % kerak`)
+  if (engine && !s.liveOn) {
+    if (s.shadow.length < MIN_SHADOW) need.push(`yana ${MIN_SHADOW - s.shadow.length} ta solishtirish kerak`)
+    else if (rate(s.shadow) < GO_LIVE) need.push(`aniqligi ${Math.round(rate(s.shadow) * 100)} %: ${Math.round(GO_LIVE * 100)} % kerak`)
   }
-  return { mode, pictures, glyphs, shadowReadings: s.shadow.length, shadowAccuracy: Math.round(rate(s.shadow) * 100), liveAnswers: s.live.length, liveAccuracy: Math.round(rate(s.live) * 100), need }
+  return {
+    mode,
+    problem: engine ? null : ocrFailure(),
+    shadowReadings: s.shadow.length,
+    shadowAccuracy: Math.round(rate(s.shadow) * 100),
+    liveAnswers: s.live.length,
+    liveAccuracy: Math.round(rate(s.live) * 100),
+    refusedLastHour,
+    hourlyCap: HOURLY_CAP,
+    need,
+  }
 }
 
+export function resetReaderForTests(): void {
+  try {
+    getDb().prepare('DELETE FROM meta WHERE k = ?').run(META)
+  } catch {
+    /* ignore */
+  }
+}

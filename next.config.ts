@@ -44,6 +44,8 @@ const securityHeaders = [
 // This repo maintains AGENTS.md itself; the option is typed only in the newer Next, hence the widening.
 const nextConfig: NextConfig & { agentRules?: boolean } = {
   output: "standalone",
+  // the local captcha reader loads this native module (lib/captcha-ocr); it must stay outside the bundle
+  serverExternalPackages: ["onnxruntime-node"],
   // the app uses no next/image: nothing to optimise, nothing to expose (src/proxy.ts also answers 404 for /_next/image)
   images: { unoptimized: true },
   poweredByHeader: false,
@@ -92,6 +94,8 @@ const nextConfig: NextConfig & { agentRules?: boolean } = {
   // request time. Trace them into the standalone build so the route can find
   // them in production (dev reads straight from the project tree).
   outputFileTracingIncludes: {
+    // the local captcha reader's model (read by lib/captcha-ocr from models/captcha); every route that can ask for a captcha token needs it
+    "/api/**/*": ["./models/captcha/*.onnx"],
     "/api/documents/generate": ["./src/lib/documents/templates/*.docx"],
     "/api/documents/generate-bulk": ["./src/lib/documents/templates/*.docx"],
     "/api/pretenzia/generate": [

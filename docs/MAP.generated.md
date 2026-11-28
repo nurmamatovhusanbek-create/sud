@@ -85,8 +85,8 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bill-rows.ts` | api/bills/export/route, api/bills/query/route, components/sections/bills.tsx, lib/api-types.ts, lib/bill-cases.ts, lib/bills-store.ts, lib/db-import.ts | core/__tests__/bill-rows.test.ts, lib/__tests__/bills-store.test.ts |
 | `billing-format.ts` | api/bills/export/route, api/court-cases/route, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/overview.tsx, core/bill-cases.ts, +5 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts, server/__tests__/case-by-number.test.ts |
 | `brand-mark.ts` | components/proto/brand-mark.tsx, lib/print.ts, lib/report/render-ink.ts, lib/report/render.ts | core/__tests__/brand-mark.test.ts |
-| `captcha-reader.ts` | lib/captcha-png.ts, lib/captcha-reader.ts | core/__tests__/captcha-reader.test.ts, core/__tests__/captcha-synth.ts |
-| `captcha.ts` | core/captcha-reader.ts, lib/billing.ts | lib/__tests__/captcha-memory.test.ts |
+| `captcha-ocr.ts` | lib/captcha-ocr.ts, lib/captcha-png.ts, lib/captcha-reader.ts | core/__tests__/captcha-ocr.test.ts |
+| `captcha.ts` | core/captcha-ocr.ts, lib/billing.ts | lib/__tests__/captcha-memory.test.ts |
 | `case-freeze.ts` | lib/served-case.ts | core/__tests__/case-freeze.test.ts |
 | `case-number.ts` | lib/case-store.ts, lib/db-buckets.ts, lib/stats.ts | core/__tests__/case-number.test.ts |
 | `case-status.ts` | components/sections/cases.tsx, components/sections/found-cases.tsx, core/case-freeze.ts, core/classify.ts, core/public-orders.ts, lib/case-store.ts, lib/watch.ts | core/__tests__/case-status.test.ts |
@@ -151,8 +151,9 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bot-link.ts` | api/settings/bot-link/route, instrumentation.ts | lib/__tests__/bot-link.test.ts |
 | `cache.ts` | components/sections/overview.tsx, components/shell/app-shell.tsx, hooks/use-resource.ts, lib/hard-refresh.ts, lib/registry.ts, lib/report/generate.ts | lib/__tests__/storage-quota.test.ts |
 | `captcha-memory.ts` | api/settings/vlm/route, lib/billing.ts | lib/__tests__/captcha-memory.test.ts |
-| `captcha-png.ts` | lib/captcha-reader.ts | lib/__tests__/captcha-memory.test.ts |
-| `captcha-reader.ts` | api/settings/vlm/route, lib/billing.ts | lib/__tests__/captcha-memory.test.ts |
+| `captcha-ocr.ts` | lib/captcha-reader.ts | lib/__tests__/captcha-reader.test.ts |
+| `captcha-png.ts` | lib/captcha-ocr.ts | lib/__tests__/captcha-reader.test.ts |
+| `captcha-reader.ts` | api/settings/vlm/route, lib/billing.ts | lib/__tests__/captcha-memory.test.ts, lib/__tests__/captcha-reader.test.ts |
 | `case-store.ts` | api/found-cases/route, lib/api-types.ts, lib/auto-backup.ts, lib/bill-cases.ts, lib/court-case.ts, lib/db-buckets.ts, lib/served-case.ts, +1 | lib/__tests__/auto-backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/stats-found.test.ts |
 | `cf-worker-pool.ts` | api/settings/health/route, api/settings/workers/route, lib/health-registry.ts, lib/net/worker-fetch.ts, lib/orginfo.ts | lib/__tests__/captcha-memory.test.ts, lib/__tests__/case-instances.test.ts, lib/__tests__/case-lean.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/company-facts.test.ts, lib/__tests__/health-store.test.ts, lib/__tests__/snapshot-routes.test.ts, lib/__tests__/upcoming-appeal.test.ts |
 | `chamber.ts` | lib/rating-service.ts, lib/stats.ts, sources/index.ts | lib/__tests__/company-facts.test.ts, lib/__tests__/stats-found.test.ts |
@@ -262,7 +263,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `vlm-config.ts` | api/settings/vlm/route, lib/billing.ts, lib/vlm-request.ts | lib/__tests__/vlm.test.ts |
 | `vlm-pool.ts` | lib/billing.ts | lib/__tests__/vlm-pool.test.ts |
 | `vlm-request.ts` | api/settings/vlm/route, api/settings/vlm/test/route |  |
-| `vlm-test-image.ts` | lib/vlm-test.ts | core/__tests__/captcha-synth.ts, lib/__tests__/captcha-memory.test.ts, lib/__tests__/vlm.test.ts |
+| `vlm-test-image.ts` | lib/vlm-test.ts | lib/__tests__/vlm.test.ts |
 | `vlm-test.ts` | api/settings/vlm/test/route | lib/__tests__/vlm.test.ts |
 | `watch-store.ts` | api/settings/watch/route, lib/watch.ts | lib/__tests__/watch.test.ts |
 | `watch.ts` | api/settings/watch/route, instrumentation.ts, lib/auto-backup.ts, lib/bot-link.ts | lib/__tests__/watch.test.ts |

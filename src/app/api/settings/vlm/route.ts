@@ -15,7 +15,7 @@ export const runtime = 'nodejs'
  *   DELETE → forget one (?id=) or all of them                                                             [privileged]
  * The solver takes the saved providers in turn and fails over to the next (lib/vlm-pool.ts).
  */
-export const GET = guard(async () => jsonOk({ ...vlmStatus(), captcha: { ...captchaStats(), routes: routeStats(), reader: readerStatus() } }), { rateLimit: false })
+export const GET = guard(async () => jsonOk({ ...vlmStatus(), captcha: { ...captchaStats(), routes: routeStats(), reader: await readerStatus() } }), { rateLimit: false })
 
 export const POST = guard(
   async (req) => {
