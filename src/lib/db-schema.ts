@@ -112,4 +112,12 @@ CREATE TABLE captcha_solved (
 ) WITHOUT ROWID;
 `,
   },
+  {
+    // the characters the LOCAL captcha reader has learned (lib/captcha-reader): one labelled feature vector per character of a picture the site accepted
+    v: 8,
+    sql: `
+CREATE TABLE captcha_glyphs (id INTEGER PRIMARY KEY AUTOINCREMENT, ch TEXT NOT NULL, vec BLOB NOT NULL, sha TEXT NOT NULL);
+CREATE INDEX captcha_glyphs_by_sha ON captcha_glyphs (sha);
+`,
+  },
 ]

@@ -3,6 +3,7 @@ import { jsonFail, jsonOk } from '@/server/envelope'
 import { removeVlm, upsertVlm, vlmStatus } from '@/lib/vlm-config'
 import { readVlmBody, VLM_ERROR_TEXT } from '@/lib/vlm-request'
 import { captchaStats, routeStats } from '@/lib/captcha-memory'
+import { readerStatus } from '@/lib/captcha-reader'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -14,7 +15,7 @@ export const runtime = 'nodejs'
  *   DELETE → forget one (?id=) or all of them                                                             [privileged]
  * The solver takes the saved providers in turn and fails over to the next (lib/vlm-pool.ts).
  */
-export const GET = guard(async () => jsonOk({ ...vlmStatus(), captcha: { ...captchaStats(), routes: routeStats() } }), { rateLimit: false })
+export const GET = guard(async () => jsonOk({ ...vlmStatus(), captcha: { ...captchaStats(), routes: routeStats(), reader: readerStatus() } }), { rateLimit: false })
 
 export const POST = guard(
   async (req) => {

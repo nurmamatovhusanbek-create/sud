@@ -26,7 +26,7 @@ interface Status {
   providers: SavedProvider[]
   env?: { baseUrl: string; keyHint: string }
   /** the captcha memory (lib/captcha-memory): present on the GET */
-  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[] }
+  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[]; local_used: number; refused_local: number; reader?: { mode: 'learning' | 'shadow' | 'live'; pictures: number; glyphs: number; shadowReadings: number; shadowAccuracy: number; liveAnswers: number; liveAccuracy: number; need: string[] } }
 }
 interface TestOut {
   ok: boolean
@@ -176,6 +176,14 @@ export function VlmTab() {
               {status.captcha.stored} ta saqlangan ({status.captcha.labelled} ta ifodali)<br />
               model: {status.captcha.model_calls} · xotira: {status.captcha.memory_hits} ({status.captcha.hitPercent}%)<br />
               sayt rad etdi: {status.captcha.refused_model} (model), {status.captcha.refused_remembered} (xotira)
+              {status.captcha.reader && (
+                <>
+                  <br />
+                  mahalliy oʻqigich: {status.captcha.reader.mode === 'live' ? 'ISHLAYAPTI' : status.captcha.reader.mode === 'shadow' ? 'kuzatmoqda (javob bermaydi)' : 'oʻrganmoqda'} · {status.captcha.reader.pictures} ta rasm · sinov: {status.captcha.reader.shadowReadings} ta, {status.captcha.reader.shadowAccuracy}% toʻgʻri
+                  {status.captcha.local_used > 0 && ` · oʻzi yechgan: ${status.captcha.local_used} (rad etildi: ${status.captcha.refused_local})`}
+                  {status.captcha.reader.mode !== 'live' && status.captcha.reader.need.length > 0 && <><br />yoqilishi uchun: {status.captcha.reader.need.join('; ')}</>}
+                </>
+              )}
               {!!status.captcha.routes?.length && (
                 <>
                   <br />

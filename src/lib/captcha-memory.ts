@@ -62,16 +62,16 @@ export function noteHit(key: string, now = Date.now()): void {
 
 // ---- the counters -------------------------------------------------------------------------------------------------------------------
 
-export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model'
+export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model' | 'local_used' | 'refused_local'
 const META = 'captcha_counters'
 
 function readCounters(): Record<Counter, number> {
   try {
     const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
     const j = r ? (JSON.parse(String(r.v)) as Partial<Record<Counter, number>>) : {}
-    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0 }
+    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0, local_used: j.local_used ?? 0, refused_local: j.refused_local ?? 0 }
   } catch {
-    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0 }
+    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0, local_used: 0, refused_local: 0 }
   }
 }
 
@@ -90,7 +90,7 @@ export interface CaptchaStats extends Record<Counter, number> {
   stored: number
   /** of those, with an expression (usable as labelled examples) */
   labelled: number
-  /** pictures asked about that the memory could already answer, in percent of all pictures asked (0 when none yet) */
+  /** pictures answered WITHOUT a model call (memory or local reader), in percent of all pictures asked (0 when none yet) */
   hitPercent: number
 }
 
@@ -105,8 +105,8 @@ export function captchaStats(): CaptchaStats {
   } catch {
     /* an unreadable database shows zeros */
   }
-  const asked = c.model_calls + c.memory_hits
-  return { ...c, stored, labelled, hitPercent: asked ? Math.round((c.memory_hits / asked) * 100) : 0 }
+  const asked = c.model_calls + c.memory_hits + c.local_used
+  return { ...c, stored, labelled, hitPercent: asked ? Math.round(((c.memory_hits + c.local_used) / asked) * 100) : 0 }
 }
 
 // ---- how often the site hands out a token WITHOUT a picture, per route --------------------------------------------------------------

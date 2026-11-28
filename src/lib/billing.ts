@@ -43,6 +43,7 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
+import { learn as learnGlyphs, predict as predictLocal, isLive as readerIsLive, recordLive, recordShadow } from './captcha-reader'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -438,11 +439,20 @@ export async function getCaptchaToken(
         const key = pictureKey(analyze.challenge.imageBase64)
         const known = recallPicture(key)
         let reading: CaptchaReading
+        let via: 'memory' | 'local' | 'model' = 'model'
+        // the LOCAL reader (core/captcha-reader): it reads the picture too; it answers on its own only once it has proven itself (lib/captcha-reader), otherwise it just watches
+        const local = known ? null : predictLocal(analyze.challenge.imageBase64)
         if (known) {
           reading = { answer: known.answer, expr: known.expr }
+          via = 'memory'
           noteMemoryHit(key)
           countCaptcha('memory_hits')
           console.log(`[captcha] picture known: ${known.expr ?? '(number)'} → answer=${known.answer} (no model call)`)
+        } else if (local && local.confident && readerIsLive()) {
+          reading = { answer: local.answer, expr: local.expr }
+          via = 'local'
+          countCaptcha('local_used')
+          console.log(`[captcha] local reader: ${local.expr} → answer=${local.answer} (no model call)`)
         } else {
           countCaptcha('model_calls')
           reading = await solveMathImage(analyze.challenge.imageBase64)
@@ -471,20 +481,27 @@ export async function getCaptchaToken(
         )
         if (result.success && result.token) {
           console.log('[captcha] math captcha SOLVED → token received')
-          // only an answer the SITE accepted is kept: a misreading never enters the memory
-          if (!known) {
-            countCaptcha('accepted_model')
+          // only an answer the SITE accepted is kept (and learned from): a misreading never enters the memory or the reader
+          if (via !== 'memory') {
+            if (via === 'model') countCaptcha('accepted_model')
             rememberPicture(key, site.action, analyze.challenge.imageBase64, answer, reading.expr)
+            learnGlyphs(key, analyze.challenge.imageBase64, reading.expr)
           }
+          if (via === 'local') recordLive(true)
+          // SHADOW: the reader was sure and a model answered; the site's verdict says which was right
+          if (via === 'model' && local && local.confident) recordShadow(local.answer === answer)
           return result.token
         }
-        if (known) {
+        if (via === 'memory') {
           forgetPicture(key) // the memory was wrong: it must not be believed again
           countCaptcha('refused_remembered')
+        } else if (via === 'local') {
+          recordLive(false)
+          countCaptcha('refused_local')
         } else {
           countCaptcha('refused_model')
         }
-        console.error(`[captcha] math captcha NOT solved: sud rejected the ${known ? 'remembered' : "VLM's"} answer (answer=${answer}, attemptsRemaining=${result.attemptsRemaining ?? '?'}) → retrying with a new picture`)
+        console.error(`[captcha] math captcha NOT solved: sud rejected the ${via === 'memory' ? 'remembered' : via === 'local' ? "local reader's" : "VLM's"} answer (answer=${answer}, attemptsRemaining=${result.attemptsRemaining ?? '?'}) → retrying with a new picture`)
       } catch (e) {
         // v161: Vision API (internal-api.z.ai) may not be accessible from all
         // networks. Log the error clearly but don't crash — the billing search
