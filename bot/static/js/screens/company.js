@@ -1,4 +1,5 @@
 import { h } from '../ui/h.js'
+import { can } from '../core/me.js'
 import { Bars, Card, Columns, Empty, ErrorBox, Field, Hero, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
 import { billWord } from '../ui/status.js'
 import { api } from '../core/api.js'
@@ -114,6 +115,7 @@ export async function company(route, { signal }) {
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name }),
     Stats([num(o.cases), 'ish'], [num(o.bills), 'toʻlov'], [String(o.byYear.length), 'yil']),
-    Tabs([{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar' }, { value: 'bills', label: 'Toʻlovlar' }, { value: 'orders', label: 'Qarorlar' }, { value: 'hearings', label: 'Majlislar' }], tab, (v) => go({ name: 'company', key: o.tin, tab: v }, { replace: true })),
+    // only the parts this person may open (the server refuses the rest anyway)
+    Tabs([{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => !t.need || can(t.need)), tab, (v) => go({ name: 'company', key: o.tin, tab: v }, { replace: true })),
     tab === 'overview' ? overviewPane(o, years) : tab === 'cases' ? casesPane(o.tin, route, signal) : tab === 'orders' ? ordersPane(o.tin, route, signal) : tab === 'hearings' ? hearingsPane(o.tin, route, signal) : billsPane(o.tin, o.byYear.filter((y) => y.bills > 0).map((y) => ({ year: y.year, bills: y.bills })).sort((a, b) => b.year - a.year), route, signal))
 }

@@ -58,6 +58,17 @@ export async function waitForBackup({ onStatus, maxMs = 75_000 } = {}) {
 const q = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString()
 
 export const api = {
+  /** who this is and what is open to them (works for a person who is not in) → { me: { id, name, role, admin, member, feats, features, requested } } */
+  me: (o) => get('/api/me', o),
+  /** «Ruxsat soʻrash» → { status: 'sent' | 'waiting' | 'full' } */
+  requestAccess: (o) => post('/api/access/request', {}, o),
+  /** the person's reminder settings, and one change (`data` is the chat button's code: m:0900, e:off, d:14, c:<STIR>, c:all) */
+  prefs: (o) => get('/api/prefs', o),
+  prefsPress: (data, o) => post('/api/prefs', { data }, o),
+  /** the admin's panel: the people and the requests; one action on a person; one decision on a request */
+  adminUsers: (o) => get('/api/admin/users', o),
+  adminUser: (body, o) => post('/api/admin/user', body, o),
+  adminRequest: (body, o) => post('/api/admin/request', body, o),
   companies: (o) => get('/api/companies', o),
   search: (text, o) => get(`/api/search?${q({ q: text })}`, o),
   caseOf: (num, o) => get(`/api/case?${q({ num })}`, o),

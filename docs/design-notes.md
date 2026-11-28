@@ -585,3 +585,17 @@ Gemini/Groq/Z.ai bepul limiti kalitga emas, Google (va h.k.) **loyihasiga** bog�
 
 ## Mini App: toʻliq ekran faqat telefonda (Nov 2026)
 Noutbukda (tdesktop, macos, weba…) Mini App oʻz oynasida qoladi: `telegram-core` `can.fullscreen = versiya ≥ 8.0 && iOS/Android`, shuning uchun toʻliq ekran soʻralmaydi, sarlavhadagi tugma koʻrinmaydi, eski «toʻliq ekran» tanlovi ham eʼtiborga olinmaydi; mijoz baribir toʻliq ekranda ochilsa, sahifa uni `web_app_exit_fullscreen` bilan oynaga qaytaradi. Telefonda oldingidek (standart yoqilgan, tugma bilan oʻchiriladi).
+
+## Bot: admin, ruxsatlar va boshqaruv paneli (Nov 2026)
+
+**Kim kiradi.** `ADMIN_ID` (berilmasa 1668239329) hamma narsani qila oladi va boshqalarning ruxsatini yagona oʻzgartiruvchi. `ALLOWED_USER_IDS` (eski usul) toʻliq ruxsat beradi, admin ularga alohida yozuv yaratmaguncha. Qolganlar begona: faqat «Ruxsat soʻrash» tugmasi ishlaydi (admin ismi, @username va ID bilan xabar oladi: «Koʻrish ruxsati / Toʻliq / Sozlash / Rad etish / Bloklash»). Bloklangan odamga bot umuman javob bermaydi. `bot/src/access.rs` (qoidalar, sof mantiq), `admin.rs` (tugmalar va matnlar), `state.rs` (`access()`, `reminder_users()`).
+
+**Ruxsat = boʻlimlar.** 8 bit: Kompaniyalar, Ishlar (qidiruv ham), Toʻlovlar, Majlislar, Qarorlar (roʻyxat), Qaror fayllari (PDF chatga), Ilovadan soʻrash (yuklash/yangilash: egasining kompyuterida ish), Eslatmalar. «Faqat koʻrish» = Kompaniyalar+Ishlar+Majlislar+Qarorlar. Har bir chat buyrugʻi, tugma, API yoʻli va qidiruv natijasining turi oʻz boʻlimini talab qiladi (`chat.rs` `need`/`deny`, `http/api.rs` `u.need(...)`, `Access::sees_hit`); yopiq boʻlim «🔒 … sizga ochilmagan» deydi.
+
+**Roʻyxat qayerda saqlanadi.** Render diski har qayta ishga tushganda yoʻqoladi va bot zaxira kanaliga yozmaydi, shuning uchun roʻyxat eslatma sozlamalari kabi: ADMINning oʻz chatidagi pin qilingan xabarning ikkinchi qatorida («kirish kodi: id:bitlar:bloklangan:ism;…», `prefs.rs`). Bot ishga tushganda uni qaytib oʻqiydi. Oʻqib boʻlmasa, roʻyxat hech qachon yozilmaydi (boʻsh roʻyxat eskisini bosib ketmasin) va admin panel buni aytadi (`change_acl`, `persist_prefs` guard). Hajm: 70 kishigacha. Soʻrovlar xotirada (qayta ishga tushganda yoʻqoladi: odam qayta soʻraydi).
+
+**Admin panel.** Chatda: `/admin` (foydalanuvchilar sahifalab, har biri uchun boʻlim tugmalari, «Faqat koʻrish / Hammasi / Hech narsa», bloklash, oʻchirish tasdiqlab; soʻrovlar; tizim holati) va `/allow ID [full]`, `/block ID`, `/revoke ID`. Mini Appda: «Boshqaruv» tabi (hamma uchun: profil, ochiq boʻlimlar, eslatma sozlamalari `/api/prefs`, qoʻshimcha ruxsat soʻrash; adminga «Admin panel» tugmasi) → `screens/admin.js` (soʻrovlar, odamlar, ID bilan qoʻshish) → `screens/admin-user.js` (har boʻlim uchun kalit, bloklash, oʻchirish). Begona odam Mini Appni ochsa, «Bu bot yopiq» sahifasi va «Ruxsat soʻrash» tugmasini koʻradi (`/api/me` begonaga ham javob beradi; qolgan yoʻllar `AuthUser` bilan 403). Tablar odamning ruxsatiga qarab chiqadi, kompaniya sahifasining boʻlimlari ham.
+
+**Chat menyusi.** `/start` va `/menu`: faqat ochiq boʻlimlar tugma sifatida (Qidirish Mini Appda, Majlislar, Qarorlar, Kompaniyalar, Toʻlovlar, Statistika, Eslatmalar, Zaxira holati; admin uchun «Admin panel», boshqalar uchun «Qoʻshimcha ruxsat soʻrash»). Adminning «/» menyusida qoʻshimcha buyruqlar bor (`setMyCommands` chat doirasi bilan).
+
+**Telefonda ixcham sahifalash.** Mini Appda sahifalash bitta qatorda (hajm, oraliq, «‹ 1 / 4 ›»), roʻyxat ekranning yuqori qismida koʻrinadi.

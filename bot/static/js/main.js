@@ -14,6 +14,10 @@ import { caseScreen } from './screens/case.js'
 import { bill } from './screens/bill.js'
 import { company } from './screens/company.js'
 import { orderScreen } from './screens/order.js'
+import { adminScreen } from './screens/admin.js'
+import { adminUserScreen } from './screens/admin-user.js'
+import { lockedScreen } from './screens/locked.js'
+import { loadMe } from './core/me.js'
 
 document.documentElement.dataset.theme = themeName()
 const head = document.getElementById('head')
@@ -34,7 +38,22 @@ async function boot() {
     splashFail(backup.error, () => location.reload())
     return
   }
+  // who is this, and what is open to them: a person the bot does not know gets the «Bu bot yopiq» page (with a button that asks the admin) instead of screens that would all be refused
+  let who
+  try {
+    who = await loadMe()
+  } catch (e) {
+    splashFail(e.message || 'Server javob bermadi', () => location.reload())
+    return
+  }
+  if (!who.member) {
+    main.replaceChildren(lockedScreen(who, { onAllowed: () => location.reload() }))
+    splashDone()
+    return
+  }
   mountShell(head)
+  register('admin', adminScreen)
+  register('adminUser', adminUserScreen)
   register('home', home)
   register('search', search)
   register('case', caseScreen)

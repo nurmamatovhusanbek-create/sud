@@ -21,3 +21,12 @@
 .pager__btn:disabled { color: var(--text-3); opacity: 0.5; cursor: default; }
 .pager__page { min-width: 64px; text-align: center; font-size: var(--text-sm); }
 .pager-anchor { scroll-margin-top: calc(var(--size-tabbar) + var(--space-8) + var(--inset-top)); }
+
+/* on a phone the pager is ONE line: the size, the range and «‹ 1 / 4 ›» (the first/last jumps and the «Sahifada» word are for wider screens) */
+@media (max-width: 519px) {
+  .pager { flex-wrap: nowrap; gap: var(--space-2); }
+  .pager__sizebox > span { display: none; }
+  .pager__range { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pager__nav .pager__btn:first-child, .pager__nav .pager__btn:last-child { display: none; }
+  .pager__page { min-width: 52px; }
+}

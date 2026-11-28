@@ -37,3 +37,8 @@ The bot tells the owner when something is wrong: it cannot read the backup (thre
 ## Mini App: fullscreen and loading screens
 The Mini App asks Telegram for fullscreen (Bot API 8.0+; on by default on phones, a button in the header everywhere, remembered) and follows the safe areas, with no external script: `static/js/core/telegram-core.js` speaks the client protocol itself. It shows its own loading screen from the first byte, waits for a freshly woken bot to read the backup (`/health`), and draws row-shaped skeletons and a thin top bar while a screen loads. Details: `docs/design-notes.md` › «Mini App: fullscreen and loading screens».
 
+
+
+## Access control
+
+`ADMIN_ID` (default `1668239329`) is the admin: all functions, and the only one who decides who else may use the bot and which functions each person gets (`/admin`, `/allow`, `/block`, `/revoke`, or Mini App › Boshqaruv › Admin panel). `ALLOWED_USER_IDS` still works (full access until the admin edits the person). The access list is kept in the admin's pinned message in the bot chat (see `docs/design-notes.md`), so it survives Render restarts (the message is created and pinned by the first change).

@@ -6,7 +6,7 @@ import { logo, icon } from './ui/icons.js'
 import { dmyIso, num } from './core/format.js'
 import { go, onRoute, remember, route, rerender } from './core/router.js'
 import { TabBar } from './ui/components.js'
-import { TABS } from './screens/common.js'
+import { tabsFor } from './screens/common.js'
 
 let hint = null
 let hintRight = null
@@ -22,7 +22,10 @@ export function setHint(info) {
 function mountTabBar() {
   const bar = document.getElementById('tabbar')
   if (!bar) return
-  onRoute((r) => bar.replaceChildren(...TabBar(TABS, r.name === 'home' ? r.tab || 'hearings' : null, (tab) => go({ name: 'home', tab }))))
+  onRoute((r) => {
+    const tabs = tabsFor()
+    bar.replaceChildren(...TabBar(tabs, r.name === 'home' ? (tabs.some((t) => t.value === r.tab) ? r.tab : tabs[0].value) : null, (tab) => go({ name: 'home', tab })))
+  })
 }
 
 export function mountShell(headEl) {

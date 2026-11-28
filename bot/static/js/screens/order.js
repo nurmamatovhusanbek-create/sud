@@ -4,6 +4,7 @@ import { h } from '../ui/h.js'
 import { Button, Card, Hero, Kv, List, Row, SectionLabel } from '../ui/components.js'
 import { api } from '../core/api.js'
 import { go, rerender } from '../core/router.js'
+import { can } from '../core/me.js'
 import { dmy } from '../core/format.js'
 import { d } from '../core/text.js'
 import { courtName, TopBar } from './common.js'
@@ -50,9 +51,10 @@ export async function orderScreen(route, { signal }) {
   const o = set.rows.find((x) => x.pdfId === route.key)
   if (!o) return h('div', { class: 'screen stack' }, TopBar(), Card({}, h('p', { class: 'muted small' }, 'Bu qaror zaxirada topilmadi. Zaxira yangilangan boʻlishi mumkin.')))
   const others = set.rows.filter((x) => x.pdfId !== o.pdfId)
+  // «Botga yuborish» needs «Qaror fayllari», «Yuklash» needs «Ilovadan soʻrash»; without it the line says so instead of a button that would be refused
   const action = o.saved
-    ? Action({ label: 'Botga yuborish', busy: 'Yuborilmoqda…', run: async () => { await api.ordersSend(o.pdfId, { signal }); return { message: 'Qaror botning chatiga yuborildi: Telegramda botni oching.', again: true } } })
-    : Action({ label: 'Yuklash', busy: 'Soʻralmoqda…', run: async () => { const r = await api.ordersDownload(o.pdfId, { signal }); if (r.status === 'queued' || r.status === 'joined' || r.status === 'recent') watchDownload(o, signal); return { message: r.message, again: r.status === 'saved' || r.status === 'full' || r.status === 'too_many' || r.status === 'not_linked' } } })
+    ? (!can('files') ? h('p', { class: 'muted small hint' }, 'Faylni olish sizga ochilmagan. Admin ruxsat bersa, «Botga yuborish» chiqadi.') : Action({ label: 'Botga yuborish', busy: 'Yuborilmoqda…', run: async () => { await api.ordersSend(o.pdfId, { signal }); return { message: 'Qaror botning chatiga yuborildi: Telegramda botni oching.', again: true } } }))
+    : (!can('ask') ? h('p', { class: 'muted small hint' }, 'Sud saytidan yuklashni soʻrash sizga ochilmagan.') : Action({ label: 'Yuklash', busy: 'Soʻralmoqda…', run: async () => { const r = await api.ordersDownload(o.pdfId, { signal }); if (r.status === 'queued' || r.status === 'joined' || r.status === 'recent') watchDownload(o, signal); return { message: r.message, again: r.status === 'saved' || r.status === 'full' || r.status === 'too_many' || r.status === 'not_linked' } } }))
   return h('div', { class: 'screen stack' },
     TopBar(Button({ label: 'Ish ›', size: 'small', onClick: () => go({ name: 'case', key: o.caseNumber }) })),
     Hero({ caption: `${o.instanceWord} · ${courtName(o.courtType)} ish`, id: o.caseNumber, line: o.resultWord || 'Natija maʼlum emas' }),

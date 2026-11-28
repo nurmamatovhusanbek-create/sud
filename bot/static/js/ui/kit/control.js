@@ -78,3 +78,19 @@ export function Picker({ label, items, value, onPick, searchAt = 7 }) {
   box.append(head, list)
   return box
 }
+
+/**
+ * A SWITCH ROW: a label and a hint at the left, an on/off switch at the right; the whole row is the button. `onChange(next)` may return a promise: the row shows
+ * the new state at once and goes back when the call fails (it rejects), so a person never sees a state the server did not take.
+ */
+export function Switch({ label, hint, checked, onChange, disabled }) {
+  const row = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(!!checked), disabled: !!disabled, on: { click: async () => {
+    const next = row.getAttribute('aria-checked') !== 'true'
+    row.setAttribute('aria-checked', String(next))
+    row.disabled = true
+    try { await onChange(next) } catch { row.setAttribute('aria-checked', String(!next)) } finally { row.disabled = !!disabled }
+  } } },
+  h('span', { class: 'switch__text' }, h('span', { class: 'switch__label' }, label), hint && h('span', { class: 'switch__hint' }, hint)),
+  h('span', { class: 'switch__track', 'aria-hidden': 'true' }, h('span', { class: 'switch__knob' })))
+  return row
+}
