@@ -30,3 +30,10 @@
 .bcard__head { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: 0; border: 0; background: transparent; text-align: left; }
 .bcard__head .ccard__tin, .bcard__head .ccard__name { flex: 1; }
 .hint { padding: 0 var(--space-1); }
+
+/* the top of a detail screen is tighter on a phone: the back button, the headline and the figures leave room for the content under them */
+@media (max-width: 519px) {
+  .screen__top { margin: 0 0 var(--space-1); }
+  .hero { padding: var(--space-2) var(--space-1) var(--space-1); }
+  .hero__id { font-size: var(--text-xl); }
+}

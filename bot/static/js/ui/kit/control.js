@@ -94,3 +94,14 @@ export function Switch({ label, hint, checked, onChange, disabled }) {
   h('span', { class: 'switch__track', 'aria-hidden': 'true' }, h('span', { class: 'switch__knob' })))
   return row
 }
+
+/**
+ * The FILTER BUTTON beside a search field: a funnel with a count of the filters that are on. A tap opens or closes the panel of drop-downs (`onToggle(open)`);
+ * `set(count, open)` redraws the badge and the pressed state. Keeps a long list of filters from pushing the list itself off the screen.
+ */
+export function FilterToggle({ onToggle }) {
+  const badge = h('span', { class: 'filterbtn__badge hidden' }, '0')
+  const btn = h('button', { type: 'button', class: 'filterbtn', 'aria-label': 'Filtrlar', 'aria-expanded': 'false', on: { click: () => { const open = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(open)); onToggle(open) } } }, icon('filter', 20), badge)
+  btn.set = (count, open) => { badge.textContent = String(count); badge.classList.toggle('hidden', count === 0); if (open != null) btn.setAttribute('aria-expanded', String(open)) }
+  return btn
+}

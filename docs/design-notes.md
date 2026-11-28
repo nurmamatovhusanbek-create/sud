@@ -599,3 +599,5 @@ Noutbukda (tdesktop, macos, weba…) Mini App oʻz oynasida qoladi: `telegram-co
 **Chat menyusi.** `/start` va `/menu`: faqat ochiq boʻlimlar tugma sifatida (Qidirish Mini Appda, Majlislar, Qarorlar, Kompaniyalar, Toʻlovlar, Statistika, Eslatmalar, Zaxira holati; admin uchun «Admin panel», boshqalar uchun «Qoʻshimcha ruxsat soʻrash»). Adminning «/» menyusida qoʻshimcha buyruqlar bor (`setMyCommands` chat doirasi bilan).
 
 **Telefonda ixcham sahifalash.** Mini Appda sahifalash bitta qatorda (hajm, oraliq, «‹ 1 / 4 ›»), roʻyxat ekranning yuqori qismida koʻrinadi.
+
+**Mini App, ixcham filtrlar (Nov 2026).** Qarorlar roʻyxatida qidiruv yonida voronka tugmasi (`FilterToggle`, soni nishonda): beshta ochiladigan filtr unga yashirilgan (biri yoqilgan boʻlsa panel ochiq turadi), shunda roʻyxat ekranning yuqori qismidan boshlanadi. Telefonda kompaniya sahifasining boshi (orqaga, sarlavha, uchta raqam) ham ixchamlashtirildi.

@@ -1,7 +1,7 @@
 // The «Qarorlar» tab: every court order the backup knows (found by the app on public.sud.uz), newest case first, narrowed by text, by what was downloaded, by court,
 // by result and by the case's year. A row opens the order's own screen (send to chat / ask for the download). Also the row and the pane the case and company screens reuse.
 import { h } from '../ui/h.js'
-import { Empty, ErrorBox, Field, Pager, Picker, Row, Select, Skeletons } from '../ui/components.js'
+import { Empty, ErrorBox, Field, FilterToggle, Pager, Picker, Row, Select, Skeletons } from '../ui/components.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
 import { num } from '../core/format.js'
@@ -33,13 +33,19 @@ export function ordersTab(route, { signal }, opts = {}) {
   const where = opts.where || { name: 'home', tab: 'orders' }
   const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '' }
   const cardsHost = h('div', {})
-  const selectsHost = h('div', {})
+  const selectsHost = h('div', { class: 'hidden' })
   const resetHost = h('div', {})
   const results = h('div', { class: 'stack pager-anchor' })
   const keep = () => remember({ ...route, ...where, ...st, page })
   let page = Math.max(1, Number(route.page) || 1)
   let size = pageSize()
 
+  // the drop-downs live behind the funnel button (open at once when one of them is already on); the number on the button says how many are
+  const FACETS = ['instance', 'result', 'year', 'court', 'saved']
+  const facetCount = () => FACETS.filter((k) => st[k] !== '').length
+  let open = facetCount() > 0
+  const toggle = FilterToggle({ onToggle: (o) => { open = o; selectsHost.classList.toggle('hidden', !open) } })
+  const syncToggle = () => { toggle.set(facetCount(), open); selectsHost.classList.toggle('hidden', !open) }
   const any = () => Object.entries(st).some(([k, v]) => v !== '' && !(k === 'tin' && opts.tin)) // a company fixed by the screen is not a filter the person set
   const pick = (key, v) => { st[key] = v; page = 1; keep(); load(true) }
   const withCount = (label, n) => (n == null ? label : `${label} · ${num(n)}`)
@@ -58,6 +64,7 @@ export function ordersTab(route, { signal }, opts = {}) {
       one('year', 'Yil', 'Hammasi', f.years.map((x) => ({ value: String(x.value), label: withCount(`20${x.value}`, x.count) }))),
       one('court', 'Sud turi', 'Hammasi', Object.entries(f.courts).map(([k, n]) => ({ value: k, label: withCount(COURT[k] || k, n) }))),
       one('saved', 'Fayl', 'Hammasi', [{ value: '1', label: withCount('Yuklangan', f.saved) }, { value: '0', label: withCount('Yuklanmagan', f.unsaved) }])))
+    syncToggle()
     resetHost.replaceChildren(any() ? h('button', { type: 'button', class: 'btn btn--small', on: { click: () => { for (const k of Object.keys(st)) if (!(k === 'tin' && opts.tin)) st[k] = ''; page = 1; field.input.value = ''; field.el.classList.remove('field--filled'); keep(); load(true) } } }, 'Filtrlarni tozalash') : '')
   }
 
@@ -87,5 +94,5 @@ export function ordersTab(route, { signal }, opts = {}) {
 
   const field = Field({ placeholder: 'Ish raqami, sud, sudya…', value: st.q, compact: true, onInput: debounce((v) => { st.q = v.trim(); page = 1; keep(); load(true) }) })
   load(true)
-  return h('div', { class: 'stack' }, field.el, cardsHost, selectsHost, resetHost, results)
+  return h('div', { class: 'stack' }, h('div', { class: 'filterrow' }, field.el, toggle), cardsHost, selectsHost, resetHost, results)
 }

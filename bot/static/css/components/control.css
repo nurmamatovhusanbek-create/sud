@@ -51,3 +51,9 @@
 .switch__knob { position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: var(--radius-pill); background: var(--text-3); transition: transform var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out); }
 .switch[aria-checked="true"] .switch__track { background: var(--accent); border-color: var(--accent); }
 .switch[aria-checked="true"] .switch__knob { background: var(--accent-contrast); transform: translateX(18px); }
+
+/* the filter button beside a search field (the field is --size-control tall: so is this) */
+.filterrow { display: flex; gap: var(--space-2); align-items: stretch; }
+.filterbtn { position: relative; flex: none; width: var(--size-control); height: var(--size-control); display: inline-flex; align-items: center; justify-content: center; border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); background: var(--surface); color: var(--text-2); }
+.filterbtn[aria-expanded="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.filterbtn__badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--brand); color: var(--white); font-size: 11px; font-weight: var(--weight-strong); }
