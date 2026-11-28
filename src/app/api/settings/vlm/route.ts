@@ -2,18 +2,19 @@ import { guard } from '@/server/middleware'
 import { jsonFail, jsonOk } from '@/server/envelope'
 import { removeVlm, upsertVlm, vlmStatus } from '@/lib/vlm-config'
 import { readVlmBody, VLM_ERROR_TEXT } from '@/lib/vlm-request'
+import { captchaStats } from '@/lib/captcha-memory'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 /**
  * /api/settings/vlm — the captcha reader (VLM) key of THIS operator.
- *   GET    → status: the saved providers (id, kind, base URL, model, last four characters of the key; never the key)
+ *   GET    → status: the saved providers (id, kind, base URL, model, last four characters of the key; never the key) and `captcha`: what the captcha memory holds and saved
  *   POST   → add one { provider, baseUrl, model, apiKey } (a new key of a saved provider is added next to it; `id` = the entry being edited, an empty apiKey keeps its key)  [privileged]
  *   DELETE → forget one (?id=) or all of them                                                             [privileged]
  * The solver takes the saved providers in turn and fails over to the next (lib/vlm-pool.ts).
  */
-export const GET = guard(async () => jsonOk(vlmStatus()), { rateLimit: false })
+export const GET = guard(async () => jsonOk({ ...vlmStatus(), captcha: captchaStats() }), { rateLimit: false })
 
 export const POST = guard(
   async (req) => {

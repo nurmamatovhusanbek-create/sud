@@ -102,4 +102,14 @@ CREATE TABLE watch_seen (
 ) WITHOUT ROWID;
 `,
   },
+  {
+    // the captcha MEMORY (lib/captcha-memory): every picture the site accepted an answer for, with the answer and the expression it showed (a labelled collection)
+    v: 7,
+    sql: `
+CREATE TABLE captcha_solved (
+  sha TEXT PRIMARY KEY, site TEXT NOT NULL, answer INTEGER NOT NULL, expr TEXT, png BLOB NOT NULL,
+  solved_at INTEGER NOT NULL, hits INTEGER NOT NULL DEFAULT 0, last_hit_at INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+`,
+  },
 ]

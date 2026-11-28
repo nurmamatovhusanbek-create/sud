@@ -25,6 +25,8 @@ interface Status {
   source: 'saved' | 'env' | 'none'
   providers: SavedProvider[]
   env?: { baseUrl: string; keyHint: string }
+  /** the captcha memory (lib/captcha-memory): present on the GET */
+  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number }
 }
 interface TestOut {
   ok: boolean
@@ -162,6 +164,21 @@ export function VlmTab() {
           {!status?.configured && ' Hozircha kalit yoʻq: captcha talab qilinsa hisob-kitob (toʻlovlar) olinmaydi.'}
         </p>
 
+        {status?.captcha && (
+          <div className="kv" style={{ marginBottom: 12 }}>
+            <span className="k">
+              <b>Captcha xotirasi</b>
+              <span className="faint" style={{ fontSize: 12, display: 'block' }}>
+                Sayt qabul qilgan har bir rasm javobi bilan saqlanadi; shu rasm qayta kelsa, model chaqirilmaydi. Hozircha rasmlar deyarli takrorlanmaydi (shovqin va shrift har safar boshqa): asosiy foyda moʻljallangan keyingi bosqich uchun belgilangan namunalar toʻplami.
+              </span>
+            </span>
+            <span className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
+              {status.captcha.stored} ta saqlangan ({status.captcha.labelled} ta ifodali)<br />
+              model: {status.captcha.model_calls} · xotira: {status.captcha.memory_hits} ({status.captcha.hitPercent}%)<br />
+              sayt rad etdi: {status.captcha.refused_model} (model), {status.captcha.refused_remembered} (xotira)
+            </span>
+          </div>
+        )}
         {!!status?.providers.length && (
           <div className="list" style={{ marginBottom: 14 }}>
             {status.providers.map((p, i) => (

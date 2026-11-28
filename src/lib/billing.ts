@@ -42,7 +42,8 @@ import { config } from '@/server/config'
 import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
-import { MATH_PROMPT, parseIntegerAnswer } from './vlm-test'
+import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
+import { count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
  * billing.sud.uz sits behind its own Cloudflare and blocks many IPs
@@ -145,16 +146,16 @@ async function getZai() {
 
 const vlmPool = createVlmPool({ list: readSavedVlmList, call: callVision, now: Date.now, log: (l) => console.error(l) })
 
-/** Read a math captcha image and return the numeric answer. */
-async function solveMathImage(imageBase64: string): Promise<number> {
+/** Read a math captcha image with a model: the expression it shows and the answer calculated from it (a reply that is only a number still counts). */
+async function solveMathImage(imageBase64: string): Promise<CaptchaReading> {
   // The keys the operator saved in Settings win (taken in turn, failing over to the next one); the environment / SDK
   // file below stay the fallback when nothing is saved.
   if (readSavedVlmList().length) {
-    const { text, via } = await vlmPool.ask({ imageBase64, prompt: MATH_PROMPT })
-    const n = parseIntegerAnswer(text)
-    if (n === null) throw new Error(`VLM (${via}) did not return a number: ` + text)
-    console.log(`[captcha] VLM ${via} read the picture: answer=${n}`)
-    return n
+    const { text, via } = await vlmPool.ask({ imageBase64, prompt: CAPTCHA_PROMPT })
+    const read = readCaptchaReply(text)
+    if (!read) throw new Error(`VLM (${via}) did not return an expression or a number: ` + text)
+    console.log(`[captcha] VLM ${via} read the picture: ${read.expr ?? '(number only)'} → answer=${read.answer}`)
+    return read
   }
   const zai = await getZai()
   // P0 type-hardening: the SDK's current typings require a `model` field the
@@ -167,7 +168,7 @@ async function solveMathImage(imageBase64: string): Promise<number> {
         content: [
           {
             type: 'text' as const,
-            text: 'This image shows a simple arithmetic problem (addition, subtraction, multiplication or division of integers). Read the expression and calculate the result. Reply with ONLY the integer result, no words, no explanation. For example if the image shows "12 + 7 =" reply "19".',
+            text: CAPTCHA_PROMPT,
           },
           {
             type: 'image_url' as const,
@@ -180,9 +181,9 @@ async function solveMathImage(imageBase64: string): Promise<number> {
   } as unknown as Parameters<typeof zai.chat.completions.createVision>[0]
   const resp = await zai.chat.completions.createVision(visionBody)
   const text = resp.choices?.[0]?.message?.content ?? ''
-  const match = String(text).match(/-?\d+/)
-  if (!match) throw new Error('VLM did not return a number: ' + text)
-  return parseInt(match[0], 10)
+  const read = readCaptchaReply(String(text))
+  if (!read) throw new Error('VLM did not return an expression or a number: ' + text)
+  return read
 }
 
 /**
@@ -432,7 +433,20 @@ export async function getCaptchaToken(
       console.log('[captcha] math challenge required - solving with VLM…')
       onPhase?.('captcha_math', `Solving math captcha (score was ${analyze.score})…`)
       try {
-        const answer = await solveMathImage(analyze.challenge.imageBase64)
+        // the MEMORY first: a picture the site already accepted an answer for costs no model call (an exact repeat is rare: see lib/captcha-memory)
+        const key = pictureKey(analyze.challenge.imageBase64)
+        const known = recallPicture(key)
+        let reading: CaptchaReading
+        if (known) {
+          reading = { answer: known.answer, expr: known.expr }
+          noteMemoryHit(key)
+          countCaptcha('memory_hits')
+          console.log(`[captcha] picture known: ${known.expr ?? '(number)'} → answer=${known.answer} (no model call)`)
+        } else {
+          countCaptcha('model_calls')
+          reading = await solveMathImage(analyze.challenge.imageBase64)
+        }
+        const answer = reading.answer
         const solveStart = Date.now()
         const result = await fetchJsonWithRetry<{
           success: boolean
@@ -455,10 +469,21 @@ export async function getCaptchaToken(
           worker,
         )
         if (result.success && result.token) {
-          console.log('[captcha] math captcha SOLVED with VLM → token received')
+          console.log('[captcha] math captcha SOLVED → token received')
+          // only an answer the SITE accepted is kept: a misreading never enters the memory
+          if (!known) {
+            countCaptcha('accepted_model')
+            rememberPicture(key, site.action, analyze.challenge.imageBase64, answer, reading.expr)
+          }
           return result.token
         }
-        console.error(`[captcha] math captcha NOT solved: sud rejected the VLM's answer (answer=${answer}, attemptsRemaining=${result.attemptsRemaining ?? '?'}) → retrying with a new picture`)
+        if (known) {
+          forgetPicture(key) // the memory was wrong: it must not be believed again
+          countCaptcha('refused_remembered')
+        } else {
+          countCaptcha('refused_model')
+        }
+        console.error(`[captcha] math captcha NOT solved: sud rejected the ${known ? 'remembered' : "VLM's"} answer (answer=${answer}, attemptsRemaining=${result.attemptsRemaining ?? '?'}) → retrying with a new picture`)
       } catch (e) {
         // v161: Vision API (internal-api.z.ai) may not be accessible from all
         // networks. Log the error clearly but don't crash — the billing search

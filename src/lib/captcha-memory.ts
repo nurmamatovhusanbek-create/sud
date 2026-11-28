@@ -1,0 +1,110 @@
+import 'server-only'
+import crypto from 'node:crypto'
+import { getDb } from './db'
+
+/**
+ * The captcha MEMORY: every picture the site accepted an answer for, kept in the one SQLite file with the answer and the expression it showed.
+ *
+ *  - A picture is known by the SHA-256 of its bytes. Asked again (the site re-serving a picture, a retry of the same challenge) it is answered from here with no
+ *    model call. Measured Nov 2026 on recaptcha.sud.uz: 48 pictures in a row were 48 different files (random font, colours, noise), so an exact repeat is the rare
+ *    case; the memory's main worth is the labelled collection (picture + expression + verified answer) a local reader can be trained from.
+ *  - Only an answer the SITE ACCEPTED is kept (`remember` is called after the token came back), so a misreading never enters. A remembered answer the site REFUSES is
+ *    forgotten at once (`forget`).
+ *  - The counters (model calls, memory hits, refusals) live in `meta` so Settings can show what the memory saved.
+ */
+
+export const MAX_PICTURES = 4000
+
+export interface Known {
+  answer: number
+  expr: string | null
+}
+
+/** the key of a picture: the hash of its bytes */
+export const pictureKey = (imageBase64: string): string => crypto.createHash('sha256').update(Buffer.from(imageBase64, 'base64')).digest('hex')
+
+export function recall(key: string): Known | null {
+  try {
+    const r = getDb().prepare('SELECT answer, expr FROM captcha_solved WHERE sha = ?').get(key) as { answer: number; expr: string | null } | undefined
+    return r ? { answer: Number(r.answer), expr: r.expr ? String(r.expr) : null } : null
+  } catch {
+    return null // a memory that cannot be read is a memory that does not know
+  }
+}
+
+export function remember(key: string, site: string, imageBase64: string, answer: number, expr: string | null, now = Date.now()): void {
+  try {
+    const db = getDb()
+    db.prepare('INSERT OR IGNORE INTO captcha_solved (sha, site, answer, expr, png, solved_at, hits, last_hit_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)').run(key, site, answer, expr, Buffer.from(imageBase64, 'base64'), now)
+    // a bounded collection: the pictures least recently useful go first
+    const n = Number((db.prepare('SELECT COUNT(*) AS n FROM captcha_solved').get() as { n: number }).n)
+    if (n > MAX_PICTURES) db.prepare('DELETE FROM captcha_solved WHERE sha IN (SELECT sha FROM captcha_solved ORDER BY MAX(solved_at, last_hit_at) ASC LIMIT ?)').run(n - MAX_PICTURES)
+  } catch {
+    /* the memory is a convenience: a failed write never fails a captcha */
+  }
+}
+
+export function forget(key: string): void {
+  try {
+    getDb().prepare('DELETE FROM captcha_solved WHERE sha = ?').run(key)
+  } catch {
+    /* nothing to forget */
+  }
+}
+
+export function noteHit(key: string, now = Date.now()): void {
+  try {
+    getDb().prepare('UPDATE captcha_solved SET hits = hits + 1, last_hit_at = ? WHERE sha = ?').run(now, key)
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---- the counters -------------------------------------------------------------------------------------------------------------------
+
+export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model'
+const META = 'captcha_counters'
+
+function readCounters(): Record<Counter, number> {
+  try {
+    const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
+    const j = r ? (JSON.parse(String(r.v)) as Partial<Record<Counter, number>>) : {}
+    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0 }
+  } catch {
+    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0 }
+  }
+}
+
+export function count(c: Counter, by = 1): void {
+  try {
+    const cur = readCounters()
+    cur[c] += by
+    getDb().prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(META, JSON.stringify(cur))
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface CaptchaStats extends Record<Counter, number> {
+  /** pictures kept (each with its verified answer and expression) */
+  stored: number
+  /** of those, with an expression (usable as labelled examples) */
+  labelled: number
+  /** pictures asked about that the memory could already answer, in percent of all pictures asked (0 when none yet) */
+  hitPercent: number
+}
+
+export function captchaStats(): CaptchaStats {
+  const c = readCounters()
+  let stored = 0
+  let labelled = 0
+  try {
+    const r = getDb().prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN expr IS NOT NULL AND expr != '' THEN 1 ELSE 0 END) AS l FROM captcha_solved").get() as { n: number; l: number | null }
+    stored = Number(r.n)
+    labelled = Number(r.l ?? 0)
+  } catch {
+    /* an unreadable database shows zeros */
+  }
+  const asked = c.model_calls + c.memory_hits
+  return { ...c, stored, labelled, hitPercent: asked ? Math.round((c.memory_hits / asked) * 100) : 0 }
+}
