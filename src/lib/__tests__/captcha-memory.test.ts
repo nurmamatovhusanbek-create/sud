@@ -142,3 +142,24 @@ describe('the memory', () => {
     expect(mem.recall(`k${mem.MAX_PICTURES + 4}`)).not.toBeNull()
   })
 })
+
+describe('how often a token comes without a picture', () => {
+  test('every analyze answer is counted per route, and the stats say the direct share', () => {
+    expect(mem.routeKey(undefined)).toBe('default')
+    expect(mem.routeKey('https://w1.example/')).toBe('w1.example')
+    mem.countAnalyze('w9.example', true)
+    mem.countAnalyze('w9.example', false)
+    mem.countAnalyze('w9.example', false)
+    mem.countAnalyze('w9.example', false)
+    const r = mem.routeStats().find((x) => x.route === 'w9.example')
+    expect(r).toMatchObject({ direct: 1, challenge: 3, directPercent: 25 })
+  })
+  test('a captcha session counts its analyze answer under the worker it ran on', async () => {
+    const before = mem.routeStats().find((x) => x.route === 'w1.example')?.challenge ?? 0
+    const a = png(77)
+    truth.set(a, 4)
+    pictures = [a]
+    await getCaptchaToken(1, undefined, 'https://w1.example/')
+    expect(mem.routeStats().find((x) => x.route === 'w1.example')?.challenge).toBe(before + 1)
+  })
+})

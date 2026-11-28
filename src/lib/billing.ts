@@ -43,7 +43,7 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
-import { count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
+import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
  * billing.sud.uz sits behind its own Cloudflare and blocks many IPs
@@ -423,6 +423,7 @@ export async function getCaptchaToken(
 
     console.log(`[captcha] analyze result: score=${analyze.score}, challengeRequired=${analyze.challengeRequired}, hasToken=${!!analyze.token}, hasChallenge=${!!analyze.challenge}`)
 
+    countAnalyze(routeKey(worker), !analyze.challengeRequired && !!analyze.token)
     if (!analyze.challengeRequired && analyze.token) {
       console.log('[captcha] got token directly (score high enough) — no VLM needed')
       return analyze.token

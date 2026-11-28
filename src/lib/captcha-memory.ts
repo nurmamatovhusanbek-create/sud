@@ -108,3 +108,58 @@ export function captchaStats(): CaptchaStats {
   const asked = c.model_calls + c.memory_hits
   return { ...c, stored, labelled, hitPercent: asked ? Math.round((c.memory_hits / asked) * 100) : 0 }
 }
+
+// ---- how often the site hands out a token WITHOUT a picture, per route --------------------------------------------------------------
+
+const META_ROUTES = 'captcha_routes'
+export interface RouteRate {
+  /** analyze calls that returned a token at once (no picture to read) */
+  direct: number
+  /** analyze calls that demanded a picture */
+  challenge: number
+}
+
+/** a route key for the counters: the worker's host, or `default` when the call was not pinned to one */
+export const routeKey = (worker?: string): string => {
+  if (!worker) return 'default'
+  try {
+    return new URL(worker).host
+  } catch {
+    return String(worker).slice(0, 40)
+  }
+}
+
+function readRoutes(): Record<string, RouteRate> {
+  try {
+    const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META_ROUTES) as { v: string } | undefined
+    return r ? (JSON.parse(String(r.v)) as Record<string, RouteRate>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** one analyze answer: a token at once (`direct`) or a picture to read (`challenge`), per route. The picture is the expensive case: this is how the app learns which route avoids it. */
+export function countAnalyze(route: string, direct: boolean): void {
+  try {
+    const all = readRoutes()
+    const cur = all[route] ?? { direct: 0, challenge: 0 }
+    if (direct) cur.direct++
+    else cur.challenge++
+    all[route] = cur
+    getDb().prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(META_ROUTES, JSON.stringify(all))
+  } catch {
+    /* ignore */
+  }
+}
+
+export interface RouteStat extends RouteRate {
+  route: string
+  /** share of analyze calls that gave a token at once, percent */
+  directPercent: number
+}
+
+export function routeStats(): RouteStat[] {
+  return Object.entries(readRoutes())
+    .map(([route, r]) => ({ route, ...r, directPercent: r.direct + r.challenge ? Math.round((r.direct / (r.direct + r.challenge)) * 100) : 0 }))
+    .sort((a, b) => b.direct + b.challenge - (a.direct + a.challenge))
+}

@@ -26,7 +26,7 @@ interface Status {
   providers: SavedProvider[]
   env?: { baseUrl: string; keyHint: string }
   /** the captcha memory (lib/captcha-memory): present on the GET */
-  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number }
+  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[] }
 }
 interface TestOut {
   ok: boolean
@@ -176,6 +176,13 @@ export function VlmTab() {
               {status.captcha.stored} ta saqlangan ({status.captcha.labelled} ta ifodali)<br />
               model: {status.captcha.model_calls} · xotira: {status.captcha.memory_hits} ({status.captcha.hitPercent}%)<br />
               sayt rad etdi: {status.captcha.refused_model} (model), {status.captcha.refused_remembered} (xotira)
+              {!!status.captcha.routes?.length && (
+                <>
+                  <br />
+                  rasmsiz token (yoʻl: %):{' '}
+                  {status.captcha.routes.map((r) => `${r.route} ${r.directPercent}% (${r.direct}/${r.direct + r.challenge})`).join(' · ')}
+                </>
+              )}
             </span>
           </div>
         )}
