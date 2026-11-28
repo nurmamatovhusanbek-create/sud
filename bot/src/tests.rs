@@ -1673,3 +1673,264 @@ mod status_line {
     }
 }
 
+
+mod access_control {
+    use super::*;
+    use crate::access::{Feat, ALL, VIEW};
+    use crate::chat::handle_update;
+    use crate::state::Shared;
+    use crate::telegram::Outbox;
+    use std::sync::Arc;
+
+    const ADMIN: i64 = 9001;
+
+    /// a bot whose admin is NOT the environment's listed person
+    async fn bot_with_admin() -> (Arc<Shared>, Backup) {
+        let b = backup();
+        let cfg = Config { admin: ADMIN, allowed: vec![4242], ..Config::for_tests() };
+        let sh = Shared::with(cfg, crate::telegram::Source::Memory(b.channel.clone()), Outbox::Capture(Default::default()));
+        sh.sync().await.expect("sync");
+        (sh, b)
+    }
+    fn from(user: i64, name: &str) -> Value {
+        json!({ "id": user, "first_name": name, "username": "u" })
+    }
+    fn message(user: i64, text: &str) -> Value {
+        json!({ "message": { "from": from(user, "Ali"), "chat": { "id": user }, "text": text } })
+    }
+    fn press(user: i64, data: &str) -> Value {
+        json!({ "callback_query": { "id": "1", "from": from(user, "Ali"), "message": { "message_id": 9, "chat": { "id": user } }, "data": data } })
+    }
+    fn to(sh: &Arc<Shared>, chat: i64) -> Vec<crate::telegram::Sent> {
+        sh.outbox.captured().into_iter().filter(|s| s.chat == chat).collect()
+    }
+    fn pinned(sh: &Arc<Shared>, user: i64) -> Option<(i64, String)> {
+        match &sh.outbox {
+            Outbox::Capture(c) => c.pinned.lock().unwrap().get(&user).cloned(),
+            _ => None,
+        }
+    }
+    async fn post_json(sh: &Arc<Shared>, uri: &str, body: Value, init: &str) -> (StatusCode, Value) {
+        let r = Request::builder().method("POST").uri(uri).header("content-type", "application/json").header("x-init-data", init);
+        let res = crate::http::router(sh.clone()).oneshot(r.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 10_000_000).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+    fn me_signed(user: i64) -> String {
+        signed(user)
+    }
+
+    #[tokio::test]
+    async fn a_stranger_is_told_how_to_ask_and_the_admin_decides_with_buttons() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), message(777, "2-1004-2503/8020")).await;
+        let s = to(&sh, 777);
+        assert_eq!(s.len(), 1);
+        assert!(s[0].text.contains("yopiq") && s[0].text.contains("777") && !s[0].text.contains("Daʼvogar"));
+        assert!(s[0].markup.as_ref().unwrap().to_string().contains("rq:ask"));
+        // the request: the admin gets who/id and the decision buttons; asking twice does not send twice
+        handle_update(sh.clone(), press(777, "rq:ask")).await;
+        handle_update(sh.clone(), press(777, "rq:ask")).await;
+        let a = to(&sh, ADMIN);
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert!(a[0].text.contains("Ruxsat soʻrovi") && a[0].text.contains("777") && a[0].text.contains("Ali"), "{}", a[0].text);
+        let keys = a[0].markup.as_ref().unwrap().to_string();
+        assert!(keys.contains("ad:g:777:v") && keys.contains("ad:g:777:f") && keys.contains("ad:r:777") && keys.contains("ad:b:777:1"), "{keys}");
+        assert!(to(&sh, 777).iter().any(|m| m.text.contains("allaqachon yuborilgan")));
+        // the admin grants «view»: the person is told and gets the menu; the list is written into the admin's pinned message
+        handle_update(sh.clone(), press(ADMIN, "ad:g:777:v")).await;
+        let told = to(&sh, 777);
+        assert!(told.last().unwrap().text.contains("ruxsat berildi") && told.last().unwrap().markup.is_some(), "{told:?}");
+        let (_, pin) = pinned(&sh, ADMIN).expect("the list is kept in the admin's pinned message");
+        assert!(pin.contains("kirish kodi:") && pin.contains("777:27:0:"), "{pin}");
+        let a = sh.access(777).await;
+        assert!(a.member() && a.can(Feat::Hearings) && a.can(Feat::Orders) && !a.can(Feat::Files) && !a.can(Feat::Bills));
+    }
+
+    #[tokio::test]
+    async fn the_list_survives_a_restart_because_it_is_read_back_from_the_pinned_message() {
+        let (sh, b) = bot_with_admin().await;
+        handle_update(sh.clone(), press(777, "rq:ask")).await;
+        handle_update(sh.clone(), press(ADMIN, "ad:g:777:f")).await;
+        handle_update(sh.clone(), press(ADMIN, "ad:t:777:32")).await; // files off
+        let (id, text) = pinned(&sh, ADMIN).unwrap();
+        // «restart»: a new bot whose chat with the admin still has that pinned message
+        let sh2 = Shared::with(Config { admin: ADMIN, allowed: vec![4242], ..Config::for_tests() }, crate::telegram::Source::Memory(b.channel.clone()), Outbox::Capture(Default::default()));
+        if let Outbox::Capture(c) = &sh2.outbox {
+            c.pinned.lock().unwrap().insert(ADMIN, (id, text));
+        }
+        sh2.sync().await.unwrap();
+        let a = sh2.access(777).await;
+        assert!(a.member() && a.can(Feat::Bills) && !a.can(Feat::Files), "{a:?}");
+        assert_eq!(a.feats, ALL & !(Feat::Files as u32));
+        assert!(!sh2.access(778).await.member());
+    }
+
+    #[tokio::test]
+    async fn a_blocked_person_gets_no_answer_and_cannot_ask_again() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), press(ADMIN, "ad:u:777")).await; // open a card for someone new
+        handle_update(sh.clone(), press(ADMIN, "ad:b:777:1")).await;
+        assert_eq!(sh.access(777).await.role, crate::access::Role::Blocked);
+        let before = sh.outbox.captured().len();
+        handle_update(sh.clone(), message(777, "/start")).await;
+        handle_update(sh.clone(), message(777, "2-1004-2503/8020")).await;
+        handle_update(sh.clone(), press(777, "rq:ask")).await;
+        assert_eq!(sh.outbox.captured().len(), before, "a blocked person is not answered");
+        assert_eq!(get(&sh, "/api/me", Some(&me_signed(777))).await.1["me"]["role"], "blocked");
+        // unblocked, they are a stranger again (not a member)
+        handle_update(sh.clone(), press(ADMIN, "ad:b:777:0")).await;
+        assert!(!sh.access(777).await.member() || sh.access(777).await.feats == 0);
+    }
+
+    #[tokio::test]
+    async fn every_function_needs_its_feature_in_the_chat() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), press(ADMIN, "ad:g:5:c")).await; // «sozlash»: view preset
+        handle_update(sh.clone(), press(ADMIN, "ad:t:5:2")).await; // cases off
+        assert!(sh.access(5).await.can(Feat::Hearings) && !sh.access(5).await.can(Feat::Cases));
+        let n = sh.outbox.captured().len();
+        handle_update(sh.clone(), message(5, &format!("/case {CASE}"))).await;
+        handle_update(sh.clone(), message(5, "/refresh 207275139")).await;
+        handle_update(sh.clone(), message(5, "/settings")).await;
+        handle_update(sh.clone(), press(5, "o:11111111-1111-1111-1111-111111111111")).await;
+        let new: Vec<_> = sh.outbox.captured().into_iter().skip(n).filter(|m| m.chat == 5).collect();
+        assert_eq!(new.len(), 4, "{new:?}");
+        assert!(new.iter().all(|m| m.text.contains("sizga ochilmagan")), "{new:?}");
+        assert!(new[0].text.contains("Ishlar") && new[1].text.contains("Ilovadan soʻrash") && new[2].text.contains("Eslatmalar") && new[3].text.contains("Qaror fayllari"));
+        // what is open works
+        let n = sh.outbox.captured().len();
+        handle_update(sh.clone(), message(5, "/hearings 7 207275139")).await;
+        assert!(sh.outbox.captured().into_iter().skip(n).any(|m| m.chat == 5 && m.text.contains("Yaqin majlislar")));
+        // a search shows only the kinds the person may see: they have no «Ishlar», so a case number finds nothing
+        let n = sh.outbox.captured().len();
+        handle_update(sh.clone(), message(5, "2-1004-2503/8020")).await;
+        assert!(sh.outbox.captured().into_iter().skip(n).any(|m| m.chat == 5 && m.text.contains("Topilmadi")));
+    }
+
+    #[tokio::test]
+    async fn the_menu_lists_only_what_is_open_and_the_admin_gets_the_panel_button() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), press(ADMIN, "ad:g:5:c")).await;
+        handle_update(sh.clone(), press(ADMIN, "ad:p:5:n")).await; // nothing open
+        handle_update(sh.clone(), press(ADMIN, "ad:t:5:8")).await; // hearings only
+        handle_update(sh.clone(), message(5, "/start")).await;
+        let m = to(&sh, 5).pop().unwrap();
+        let k = m.markup.unwrap().to_string();
+        assert!(k.contains("m:hear") && k.contains("m:status") && k.contains("rq:ask"), "{k}");
+        assert!(!k.contains("m:set") && !k.contains("m:stats") && !k.contains("Qarorlar") && !k.contains("ad:home"), "{k}");
+        handle_update(sh.clone(), message(ADMIN, "/start")).await;
+        let k = to(&sh, ADMIN).pop().unwrap().markup.unwrap().to_string();
+        assert!(k.contains("ad:home") && k.contains("m:set") && k.contains("Qarorlar"), "{k}");
+    }
+
+    #[tokio::test]
+    async fn only_the_admin_has_the_panel_and_the_admin_commands() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), message(4242, "/admin")).await; // a listed person, not the admin
+        handle_update(sh.clone(), message(4242, "/allow 555")).await;
+        assert!(to(&sh, 4242).iter().all(|m| m.text.contains("faqat admin")), "{:?}", to(&sh, 4242));
+        handle_update(sh.clone(), press(4242, "ad:u:777")).await;
+        assert!(!sh.access(555).await.member());
+        handle_update(sh.clone(), message(ADMIN, "/admin")).await;
+        assert!(to(&sh, ADMIN)[0].text.contains("Admin panel"));
+        handle_update(sh.clone(), message(ADMIN, "/allow 555 full")).await;
+        assert_eq!(sh.access(555).await.feats, ALL);
+        handle_update(sh.clone(), message(ADMIN, "/block 555")).await;
+        assert_eq!(sh.access(555).await.role, crate::access::Role::Blocked);
+        handle_update(sh.clone(), message(ADMIN, "/revoke 555")).await;
+        assert!(!sh.access(555).await.member());
+        // the admin cannot be edited
+        let n = sh.outbox.captured().len();
+        handle_update(sh.clone(), message(ADMIN, &format!("/block {ADMIN}"))).await;
+        assert!(sh.outbox.captured()[n].text.contains("admin"));
+        assert_eq!(sh.access(ADMIN).await.feats, ALL);
+    }
+
+    #[tokio::test]
+    async fn the_environment_list_keeps_full_access_until_the_admin_edits_it() {
+        let (sh, _b) = bot_with_admin().await;
+        assert_eq!(sh.access(4242).await.feats, ALL);
+        handle_update(sh.clone(), press(ADMIN, "ad:t:4242:64")).await; // «ask» off for a listed person
+        let a = sh.access(4242).await;
+        assert_eq!(a.feats, ALL & !(Feat::Ask as u32));
+        let people = crate::admin::people_json(&sh).await;
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0]["id"], "4242");
+    }
+
+    #[tokio::test]
+    async fn the_api_follows_the_features_and_tells_a_stranger_who_they_are() {
+        let (sh, _b) = bot_with_admin().await;
+        // a stranger can see /api/me and ask, nothing else
+        let s = me_signed(777);
+        let (st, me) = get(&sh, "/api/me", Some(&s)).await;
+        assert_eq!((st, me["me"]["role"].as_str().unwrap(), me["me"]["member"].as_bool().unwrap()), (StatusCode::OK, "stranger", false));
+        assert_eq!(get(&sh, "/api/companies", Some(&s)).await.0, StatusCode::FORBIDDEN);
+        let (st, j) = post_json(&sh, "/api/access/request", json!({}), &s).await;
+        assert_eq!((st, j["status"].as_str().unwrap()), (StatusCode::OK, "sent"));
+        assert_eq!(post_json(&sh, "/api/access/request", json!({}), &s).await.1["status"], "waiting");
+        assert!(to(&sh, ADMIN).iter().any(|m| m.text.contains("Ruxsat soʻrovi") && m.text.contains("777")));
+        assert_eq!(get(&sh, "/api/me", Some(&s)).await.1["me"]["requested"], true);
+        // the admin grants «view» through the API
+        let admin = me_signed(ADMIN);
+        assert_eq!(get(&sh, "/api/admin/users", Some(&s)).await.0, StatusCode::FORBIDDEN);
+        let (st, j) = post_json(&sh, "/api/admin/request", json!({ "id": "777", "action": "grant_view" }), &admin).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert!(j["requests"].as_array().unwrap().is_empty());
+        // now: hearings and orders open, the rest refused with a sentence that names the function
+        assert_eq!(get(&sh, "/api/hearings", Some(&s)).await.0, StatusCode::OK);
+        assert_eq!(get(&sh, "/api/orders", Some(&s)).await.0, StatusCode::OK);
+        let (st, j) = get(&sh, "/api/company/bills?tin=207275139", Some(&s)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+        assert!(j["error"].as_str().unwrap().contains("Toʻlovlar"), "{j}");
+        assert_eq!(post_json(&sh, "/api/orders/send", json!({ "pdfId": PDF_FIRST }), &s).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&sh, "/api/orders/download", json!({ "pdfId": PDF_FIRST }), &s).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&sh, "/api/prefs", Some(&s)).await.0, StatusCode::FORBIDDEN);
+        // the search shows only the kinds they may see: «view» includes the cases, so take «Ishlar» away first
+        assert_eq!(post_json(&sh, "/api/admin/user", json!({ "id": "777", "action": "toggle", "arg": "cases" }), &admin).await.0, StatusCode::OK);
+        assert_eq!(get(&sh, &format!("/api/case?num={CASE}"), Some(&s)).await.0, StatusCode::FORBIDDEN);
+        let (_, found) = get(&sh, "/api/search?q=2-1004-2503/8020", Some(&s)).await;
+        assert!(found["hits"].as_array().unwrap().is_empty(), "{found}");
+        let (_, found) = get(&sh, "/api/search?q=anor", Some(&s)).await;
+        assert!(found["hits"].as_array().unwrap().iter().all(|h| h["kind"] == "company"));
+        // the admin turns «Ishlar» and «Toʻlovlar» on one by one
+        for key in ["cases", "bills"] {
+            let (st, j) = post_json(&sh, "/api/admin/user", json!({ "id": "777", "action": "toggle", "arg": key }), &admin).await;
+            assert_eq!(st, StatusCode::OK, "{j}");
+        }
+        assert_ne!(get(&sh, "/api/company/bills?tin=207275139", Some(&s)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&sh, &format!("/api/case?num={CASE}"), Some(&s)).await.0, StatusCode::OK);
+        // «me» is up to date, and bad input is refused
+        assert_eq!(get(&sh, "/api/me", Some(&s)).await.1["me"]["feats"]["bills"], true);
+        assert_eq!(post_json(&sh, "/api/admin/user", json!({ "id": "abc", "action": "block" }), &admin).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/user", json!({ "id": ADMIN.to_string(), "action": "block" }), &admin).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/user", json!({ "id": "777", "action": "toggle", "arg": "nope" }), &admin).await.0, StatusCode::BAD_REQUEST);
+        // the admin's list
+        let (_, list) = get(&sh, "/api/admin/users", Some(&admin)).await;
+        assert_eq!(list["loaded"], true);
+        let ids: Vec<&str> = list["users"].as_array().unwrap().iter().map(|u| u["id"].as_str().unwrap()).collect();
+        assert!(ids.contains(&"777") && ids.contains(&"4242"), "{ids:?}");
+        assert_eq!(list["features"].as_array().unwrap().len(), 8);
+    }
+
+    #[tokio::test]
+    async fn reminders_go_only_to_members_who_have_them_and_settings_work_through_the_api() {
+        let (sh, _b) = bot_with_admin().await;
+        handle_update(sh.clone(), press(ADMIN, "ad:p:5:f")).await;
+        handle_update(sh.clone(), press(ADMIN, "ad:p:6:v")).await;
+        let mut who = sh.reminder_users().await;
+        who.sort();
+        assert_eq!(who, vec![5, 4242, ADMIN], "{who:?}"); // 6 has «view»: no reminders
+        // the settings API changes the same prefs the chat screen does
+        let me5 = me_signed(5);
+        let (st, j) = post_json(&sh, "/api/prefs", json!({ "data": "e:2000" }), &me5).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["prefs"]["evening"], "2000");
+        assert_eq!(get(&sh, "/api/prefs", Some(&me5)).await.1["prefs"]["evening"], "2000");
+        assert_eq!(post_json(&sh, "/api/prefs", json!({ "data": "e:0830" }), &me5).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get(&sh, "/api/prefs", Some(&me_signed(6))).await.0, StatusCode::FORBIDDEN);
+        let _ = VIEW;
+    }
+}

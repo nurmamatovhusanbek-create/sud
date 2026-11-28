@@ -8,6 +8,8 @@ pub struct Config {
     pub pass: String,
     /// Telegram user ids allowed to use the bot and the Mini App (comma separated)
     pub allowed: Vec<i64>,
+    /// the admin: can do everything and decides who else may use the bot (`ADMIN_ID`; 1668239329 when not set)
+    pub admin: i64,
     pub webhook_secret: String,
     pub public_url: Option<String>,
     pub port: u16,
@@ -18,7 +20,7 @@ pub struct Config {
     pub rate_per_minute: usize,
     /// the morning message with the week's hearings (DIGEST=0 turns it off)
     pub digest: bool,
-    /// who is told when something is wrong (`ALERT_USER_IDS`, comma separated; default: the first of `ALLOWED_USER_IDS`); `ALERTS=0` turns the watchdog off
+    /// who is told when something is wrong (`ALERT_USER_IDS`, comma separated; default: the admin); `ALERTS=0` turns the watchdog off
     pub alert_users: Vec<i64>,
     pub alerts: bool,
     /// the app is called silent after this many hours without asking for work (`ALERT_APP_SILENT_HOURS`, default 6)
@@ -33,12 +35,15 @@ impl Config {
     pub fn from_env() -> Result<Config, String> {
         let need = |k: &str| env(k).ok_or_else(|| format!("{k} oʻrnatilmagan"));
         let allowed: Vec<i64> = env("ALLOWED_USER_IDS").map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
-        let alert_users: Vec<i64> = env("ALERT_USER_IDS").map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| allowed.iter().take(1).copied().collect());
+        let admin: i64 = env("ADMIN_ID").and_then(|v| v.parse().ok()).unwrap_or(crate::access::DEFAULT_ADMIN);
+        // who is told when something is wrong: the admin unless the environment names others
+        let alert_users: Vec<i64> = env("ALERT_USER_IDS").map(|s| s.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_else(|| vec![admin]);
         Ok(Config {
             token: need("BOT_TOKEN")?,
             channels: need("SUD_CHANNEL")?.split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect(),
             pass: need("SUD_PASSPHRASE")?,
             allowed,
+            admin,
             webhook_secret: need("WEBHOOK_SECRET")?,
             public_url: env("PUBLIC_URL").or_else(|| env("RENDER_EXTERNAL_URL")).map(|u| u.trim_end_matches('/').to_string()),
             port: env("PORT").and_then(|p| p.parse().ok()).unwrap_or(10000),
@@ -63,6 +68,7 @@ impl Config {
             channels: vec!["-100123".into()],
             pass: "a fine long pass phrase".into(),
             allowed: vec![4242],
+            admin: 4242,
             webhook_secret: "testsecrettestsecret".into(),
             public_url: Some("https://bot.example".into()),
             port: 0,

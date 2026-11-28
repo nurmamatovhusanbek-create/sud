@@ -55,6 +55,7 @@ pub async fn register_webhook(sh: Arc<Shared>, tg: crate::telegram::Tg) {
             Ok(()) => {
                 let _ = tg.set_menu_button(&format!("{base}/app")).await;
                 let _ = tg.set_commands().await;
+                let _ = tg.set_admin_commands(sh.cfg.admin).await;
                 println!("[bot] webhook oʻrnatildi: {base}/tg/…");
                 return;
             }

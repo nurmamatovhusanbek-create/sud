@@ -22,6 +22,8 @@ mod state;
 mod sync;
 mod telegram;
 mod party;
+mod access;
+mod admin;
 mod prefs;
 mod translit;
 mod date;
@@ -42,9 +44,7 @@ async fn main() {
         }
     };
     let port = cfg.port;
-    if cfg.allowed.is_empty() {
-        println!("[bot] ALLOWED_USER_IDS boʻsh: hamma ruxsatsiz hisoblanadi (bot oʻz ID sini yozib beradi)");
-    }
+    println!("[bot] admin: {} (ADMIN_ID); ALLOWED_USER_IDS: {} kishi", cfg.admin, cfg.allowed.len());
     let tg = telegram::Tg::new(&cfg.api_base, &cfg.token);
     let want_webhook = cfg.set_webhook;
     let digest = cfg.digest;

@@ -6,8 +6,22 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
+/// who Telegram says the launch data is for
+#[derive(Debug, Clone, PartialEq)]
+pub struct InitUser {
+    pub id: i64,
+    /// «Ali Valiyev»
+    pub name: String,
+    pub username: String,
+}
+
 /// the user id when the data is genuine, fresh (not older than `max_age` seconds) and signed with this bot's token
 pub fn validate_init_data(init: &str, token: &str, now: i64, max_age: i64) -> Option<i64> {
+    init_user(init, token, now, max_age).map(|u| u.id)
+}
+
+/// like `validate_init_data`, and gives the name and username too (for the access request the admin reads)
+pub fn init_user(init: &str, token: &str, now: i64, max_age: i64) -> Option<InitUser> {
     let mut hash = None;
     let mut auth_date = 0i64;
     let mut user = None;
@@ -39,7 +53,8 @@ pub fn validate_init_data(init: &str, token: &str, now: i64, max_age: i64) -> Op
         return None;
     }
     let u: serde_json::Value = serde_json::from_str(&user?).ok()?;
-    u["id"].as_i64()
+    let name = [u["first_name"].as_str().unwrap_or(""), u["last_name"].as_str().unwrap_or("")].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ");
+    Some(InitUser { id: u["id"].as_i64()?, name, username: u["username"].as_str().unwrap_or("").to_string() })
 }
 
 #[cfg(test)]

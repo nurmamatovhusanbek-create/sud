@@ -11,6 +11,8 @@ use crate::translit::to_latin as lat;
 use serde_json::{json, Value};
 
 const MARK: &str = "sozlama kodi:";
+/// the admin's pinned message carries the access list on its own last line (see `access.rs`)
+const ACL_MARK: &str = "kirish kodi:";
 
 /// the times offered (minutes after midnight, Uzbekistan time) and the horizons
 pub const MORNING_TIMES: [u32; 3] = [7 * 60, 8 * 60, 9 * 60];
@@ -36,11 +38,13 @@ pub struct Prefs {
     /// the host restarts or wakes from sleep, and without this a restart inside the hour after the chosen time sent the same reminder again.
     pub sent_m: u32,
     pub sent_e: u32,
+    /// the access list code (only the ADMIN's pinned message has one; every write of that message must carry it along)
+    pub acl: String,
 }
 
 impl Default for Prefs {
     fn default() -> Prefs {
-        Prefs { morning: Some(8 * 60), evening: Some(18 * 60), days: 7, tins: Vec::new(), sent_m: 0, sent_e: 0 }
+        Prefs { morning: Some(8 * 60), evening: Some(18 * 60), days: 7, tins: Vec::new(), sent_m: 0, sent_e: 0, acl: String::new() }
     }
 }
 
@@ -79,7 +83,12 @@ impl Prefs {
     pub fn parse(text: &str) -> Option<Prefs> {
         let at = text.find(MARK)?;
         let mut p = Prefs::default();
-        for tok in text[at + MARK.len()..].split_whitespace() {
+        let mut rest = &text[at + MARK.len()..];
+        if let Some(a) = rest.find(ACL_MARK) {
+            p.acl = rest[a + ACL_MARK.len()..].trim().to_string();
+            rest = &rest[..a];
+        }
+        for tok in rest.split_whitespace() {
             let Some((k, v)) = tok.split_once('=') else { continue };
             match k {
                 "m" => p.morning = parse_time(v)?,
@@ -163,12 +172,31 @@ impl Prefs {
         out.push_str(&format!("🏢 <b>Kompaniyalar:</b> {who}\n\n"));
         out.push_str("Vaqt Oʻzbekiston vaqti bilan (UTC+5). Majlis boʻlmasa, xabar kelmaydi. Oʻzgartirish uchun pastdagi tugmalarni bosing.\n\n");
         out.push_str(&format!("<i>{MARK} {}</i>", self.code()));
+        if !self.acl.is_empty() {
+            out.push_str(&format!("\n<i>{ACL_MARK} {}</i>", esc(&self.acl)));
+        }
         out
     }
 
     /// The buttons: the morning times, the evening times, the horizons and the companies (a tick marks what is chosen). The companies are two to a row and
     /// `PICK_PAGE` to a page, with «‹ 2/7 ›» under them: a person may have hundreds, and Telegram takes at most about 100 buttons in a message.
     /// Every callback carries the page (`@n`) so a press redraws the screen where it was.
+    /// the settings as the Mini App's screen needs them (times as «0800» / «off»)
+    pub fn to_json(&self, companies: &[(String, String)]) -> Value {
+        json!({
+            "morning": code_time(self.morning),
+            "evening": code_time(self.evening),
+            "days": self.days,
+            "tins": self.tins,
+            "companies": companies.iter().map(|(t, n)| json!({ "tin": t, "name": lat(n) })).collect::<Vec<_>>(),
+            "options": {
+                "morning": MORNING_TIMES.iter().map(|m| code_time(Some(*m))).collect::<Vec<_>>(),
+                "evening": EVENING_TIMES.iter().map(|m| code_time(Some(*m))).collect::<Vec<_>>(),
+                "days": DAYS,
+            },
+        })
+    }
+
     pub fn keyboard(&self, companies: &[(String, String)], page: usize) -> Value {
         let page = page.min(pages(companies.len()).saturating_sub(1));
         let tick = |on: bool, label: &str| if on { format!("✓ {label}") } else { label.to_string() };
@@ -230,8 +258,8 @@ mod tests {
     fn the_code_reads_back_exactly() {
         for p in [
             Prefs::default(),
-            Prefs { morning: None, evening: Some(19 * 60), days: 30, tins: vec!["207275139".into(), "302678824".into()], sent_m: 0, sent_e: 20_261_125 },
-            Prefs { morning: Some(7 * 60), evening: None, days: 3, tins: vec![], sent_m: 20_261_124, sent_e: 0 },
+            Prefs { morning: None, evening: Some(19 * 60), days: 30, tins: vec!["207275139".into(), "302678824".into()], sent_m: 0, sent_e: 20_261_125, acl: String::new() },
+            Prefs { morning: Some(7 * 60), evening: None, days: 3, tins: vec![], sent_m: 20_261_124, sent_e: 0, acl: String::new() },
         ] {
             assert_eq!(Prefs::parse(&crate::format::plain(&p.text(&[]))), Some(p.clone()), "{}", p.code());
         }

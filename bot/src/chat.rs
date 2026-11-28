@@ -5,6 +5,8 @@ use crate::domain::{Bill, CaseView, Company, Hearing};
 use crate::format::{court_word, day_head, esc};
 use crate::translit::to_latin as lat;
 use crate::error::AppResult;
+use crate::prefs::Prefs;
+use crate::access::{Access, Feat, Role};
 use crate::state::Shared;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -14,6 +16,7 @@ Telegramdagi shifrlangan zaxiradan qidiradi. Sud saytlariga kirmaydi: maʼlumot 
 <b>Qidirish</b>\n\
 Shunchaki yozing: ish raqami (<code>2-1004-2603/8020</code>), kvitansiya raqami, STIR yoki kompaniya nomi.\n\n\
 <b>Buyruqlar</b>\n\
+/start: bosh menyu (sizga ochiq boʻlimlar)\n\
 /hearings [kun] [STIR]: yaqin majlislar (14 kun); STIRsiz yozsangiz kompaniyani tanlaysiz\n\
 /stats [STIR]: sonlar, kompaniyalar va ishlar\n\
 /company STIR: kompaniya\n\
@@ -26,11 +29,9 @@ Shunchaki yozing: ish raqami (<code>2-1004-2603/8020</code>), kvitansiya raqami,
 /settings: eslatma sozlamalari\n\
 /status: zaxira holati\n\n\
 <b>Eslatmalar</b>\n\
-Ertalab yaqin kunlardagi majlislar, kechqurun ertangi majlislar oʻzi yuboriladi (majlis boʻlmasa, xabar kelmaydi). Vaqtini, kunlar sonini va kompaniyalarni /settings da har kim oʻzi tanlaydi.";
-
-pub fn authorized(sh: &Shared, user: i64) -> bool {
-    sh.cfg.allowed.contains(&user)
-}
+Ertalab yaqin kunlardagi majlislar, kechqurun ertangi majlislar oʻzi yuboriladi (majlis boʻlmasa, xabar kelmaydi). Vaqtini, kunlar sonini va kompaniyalarni /settings da har kim oʻzi tanlaydi.\n\n\
+<b>Ruxsat</b>\n\
+Har bir boʻlimni admin alohida ochadi. Boʻlim yopiq boʻlsa, «Ruxsat soʻrash» tugmasi adminga soʻrov yuboradi.";
 
 pub fn fmt_int(n: i64) -> String {
     let s = n.abs().to_string();
@@ -398,8 +399,9 @@ async fn hearings_reply(sh: &Arc<Shared>, chat: i64, days: u32, tin: &str, offse
     sh.outbox.send_html(chat, &body, if keys.is_empty() { None } else { Some(json!({ "inline_keyboard": keys })) }).await;
 }
 
-async fn search_reply(sh: &Arc<Shared>, chat: i64, q: &str) {
-    let hits = sh.search(q, 8).await;
+async fn search_reply(sh: &Arc<Shared>, chat: i64, q: &str, me: &Access) {
+    // only what the person may see: companies need «Kompaniyalar», bills «Toʻlovlar», cases «Ishlar»
+    let hits: Vec<Value> = sh.search(q, 8).await.into_iter().filter(|h| me.sees_hit(h["kind"].as_str().unwrap_or(""))).collect();
     if hits.is_empty() {
         sh.outbox.send(chat, "Topilmadi. Ish raqami (2-1004-2603), kvitansiya raqami (6+ raqam) yoki STIR (3+ raqam) yozing.", None).await;
         return;
@@ -504,7 +506,7 @@ pub async fn deliver_order(sh: &Arc<Shared>, chat: i64, pdf_id: &str) -> Result<
 }
 
 /// the companies a person can choose for the reminders: (STIR, name)
-async fn company_names(sh: &Arc<Shared>) -> Vec<(String, String)> {
+pub async fn company_names(sh: &Arc<Shared>) -> Vec<(String, String)> {
     sh.companies().await.into_iter().map(|c| (c.tin, c.name)).collect()
 }
 
@@ -530,6 +532,16 @@ pub async fn persist_sent(sh: &Arc<Shared>, user: i64, evening: bool, day: u32) 
         p.sent_e = day;
     } else {
         p.sent_m = day;
+    }
+    persist_prefs(sh, user, p).await;
+}
+
+/// Write a person's settings into their pinned message (edit it, or send and pin one when there is none) and remember them. NOT done when the pinned
+/// message could not be read from Telegram: the defaults would be written over the person's real settings (and, for the admin, over the access list).
+pub async fn persist_prefs(sh: &Arc<Shared>, user: i64, p: Prefs) {
+    if !sh.prefs_loaded(user) {
+        eprintln!("[bot] sozlamalar yozilmadi ({user}): pin qilingan xabar oʻqilmagan edi");
+        return;
     }
     let companies = company_names(sh).await;
     let (text, keys) = (p.text(&companies), p.keyboard(&companies, 0));
@@ -608,50 +620,154 @@ async fn order_download(sh: &Arc<Shared>, chat: i64, pdf_id: &str) {
     }
 }
 
+/// «🔒 … sizga ochilmagan»: a person asked for something their access does not cover
+async fn deny(sh: &Arc<Shared>, chat: i64, feat: Feat) {
+    let label = crate::access::FEATS.iter().find(|f| f.feat == feat).map(|f| f.label).unwrap_or("Bu boʻlim");
+    sh.outbox.send_html(chat, &format!("🔒 <b>{label}</b> sizga ochilmagan.\nAdmin ruxsat bersa ishlaydi."), Some(json!({ "inline_keyboard": [[{ "text": "🔑 Ruxsat soʻrash", "callback_data": "rq:ask" }]] }))).await;
+}
+
+/// the person who sent an update: their Telegram name and username (for the request the admin reads)
+fn sender(from: &Value) -> crate::access::Request {
+    let name = [from["first_name"].as_str().unwrap_or(""), from["last_name"].as_str().unwrap_or("")].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" ");
+    crate::access::Request { id: from["id"].as_i64().unwrap_or(0), name, username: from["username"].as_str().unwrap_or("").to_string(), at: crate::state::now() }
+}
+
+/// «🔑 Ruxsat soʻrash»: the request goes to the admin; the person is told what happens next
+pub async fn request_access(sh: &Arc<Shared>, chat: i64, req: crate::access::Request, me: &Access) {
+    use crate::admin::Asked;
+    let text = match crate::admin::ask_access(sh, &req, me).await {
+        Asked::Sent => "📨 Soʻrovingiz adminga yuborildi. Javob shu yerga keladi.",
+        Asked::Waiting => "Soʻrovingiz allaqachon yuborilgan: admin javobini kuting.",
+        Asked::Full => "Hozir juda koʻp soʻrov bor. Keyinroq urinib koʻring.",
+    };
+    sh.outbox.send(chat, text, None).await;
+}
+
+fn status_text(info: &crate::domain::Info, seen: i64) -> String {
+    let mirror = if info.channel > 0 { "\n⚠️ Asosiy kanal ishlamayapti: zaxira kanaldan oʻqilmoqda.".to_string() } else { String::new() };
+    let degraded = if info.failures > 0 { format!("\n⚠️ Oxirgi {} ta yangilash muvaffaqiyatsiz: eski zaxiradan javob beryapman.", info.failures) } else { String::new() };
+    // the app (the computer that scrapes): on, when it last asked for work, or not seen since the bot started
+    let app = if seen == 0 {
+        "\n<b>Ilova:</b> hali koʻrinmadi (ulanish yoqilmagan yoki kompyuter oʻchiq)".to_string()
+    } else {
+        let ago = (crate::state::now() - seen).max(0);
+        if ago <= crate::link::ALIVE_SECS { "\n<b>Ilova:</b> ulangan".to_string() } else { format!("\n<b>Ilova:</b> {} oldin javob bergan, hozir ulanmagan", if ago >= 3600 { format!("{} soat", ago / 3600) } else { format!("{} daqiqa", ago / 60) }) }
+    };
+    format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{degraded}{mirror}", dmy_iso(info.backup_at.as_deref().unwrap_or("")), fmt_int(info.indexed as i64), info.companies)
+}
+
+/// a button of the main menu (`m:…`)
+async fn menu_press(sh: &Arc<Shared>, me: &Access, chat: i64, msg_id: i64, what: &str) {
+    match what {
+        "menu" => {
+            let (t, k) = crate::admin::menu(sh, me);
+            sh.outbox.edit_html(chat, msg_id, &t, Some(k)).await;
+        }
+        "hear" if me.can(Feat::Hearings) => hearings_choose(sh, chat, 14).await,
+        "stats" if me.can(Feat::Companies) => {
+            let (text, keys) = stats_page(sh, 0).await;
+            sh.outbox.send_html(chat, &text, keys).await;
+        }
+        "set" if me.can(Feat::Remind) => settings_reply(sh, chat, me.id).await,
+        "status" => {
+            let seen = sh.link.lock().unwrap().last_seen;
+            let info = sh.info().await;
+            sh.outbox.send_html(chat, &status_text(&info, seen), None).await;
+        }
+        "find" | "orders" => sh.outbox.send(chat, "Ish raqami, kvitansiya raqami, STIR yoki kompaniya nomini yozing.", None).await,
+        "hear" => deny(sh, chat, Feat::Hearings).await,
+        "stats" => deny(sh, chat, Feat::Companies).await,
+        "set" => deny(sh, chat, Feat::Remind).await,
+        _ => {}
+    }
+}
+
 pub async fn handle_update(sh: Arc<Shared>, u: Value) {
     if let Some(cb) = u.get("callback_query") {
         let uid = cb["from"]["id"].as_i64().unwrap_or(0);
         let chat = cb["message"]["chat"]["id"].as_i64().unwrap_or(uid);
         sh.outbox.answer_callback(cb["id"].as_str().unwrap_or("")).await;
-        if !authorized(&sh, uid) || !sh.limiter.allow(uid) {
+        let data = cb["data"].as_str().unwrap_or("");
+        let me = sh.access(uid).await;
+        // anyone who is not blocked may ask for access
+        if data == "rq:ask" {
+            if me.role != Role::Blocked && !me.is_admin() && sh.limiter.allow(uid) {
+                request_access(&sh, chat, sender(&cb["from"]), &me).await;
+            }
             return;
         }
-        let data = cb["data"].as_str().unwrap_or("");
+        if !me.member() || !sh.limiter.allow(uid) {
+            return;
+        }
+        let msg_id = cb["message"]["message_id"].as_i64().unwrap_or(0);
+        // «ad:…»: the admin panel (the admin only)
+        if let Some(rest) = data.strip_prefix("ad:") {
+            if me.is_admin() {
+                crate::admin::admin_press(&sh, chat, msg_id, rest).await;
+            }
+            return;
+        }
+        // «m:…»: the main menu
+        if let Some(rest) = data.strip_prefix("m:") {
+            menu_press(&sh, &me, chat, msg_id, rest).await;
+            return;
+        }
         // «s:…»: a button of the settings screen
         if let Some(rest) = data.strip_prefix("s:") {
+            if !me.can(Feat::Remind) {
+                return deny(&sh, chat, Feat::Remind).await;
+            }
             if rest != "noop" {
-                settings_press(&sh, uid, chat, cb["message"]["message_id"].as_i64().unwrap_or(0), rest).await;
+                settings_press(&sh, uid, chat, msg_id, rest).await;
             }
             return;
         }
         // «t:<offset>»: another page of «/stats», drawn over the message that was pressed
         if let Some(rest) = data.strip_prefix("t:") {
+            if !me.can(Feat::Companies) {
+                return deny(&sh, chat, Feat::Companies).await;
+            }
             if let Ok(offset) = rest.parse::<usize>() {
                 let (text, keys) = stats_page(&sh, offset).await;
-                sh.outbox.edit_html(chat, cb["message"]["message_id"].as_i64().unwrap_or(0), &text, keys).await;
+                sh.outbox.edit_html(chat, msg_id, &text, keys).await;
             }
             return;
         }
-        // «o:<pdf id>»: send that order's PDF; «r:<case number>»: the orders of a case (from the case card's button)
+        // «o:<pdf id>»: send that order's PDF; «d:<pdf id>»: ask the app to download it; «r:<case number>»: the orders of a case (from the case card's button)
         if let Some(id) = data.strip_prefix("o:") {
+            if !me.can(Feat::Files) {
+                return deny(&sh, chat, Feat::Files).await;
+            }
             order_file(&sh, chat, id).await;
             return;
         }
         if let Some(id) = data.strip_prefix("d:") {
+            if !me.can(Feat::Ask) {
+                return deny(&sh, chat, Feat::Ask).await;
+            }
             order_download(&sh, chat, id).await;
             return;
         }
         if let Some(case) = data.strip_prefix("r:") {
+            if !me.can(Feat::Orders) {
+                return deny(&sh, chat, Feat::Orders).await;
+            }
             orders_reply(&sh, chat, case).await;
             return;
         }
         // «hc:<days>»: choose the company whose hearings to see
         if let Some(days) = data.strip_prefix("hc:") {
+            if !me.can(Feat::Hearings) {
+                return deny(&sh, chat, Feat::Hearings).await;
+            }
             hearings_choose(&sh, chat, days.parse().unwrap_or(14)).await;
             return;
         }
         // «h:<days>:<tin>:<offset>»: the next page of the hearings list
         if let Some(rest) = data.strip_prefix("h:") {
+            if !me.can(Feat::Hearings) {
+                return deny(&sh, chat, Feat::Hearings).await;
+            }
             let p: Vec<&str> = rest.split(':').collect();
             if let [days, tin, offset] = p[..] {
                 hearings_reply(&sh, chat, days.parse().unwrap_or(14), tin, offset.parse().unwrap_or(0)).await;
@@ -659,6 +775,14 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
             return;
         }
         if let Some((w, k)) = data.split_once(':') {
+            let need = match w {
+                "c" => Feat::Cases,
+                "b" => Feat::Bills,
+                _ => Feat::Companies,
+            };
+            if !me.can(need) {
+                return deny(&sh, chat, need).await;
+            }
             show(&sh, chat, w, k).await;
         }
         return;
@@ -670,9 +794,18 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
     if body.is_empty() {
         return;
     }
-    if !authorized(&sh, uid) {
+    let me = sh.access(uid).await;
+    if me.role == Role::Blocked {
+        return; // no answer at all
+    }
+    if !me.member() {
         eprintln!("[bot] ruxsatsiz urinish: id={uid}");
-        sh.outbox.send(chat, &format!("Ruxsat yoʻq. Sizning Telegram ID: {uid}\n\nBot egasi bu raqamni ALLOWED_USER_IDS ga qoʻshishi kerak."), None).await;
+        if !sh.limiter.allow(uid) {
+            return;
+        }
+        let waiting = sh.acl.lock().unwrap().requests.iter().any(|r| r.id == uid);
+        let (text, keys) = crate::admin::locked_text(uid, waiting);
+        sh.outbox.send_html(chat, &text, keys).await;
         return;
     }
     if !sh.limiter.allow(uid) {
@@ -684,28 +817,50 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
         None => (body, ""),
     };
     let cmd = cmd.split('@').next().unwrap_or(cmd);
-    if matches!(cmd, "/start" | "/help") {
-        sh.outbox.send_html(chat, HELP, None).await;
-        return;
+    // the admin's commands and the menu work before the backup is read
+    match cmd {
+        "/admin" | "/allow" | "/block" | "/revoke" if !me.is_admin() => {
+            sh.outbox.send(chat, "Bu buyruq faqat admin uchun.", None).await;
+            return;
+        }
+        "/admin" => return crate::admin::panel_send(&sh, chat).await,
+        "/allow" | "/block" | "/revoke" => return crate::admin::command(&sh, chat, cmd, arg).await,
+        "/start" | "/menu" => {
+            let (t, k) = crate::admin::menu(&sh, &me);
+            sh.outbox.send_html(chat, &t, Some(k)).await;
+            return;
+        }
+        "/help" => {
+            sh.outbox.send_html(chat, HELP, None).await;
+            return;
+        }
+        _ => {}
     }
     let info = sh.info().await;
     if !info.ready {
         sh.outbox.send(chat, &format!("Zaxira hali yuklanmoqda…{}", info.error.map(|e| format!("\n{e}")).unwrap_or_default()), None).await;
         return;
     }
+    // the feature a command needs; a person without it is told so (a plain message is a search)
+    let need: Option<Feat> = match cmd {
+        "/hearings" => Some(Feat::Hearings),
+        "/stats" | "/company" => Some(Feat::Companies),
+        "/case" => Some(Feat::Cases),
+        "/bill" => Some(Feat::Bills),
+        "/orders" | "/qarorlar" => Some(Feat::Orders),
+        "/refresh" => Some(Feat::Ask),
+        "/settings" | "/reminders" => Some(Feat::Remind),
+        _ => None,
+    };
+    if let Some(f) = need {
+        if !me.can(f) {
+            return deny(&sh, chat, f).await;
+        }
+    }
     match cmd {
         "/status" => {
-            let mirror = if info.channel > 0 { "\n⚠️ Asosiy kanal ishlamayapti: zaxira kanaldan oʻqilmoqda.".to_string() } else { String::new() };
-            let degraded = if info.failures > 0 { format!("\n⚠️ Oxirgi {} ta yangilash muvaffaqiyatsiz: eski zaxiradan javob beryapman.", info.failures) } else { String::new() };
-            // the app (the computer that scrapes): on, when it last asked for work, or not seen since the bot started
             let seen = sh.link.lock().unwrap().last_seen;
-            let app = if seen == 0 {
-                "\n<b>Ilova:</b> hali koʻrinmadi (ulanish yoqilmagan yoki kompyuter oʻchiq)".to_string()
-            } else {
-                let ago = (crate::state::now() - seen).max(0);
-                if ago <= crate::link::ALIVE_SECS { "\n<b>Ilova:</b> ulangan".to_string() } else { format!("\n<b>Ilova:</b> {} oldin javob bergan, hozir ulanmagan", if ago >= 3600 { format!("{} soat", ago / 3600) } else { format!("{} daqiqa", ago / 60) }) }
-            };
-            sh.outbox.send_html(chat, &format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{degraded}{mirror}", dmy_iso(info.backup_at.as_deref().unwrap_or("")), fmt_int(info.indexed as i64), info.companies), None).await;
+            sh.outbox.send_html(chat, &status_text(&info, seen), None).await;
         }
         "/settings" | "/reminders" => settings_reply(&sh, chat, uid).await,
         "/refresh" => refresh_reply(&sh, chat, arg).await,
@@ -744,7 +899,7 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
         "/case" => show(&sh, chat, "c", arg).await,
         "/bill" => show(&sh, chat, "b", arg).await,
         "/company" => show(&sh, chat, "k", arg).await,
-        "/find" => search_reply(&sh, chat, arg).await,
+        "/find" => search_reply(&sh, chat, arg, &me).await,
         "/orders" | "/qarorlar" => orders_reply(&sh, chat, arg).await,
         // not in the menu: the Mini App with its diagnostics panel (what Telegram told the page: version, fullscreen, safe areas, events)
         "/debug" => match &sh.cfg.public_url {
@@ -752,6 +907,6 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
             None => sh.outbox.send(chat, "Mini App manzili sozlanmagan (PUBLIC_URL).", None).await,
         },
         _ if body.starts_with('/') => sh.outbox.send_html(chat, HELP, None).await,
-        _ => search_reply(&sh, chat, body).await,
+        _ => search_reply(&sh, chat, body, &me).await,
     }
 }

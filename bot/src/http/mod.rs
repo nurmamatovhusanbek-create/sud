@@ -5,8 +5,8 @@ pub mod assets;
 pub mod link;
 pub mod webhook;
 
-use crate::auth::validate_init_data;
-use crate::chat;
+use crate::access::{Access, Feat};
+use crate::auth::{init_user, InitUser};
 use crate::error::AppError;
 use crate::state::{now, Shared};
 use axum::{
@@ -19,23 +19,81 @@ use std::sync::Arc;
 
 pub type Sh = State<Arc<Shared>>;
 
-/// A person who sent Telegram's signed launch data (`x-init-data`) and is on the list. Taking this as an argument IS the authentication: a handler
-/// that does not take it is public. One call also spends one unit of the person's per-minute budget.
-pub struct AuthUser(#[allow(dead_code)] pub i64);
+/// A person who sent Telegram's signed launch data (`x-init-data`) and may use the bot. Taking this as an argument IS the authentication: a handler
+/// that does not take it is public. One call also spends one unit of the person's per-minute budget. `need` says whether this person may use a function.
+pub struct AuthUser {
+    pub id: i64,
+    pub access: Access,
+}
+
+impl AuthUser {
+    /// the function must be open to this person (the admin has all of them)
+    pub fn need(&self, f: Feat) -> Result<(), AppError> {
+        if self.access.can(f) {
+            Ok(())
+        } else {
+            let label = crate::access::FEATS.iter().find(|x| x.feat == f).map(|x| x.label).unwrap_or("Bu boʻlim");
+            Err(AppError::Denied(format!("«{label}» sizga ochilmagan. Admin ruxsat bersa ishlaydi.")))
+        }
+    }
+
+    /// at least one of these
+    pub fn need_any(&self, fs: &[Feat]) -> Result<(), AppError> {
+        match fs.iter().find(|f| self.access.can(**f)) {
+            Some(_) => Ok(()),
+            None => self.need(fs[0]),
+        }
+    }
+}
+
+/// The signed launch data and who it is for; any person Telegram vouches for, member or not (so a stranger can see «Ruxsat yoʻq» and ask).
+pub struct Identity {
+    pub user: InitUser,
+    pub access: Access,
+}
+
+async fn identify(parts: &Parts, sh: &Arc<Shared>) -> Result<Identity, AppError> {
+    let init = parts.headers.get("x-init-data").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let user = init_user(init, &sh.cfg.token, now(), 24 * 3600).ok_or(AppError::Unauthorized)?;
+    let access = sh.access(user.id).await;
+    if !sh.limiter.allow(user.id) {
+        return Err(AppError::RateLimited);
+    }
+    Ok(Identity { user, access })
+}
+
+impl FromRequestParts<Arc<Shared>> for Identity {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, sh: &Arc<Shared>) -> Result<Self, AppError> {
+        identify(parts, sh).await
+    }
+}
 
 impl FromRequestParts<Arc<Shared>> for AuthUser {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, sh: &Arc<Shared>) -> Result<Self, AppError> {
-        let init = parts.headers.get("x-init-data").and_then(|v| v.to_str().ok()).unwrap_or("");
-        let id = validate_init_data(init, &sh.cfg.token, now(), 24 * 3600).ok_or(AppError::Unauthorized)?;
-        if !chat::authorized(sh, id) {
+        let i = identify(parts, sh).await?;
+        if !i.access.member() {
             return Err(AppError::Forbidden);
         }
-        if !sh.limiter.allow(id) {
-            return Err(AppError::RateLimited);
+        Ok(AuthUser { id: i.user.id, access: i.access })
+    }
+}
+
+/// The admin: a member who is the admin. Everyone else is refused.
+pub struct AdminUser(#[allow(dead_code)] pub i64);
+
+impl FromRequestParts<Arc<Shared>> for AdminUser {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, sh: &Arc<Shared>) -> Result<Self, AppError> {
+        let i = identify(parts, sh).await?;
+        if !i.access.is_admin() {
+            return Err(AppError::Forbidden);
         }
-        Ok(AuthUser(id))
+        Ok(AdminUser(i.user.id))
     }
 }
 
@@ -63,6 +121,13 @@ pub fn router(sh: Arc<Shared>) -> Router {
         .route("/api/orders", get(api::orders))
         .route("/api/orders/send", post(api::orders_send))
         .route("/api/orders/download", post(api::orders_download))
+        .route("/api/me", get(api::me))
+        .route("/api/access/request", post(api::access_request))
+        .route("/api/prefs", get(api::prefs).post(api::prefs_press))
+        .route("/api/admin/users", get(api::admin_users))
+        .route("/api/admin/user", post(api::admin_user))
+        .route("/api/admin/requests", get(api::admin_requests))
+        .route("/api/admin/request", post(api::admin_request))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .with_state(sh)
 }

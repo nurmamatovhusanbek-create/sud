@@ -77,7 +77,7 @@ pub async fn tick(sh: &Arc<Shared>, n: i64, sent: &mut Sent) {
         return; // the backup is not read yet: try again next minute (inside the window)
     }
     let button = sh.cfg.public_url.as_ref().map(|u| serde_json::json!({ "inline_keyboard": [[{ "text": "Majlislar Mini Appʼda", "web_app": { "url": format!("{u}/app?tab=hearings") } }]] }));
-    for user in &sh.cfg.allowed {
+    for user in &sh.reminder_users().await {
         let p = sh.prefs_of(*user).await;
         if let Some(d) = p.morning.and_then(|m| due_at(n, sent.morning.get(user).copied().unwrap_or(0).max(p.sent_m), i64::from(m) * 60)) {
             sent.morning.insert(*user, d);

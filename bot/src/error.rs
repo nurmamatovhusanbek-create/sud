@@ -14,6 +14,8 @@ pub enum AppError {
     Unauthorized,
     /// signed by Telegram, but the person is not on the list
     Forbidden,
+    /// a member, but this function is not open to them (the sentence names it)
+    Denied(String),
     NotFound(String),
     BadRequest(String),
     RateLimited,
@@ -28,7 +30,7 @@ impl AppError {
     pub fn status(&self) -> StatusCode {
         match self {
             AppError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AppError::Forbidden => StatusCode::FORBIDDEN,
+            AppError::Forbidden | AppError::Denied(_) => StatusCode::FORBIDDEN,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
             AppError::BadRequest(_) => StatusCode::BAD_REQUEST,
             AppError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -41,7 +43,7 @@ impl AppError {
         match self {
             AppError::Unauthorized => "Telegram ichida oching".into(),
             AppError::Forbidden => "Ruxsat yoʻq".into(),
-            AppError::NotFound(m) | AppError::BadRequest(m) | AppError::Upstream(m) => m.clone(),
+            AppError::NotFound(m) | AppError::BadRequest(m) | AppError::Upstream(m) | AppError::Denied(m) => m.clone(),
             AppError::RateLimited => "Juda koʻp soʻrov: bir daqiqadan soʻng qayta urining".into(),
             AppError::NotReady => "Zaxira hali yuklanmoqda".into(),
         }

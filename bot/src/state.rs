@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::crypto::{BucketRef, Key, Manifest};
 use crate::domain::Info;
 use crate::index::Index;
+use crate::access::{self, Access, Acl, Request};
 use crate::prefs::Prefs;
 use crate::ratelimit::RateLimiter;
 use crate::telegram::{Outbox, Source, Tg};
@@ -40,10 +41,22 @@ pub struct Shared {
     pub limiter: RateLimiter,
     /// each person's reminder settings (read back from the message pinned in their chat, see `prefs.rs`)
     pub prefs: Mutex<HashMap<i64, PrefSlot>>,
+    /// who may do what (read back from the admin's pinned message, see `access.rs`) and who has asked for access
+    pub acl: Mutex<AclSlot>,
+    /// one change of the access list at a time (read, edit, write the pinned message)
+    pub acl_write: tokio::sync::Mutex<()>,
     /// the queue of `/refresh` requests for the app (see `link.rs`)
     pub link: Mutex<crate::link::Link>,
     /// «read the backup now»: the app has just made one (the sync loop waits on this instead of only sleeping)
     pub wake: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+pub struct AclSlot {
+    pub acl: Acl,
+    /// the admin's pinned message was read (a list that could not be read is never written over)
+    pub loaded: bool,
+    pub requests: Vec<Request>,
 }
 
 #[derive(Default)]
@@ -71,7 +84,7 @@ impl Shared {
 
     pub fn with(cfg: Config, source: Source, outbox: Outbox) -> Arc<Shared> {
         let limiter = RateLimiter::new(cfg.rate_per_minute);
-        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), link: Mutex::new(Default::default()), wake: tokio::sync::Notify::new() })
+        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), acl: Mutex::new(AclSlot::default()), acl_write: tokio::sync::Mutex::new(()), link: Mutex::new(Default::default()), wake: tokio::sync::Notify::new() })
     }
 
     /// A person's reminder settings: from the cache, else read back from the message pinned in their chat (once; the defaults when there is none, and
@@ -105,6 +118,49 @@ impl Shared {
         slot.prefs.clone()
     }
 
+    /// the access list, read once from the admin's pinned message (until it has been read only the admin and the environment's people get in)
+    async fn ensure_acl(&self) {
+        if self.acl.lock().unwrap().loaded {
+            return;
+        }
+        let p = self.prefs_of(self.cfg.admin).await;
+        let read_ok = self.prefs.lock().unwrap().get(&self.cfg.admin).map(|s| s.loaded).unwrap_or(false);
+        if read_ok {
+            let mut a = self.acl.lock().unwrap();
+            if !a.loaded {
+                a.acl = Acl::parse(&p.acl);
+                a.loaded = true;
+            }
+        }
+    }
+
+    /// what this person is and may do
+    pub async fn access(&self, user: i64) -> Access {
+        if user != self.cfg.admin && !self.acl.lock().unwrap().loaded {
+            self.ensure_acl().await;
+        }
+        let a = self.acl.lock().unwrap();
+        access::resolve(user, self.cfg.admin, &self.cfg.allowed, &a.acl)
+    }
+
+    /// who gets the reminder messages: members whose access includes them (the admin, the environment's people and the list's entries)
+    pub async fn reminder_users(&self) -> Vec<i64> {
+        let (acl, _) = self.acl_snapshot().await;
+        let mut ids: Vec<i64> = vec![self.cfg.admin];
+        ids.extend(self.cfg.allowed.iter().copied());
+        ids.extend(acl.members.iter().map(|m| m.id));
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter().filter(|id| access::resolve(*id, self.cfg.admin, &self.cfg.allowed, &acl).can(access::Feat::Remind)).collect()
+    }
+
+    /// a copy of the list, for the panels (read first when needed)
+    pub async fn acl_snapshot(&self) -> (Acl, bool) {
+        self.ensure_acl().await;
+        let a = self.acl.lock().unwrap();
+        (a.acl.clone(), a.loaded)
+    }
+
     /// remember a person's settings, and which message of theirs is the pinned settings screen
     pub fn remember_prefs(&self, user: i64, prefs: Prefs, msg_id: Option<i64>) {
         let mut m = self.prefs.lock().unwrap();
@@ -114,6 +170,11 @@ impl Shared {
         if msg_id.is_some() {
             slot.msg_id = msg_id;
         }
+    }
+
+    /// the person's pinned settings message was read (or there is none): what `prefs_of` gave is real, not a stand-in for a read that failed
+    pub fn prefs_loaded(&self, user: i64) -> bool {
+        self.prefs.lock().unwrap().get(&user).map(|s| s.loaded).unwrap_or(false)
     }
 
     pub fn settings_msg(&self, user: i64) -> Option<i64> {

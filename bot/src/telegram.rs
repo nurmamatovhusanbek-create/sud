@@ -173,7 +173,8 @@ impl Tg {
     /// the «/» menu of the chat: the commands and what they do
     pub async fn set_commands(&self) -> Result<(), String> {
         let list: Vec<Value> = [
-            ("start", "Boshlash va yordam"),
+            ("start", "Bosh menyu"),
+            ("menu", "Bosh menyu"),
             ("find", "Qidirish: ish, kvitansiya, STIR yoki nom"),
             ("hearings", "Yaqin majlislar"),
             ("stats", "Sonlar: kompaniyalar va ishlar"),
@@ -191,6 +192,28 @@ impl Tg {
         .map(|(c, d)| json!({ "command": c, "description": d }))
         .collect();
         self.call::<Value>("setMyCommands", &json!({ "commands": list })).await.map(|_| ())
+    }
+
+    /// the admin's own «/» menu: the same commands and the access ones (a scope for the admin's chat only)
+    pub async fn set_admin_commands(&self, admin: i64) -> Result<(), String> {
+        let list: Vec<Value> = [
+            ("admin", "Admin panel: foydalanuvchilar va ruxsatlar"),
+            ("allow", "Ruxsat berish: /allow ID [full]"),
+            ("block", "Bloklash: /block ID"),
+            ("revoke", "Ruxsatni olib tashlash: /revoke ID"),
+            ("start", "Bosh menyu"),
+            ("find", "Qidirish: ish, kvitansiya, STIR yoki nom"),
+            ("hearings", "Yaqin majlislar"),
+            ("stats", "Sonlar: kompaniyalar va ishlar"),
+            ("orders", "Sud qarorlari (PDF): ish raqami yoki STIR"),
+            ("settings", "Eslatma sozlamalari"),
+            ("status", "Zaxira holati"),
+            ("help", "Yordam"),
+        ]
+        .iter()
+        .map(|(c, d)| json!({ "command": c, "description": d }))
+        .collect();
+        self.call::<Value>("setMyCommands", &json!({ "commands": list, "scope": { "type": "chat", "chat_id": admin } })).await.map(|_| ())
     }
 
     pub async fn set_menu_button(&self, app_url: &str) -> Result<(), String> {
