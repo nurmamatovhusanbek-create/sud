@@ -160,14 +160,8 @@ export function Launcher() {
       return
     }
     if (d.mode === 'caseNumber') {
-      const stir = useAppStore.getState().activeCompany?.stir || recentList[0]?.stir || companies[0]?.stir
-      if (stir) {
-        openCompany(stir)
-        setSection('cases')
-        toast.info('Ish raqami bilan qidiring', { description: `Sud ishlari boʻlimida «${raw}» ni kiriting.` })
-      } else {
-        toast.warning('Avval kompaniya kerak', { description: 'Ish raqami kompaniya kontekstida qidiriladi.' })
-      }
+      // the case itself opens (no company is needed to look a case up by its number)
+      window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber: raw.trim(), courtType: 'auto', standalone: true } }))
       return
     }
     // name → orginfo search

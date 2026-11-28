@@ -2,7 +2,8 @@ import { guard, coalesce } from '@/server/middleware'
 import { jsonOk, jsonFail } from '@/server/envelope'
 import { courtCasesSource, courtListSource } from '@/sources'
 import { getCaseBundle, clearCourtCaseCache } from '@/lib/court-case'
-import { servedCaseDetail } from '@/lib/served-case'
+import { hasCase, servedCaseDetail } from '@/lib/served-case'
+import { courtTypeCandidates } from '@/core/billing-format'
 import { viaSnapshot, type SnapshotPart } from '@/lib/snapshot-store'
 import { StirQuery, PinflQuery, CourtTypeQuery } from '@/core/schemas'
 import { logger } from '@/infra/logger'
@@ -19,8 +20,8 @@ const CASE_NUMBER_RE = /^\d+-[\d-]+\/\d+$/
 /**
  * GET /api/court-cases?courtType=economic&mode=tin&value=302678824
  *   → case search via the court-cases adapter (worker-routed racing preserved)
- * GET /api/court-cases?courtType=economic&detail=4-1001-2605/14720
- *   → full case detail (instances, hearings, decisions)
+ * GET /api/court-cases?courtType=economic&detail=4-1001-2605/14720   (courtType=auto: the court is not known, the number's first digit orders the guesses)
+ *   → full case detail (instances, hearings, decisions); `meta.courtType` says which court had it
  */
 export const GET = guard(async (req) => {
   const url = new URL(req.url)
@@ -31,21 +32,34 @@ export const GET = guard(async (req) => {
 
   // Case-detail mode
   if (detail) {
-    const ct = CourtTypeQuery.safeParse(courtTypeRaw)
-    if (!ct.success) return jsonFail("courtType notoʻgʻri", 'bad_request', 400)
+    // `courtType=auto` (or none) = «the court is not known»: the number's first digit orders the guesses. A KNOWN court is tried first; a case that is not found there
+    // is looked for in the likely others before the answer is «not found» (the court is a guess whenever the case was opened from a search box or a link).
+    const auto = !courtTypeRaw || courtTypeRaw === 'auto'
+    const ct = auto ? null : CourtTypeQuery.safeParse(courtTypeRaw)
+    if (ct && !ct.success) return jsonFail("courtType notoʻgʻri", 'bad_request', 400)
     // the number becomes part of an upstream URL path: only the case-number shape gets there
     if (!CASE_NUMBER_RE.test(detail)) return jsonFail('Ish raqami formati: X-XXXX-XXXX/XXXXX', 'bad_request', 400)
     // «Yangilash»: ask the court about THIS case only. A failure is an error (the page keeps what it shows); the stored copy is untouched.
     const refresh = url.searchParams.get('refresh') === '1'
     const tinRaw = url.searchParams.get('tin')
     const tin = tinRaw && StirQuery.safeParse(tinRaw).success ? tinRaw : undefined
+    const order = [...new Set([...(ct?.success ? [ct.data] : []), ...courtTypeCandidates(detail)])]
     try {
-      const served = await coalesce(`case-detail:${ct.data}:${detail}:${refresh ? 'r' : 'c'}:${tin ?? ''}`, () =>
-        servedCaseDetail(ct.data, detail, getCaseBundle, { refresh, tin }),
-      )
+      let last: Awaited<ReturnType<typeof servedCaseDetail>> | null = null
+      let lastType = order[0]
+      for (const type of order) {
+        const served = await coalesce(`case-detail:${type}:${detail}:${refresh ? 'r' : 'c'}:${tin ?? ''}`, () =>
+          servedCaseDetail(type, detail, getCaseBundle, { refresh, tin }),
+        )
+        last = served
+        lastType = type
+        if (hasCase(served.data)) break
+        log.info('case not found in this court', { courtType: type, tried: order.indexOf(type) + 1, of: order.length })
+      }
+      const served = last!
       if (refresh && tin) clearCourtCaseCache(tin) // the 10 min memory of that company's list holds the old row
       return jsonOk(served.data, {
-        meta: { cached: served.fromStore, fetchedAt: served.fetchedAt, ...(served.stale ? { stale: true } : {}), ...(served.frozen ? { frozen: true } : {}) },
+        meta: { courtType: lastType, cached: served.fromStore, fetchedAt: served.fetchedAt, ...(served.stale ? { stale: true } : {}), ...(served.frozen ? { frozen: true } : {}) },
       })
     } catch (e) {
       return jsonFail(e instanceof Error ? e.message : "Ish tafsilotlarini olib boʻlmadi", 'upstream_error', 502)

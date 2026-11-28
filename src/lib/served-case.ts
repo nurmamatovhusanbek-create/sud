@@ -65,7 +65,7 @@ function patchSnapshot(tin: string, courtType: CourtType, row: CourtCase): void 
   writeSnapshot(tin, part, { ...snap.data, cases }, snap.fetchedAt)
 }
 
-const hasCase = (d: FullCaseData): boolean => d.general !== null
+export const hasCase = (d: FullCaseData): boolean => d.general !== null
 
 export async function servedCaseDetail(courtType: CourtType, caseNumber: string, fetchCase: CaseFetcher, opts: ServeOptions = {}): Promise<ServedDetail> {
   const stored = readDetail(courtType, caseNumber)

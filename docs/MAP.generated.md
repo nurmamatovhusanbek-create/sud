@@ -83,7 +83,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bill-link.ts` | core/bill-cases.ts, core/bill-rows.ts, lib/bill-cases.ts | core/__tests__/bill-link.test.ts |
 | `bill-passes.ts` | lib/bill-cases.ts | core/__tests__/bill-passes.test.ts |
 | `bill-rows.ts` | api/bills/export/route, api/bills/query/route, components/sections/bills.tsx, lib/api-types.ts, lib/bill-cases.ts, lib/bills-store.ts, lib/db-import.ts | core/__tests__/bill-rows.test.ts, lib/__tests__/bills-store.test.ts |
-| `billing-format.ts` | api/bills/export/route, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/overview.tsx, core/bill-cases.ts, core/bill-rows.ts, +4 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts |
+| `billing-format.ts` | api/bills/export/route, api/court-cases/route, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/overview.tsx, core/bill-cases.ts, +5 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts, server/__tests__/case-by-number.test.ts |
 | `brand-mark.ts` | components/proto/brand-mark.tsx, lib/print.ts, lib/report/render-ink.ts, lib/report/render.ts | core/__tests__/brand-mark.test.ts |
 | `case-freeze.ts` | lib/served-case.ts | core/__tests__/case-freeze.test.ts |
 | `case-number.ts` | lib/case-store.ts, lib/db-buckets.ts, lib/stats.ts | core/__tests__/case-number.test.ts |
@@ -231,7 +231,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `report/model.ts` | hooks/use-db-admin.ts, lib/report/doc.ts, lib/report/generate.ts, lib/report/render-ink.ts, lib/report/render.ts | lib/report/__tests__/fixtures.ts, lib/report/__tests__/model.test.ts, lib/report/__tests__/render-ink.test.ts, lib/report/__tests__/render.test.ts, lib/report/__tests__/xss.test.ts |
 | `report/render-ink.ts` | lib/report/doc.ts | lib/report/__tests__/render-ink.test.ts |
 | `report/render.ts` | lib/report/doc.ts, lib/report/render-ink.ts | lib/report/__tests__/render.test.ts, lib/report/__tests__/xss.test.ts |
-| `served-case.ts` | api/court-cases/route | lib/__tests__/served-case.test.ts |
+| `served-case.ts` | api/court-cases/route | lib/__tests__/served-case.test.ts, server/__tests__/case-by-number.test.ts |
 | `snapshot-migrate.ts` | instrumentation.ts | lib/__tests__/snapshot-migrate.test.ts |
 | `snapshot-store.ts` | api/company-info/route, api/court-cases/route, api/snapshot/route, lib/backup.ts, lib/bill-cases.ts, lib/bot-link.ts, lib/served-case.ts, +2 | lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/snapshot-routes.test.ts, lib/__tests__/snapshot-store.test.ts, lib/__tests__/stats-snapshot.test.ts |
 | `stats-snapshot.ts` | api/stats/route | lib/__tests__/stats-snapshot.test.ts |
@@ -462,7 +462,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `sud:force-section` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +1 |
 | `sud:look` | lib/look.ts |
 | `sud:motion` | lib/motion.ts |
-| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, +2 |
+| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, +3 |
 | `sud:registry-changed` | components/shell/app-shell.tsx, lib/registry.ts, lib/use-registry.ts |
 | `sud:storage-full` | components/shell/app-shell.tsx, lib/registry.ts |
 | `sud:theme` | lib/theme.ts |
@@ -480,7 +480,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `sud:force-section` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |
 | `sud:look` | lib/look.ts |
 | `sud:motion` | lib/motion.ts |
-| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/shell/command-palette.tsx |
+| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/shell/command-palette.tsx, +1 |
 | `sud:registry-changed` | components/shell/app-shell.tsx, lib/registry.ts, lib/use-registry.ts |
 | `sud:storage-full` | components/shell/app-shell.tsx, lib/registry.ts |
 | `sud:theme` | lib/theme.ts |

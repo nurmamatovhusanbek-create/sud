@@ -118,7 +118,7 @@ export function HearingsSection() {
   const openCase = (caseNumber: string, courtType: string) => {
     useAppStore.getState().setSection('cases')
     setTimeout(
-      () => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber, courtType: courtType || 'economic' } })),
+      () => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber, courtType: courtType || 'auto' } })),
       120,
     )
   }

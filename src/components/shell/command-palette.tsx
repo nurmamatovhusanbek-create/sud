@@ -147,17 +147,8 @@ function PaletteInner() {
       sub: 'sud ishi tafsiloti',
       run: () => {
         setOpen(false)
-        const stir = useAppStore.getState().activeCompany?.stir || allRecords()[0]?.stir
-        if (stir) {
-          openCompany(stir)
-          useAppStore.getState().setSection('cases')
-          setTimeout(
-            () => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber: query.trim(), courtType: 'economic' } })),
-            350,
-          )
-        } else {
-          toast.warning('Avval kompaniya kerak')
-        }
+        // straight to the case: no company is opened first, and the court is not guessed here (the number's first digit and the server settle it)
+        window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber: query.trim(), courtType: 'auto', standalone: true } }))
       },
     })
   }

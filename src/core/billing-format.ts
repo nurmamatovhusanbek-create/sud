@@ -124,6 +124,22 @@ export function courtTypeForCase(rawBillingType: string | null | undefined, case
   return null
 }
 
+/**
+ * Every court a case number could belong to, the likeliest first: the first digit orders the guesses (1 criminal; 2 and 3 civil; 4 economic; 5 administrative: the
+ * convention of `remapCourtTypeByCaseNumber`), and the others follow, because a case looked up in the wrong court is simply «not found» there. A number the digit says
+ * nothing about is tried in economic, civil, administrative. Never empty. Used wherever a case is opened BY NUMBER with no court known (the search box, a chat link).
+ */
+export function courtTypeCandidates(caseNumber: string | null | undefined): ApiCourtType[] {
+  switch ((caseNumber ?? '').trim().charAt(0)) {
+    case '1': return ['criminal', 'civil']
+    case '2':
+    case '3': return ['civil', 'administrative', 'economic']
+    case '4': return ['economic', 'civil', 'administrative']
+    case '5': return ['administrative', 'civil', 'economic']
+    default: return ['economic', 'civil', 'administrative']
+  }
+}
+
 export function courtTypeLabel(type: string | null | undefined): string {
   if (!type) return '-'
   return COURT_TYPES[type]?.uz ?? type

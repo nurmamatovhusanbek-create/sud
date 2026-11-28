@@ -303,7 +303,30 @@ function HearingHistory({ items }: { items: Hearing[] }) {
   )
 }
 
-function openCaseDetail(caseNumber: string, courtType: CourtType, company?: { stir?: string; name?: string }, nav?: DrawerOpts['nav']) {
+/**
+ * `sud:open-case` opens the detail drawer from anywhere (the search box, the palette, hearings, bills, a company's lists): ONE listener, mounted once by the page, so
+ * a case opened by number never has to be reached through a company's Cases section first. `standalone` = the case belongs to no company the person has open (it
+ * was searched by number), so no company context is attached to it; otherwise the open company is. A court the sender knows wins; billing's own codes (CITIZEN,
+ * MILITARY …) and a missing one are settled by the number's first digit, and the server tries the other likely courts when that guess finds nothing.
+ */
+export function CaseOpener() {
+  useEffect(() => {
+    const openCase = (e: Event) => {
+      const d = (e as CustomEvent).detail as { caseNumber?: string; courtType?: string; standalone?: boolean }
+      if (!d?.caseNumber) return
+      const active = useAppStore.getState().activeCompany
+      const court = (courtTypeForCase(d.courtType, d.caseNumber) as CourtType | null) ?? 'auto'
+      openCaseDetail(d.caseNumber.trim(), court, d.standalone || !active ? undefined : active)
+    }
+    window.addEventListener('sud:open-case', openCase)
+    return () => window.removeEventListener('sud:open-case', openCase)
+  }, [])
+  return null
+}
+
+function openCaseDetail(caseNumber: string, startType: CourtType | 'auto', company?: { stir?: string; name?: string }, nav?: DrawerOpts['nav']) {
+  // `auto`: the court is not known (a search box, a link): the server orders its guesses by the number and says which court had the case
+  let courtType = startType
   const EYEBROW = 'Ish tafsiloti'
   // a case detail is list + detail: it DOCKS beside the list (wide screens) and the list steps through it (↑ ↓ / k j)
   const navy = getLook() === 'navy' // the original look: a slide-over above the page, no stepping through the list
@@ -348,6 +371,7 @@ function openCaseDetail(caseNumber: string, courtType: CourtType, company?: { st
       toast.success('Ish yangilandi', { id: toastId, position: 'top-left' })
       window.dispatchEvent(new Event('sud:cases-reload'))
     }
+    if (res.meta?.courtType) courtType = res.meta.courtType as CourtType // from here on the court is the one that had the case
     const d = res.data
     // where this copy came from: a stored one is dated, so nobody mistakes it for the court's answer of today
     const savedNote = res.meta?.stale
@@ -586,16 +610,6 @@ export function CasesSection() {
 
   const stir = company?.stir || ''
   const courts: CourtType[] = courtFilter === 'all' ? COURT_TYPES : [courtFilter as CourtType]
-
-  // sud:open-case → open the detail drawer from anywhere
-  useEffect(() => {
-    const openCase = (e: Event) => {
-      const d = (e as CustomEvent).detail as { caseNumber?: string; courtType?: string }
-      if (d?.caseNumber) openCaseDetail(d.caseNumber, (courtTypeForCase(d.courtType, d.caseNumber) as CourtType | null) ?? 'economic', company ?? undefined) // billing sends its own codes (CITIZEN, MILITARY …): the case number settles what it cannot
-    }
-    window.addEventListener('sud:open-case', openCase)
-    return () => window.removeEventListener('sud:open-case', openCase)
-  }, [])
 
   // v18: pizza detail «Ishlarni koʻrish» + mini filter cards land here — apply
   // the one-shot court filter from the store, then clear it so manual seg

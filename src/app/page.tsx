@@ -15,6 +15,7 @@
 import { useEffect, useState } from 'react'
 import { AppShell } from '@/components/shell/app-shell'
 import { CommandPalette } from '@/components/shell/command-palette'
+import { CaseOpener } from '@/components/sections/cases'
 import { ProtoDrawer } from '@/components/proto/drawer'
 import { Launcher } from '@/components/views/launcher'
 import { WatchlistView } from '@/components/views/watchlist'
@@ -165,6 +166,7 @@ export default function Home() {
         <Launcher />
       )}
       <CommandPalette />
+      <CaseOpener />
       <ProtoDrawer />
     </AppShell>
   )

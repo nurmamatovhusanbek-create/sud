@@ -120,7 +120,7 @@ export function searchCases(params: { courtType: string; mode: string; value: st
  * `tin`: the company the case was opened from, so its stored list gets the fresh row too.
  */
 export function getCaseDetail(courtType: string, caseNumber: string, signal?: AbortSignal, opts?: { refresh?: boolean; tin?: string }) {
-  const q = new URLSearchParams({ courtType: normalizeCourtType(courtType) ?? courtType, detail: caseNumber })
+  const q = new URLSearchParams({ courtType: courtType === 'auto' ? 'auto' : normalizeCourtType(courtType) ?? courtType, detail: caseNumber })
   if (opts?.refresh) q.set('refresh', '1')
   if (opts?.tin) q.set('tin', opts.tin)
   return request<FullCaseData>(`/api/court-cases?${q}`, signal)

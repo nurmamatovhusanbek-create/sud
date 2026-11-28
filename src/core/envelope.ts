@@ -22,6 +22,8 @@ export interface SourceError {
 }
 
 export interface EnvelopeMeta {
+  /** A case detail: the court that had the case (the one asked, or the one found when the court was a guess). */
+  courtType?: string
   elapsedMs?: number
   via?: string
   /** True when the result was served from cache rather than a live scrape. */

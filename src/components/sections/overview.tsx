@@ -387,7 +387,7 @@ function OverviewBody({ data, stir, onOpenCompare }: { data: CompanyStats; stir:
 
   const openCase = (caseNumber: string, courtType?: string) => {
     setSection('cases')
-    setTimeout(() => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber, courtType: courtType || 'economic' } })), 120)
+    setTimeout(() => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber, courtType: courtType || 'auto' } })), 120)
   }
 
   /** «Ishlarni koʻrish» / mini cards → Sud ishlari pre-filtered. */
