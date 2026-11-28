@@ -174,7 +174,7 @@ pub async fn panel_home(sh: &Arc<Shared>) -> (String, Value) {
     let reqs = sh.acl.lock().unwrap().requests.len();
     let blocked = acl.members.iter().filter(|m| m.blocked).count();
     let people = acl.members.iter().filter(|m| !m.blocked).count() + sh.cfg.allowed.iter().filter(|id| acl.get(**id).is_none() && **id != sh.cfg.admin).count();
-    let warn = if loaded { "" } else { "\n⚠️ Ruxsat roʻyxati Telegramdan oʻqilmadi: oʻzgartirib boʻlmaydi, birozdan soʻng qayta oching." };
+    let warn = if loaded { String::new() } else { format!("\n⚠️ Ruxsat roʻyxati Telegramdan oʻqilmadi ({}): oʻzgartirib boʻlmaydi, birozdan soʻng qayta oching.", esc(&sh.acl_error().unwrap_or_default())) };
     let text = format!("🛡 <b>Admin panel</b>\n\n👥 Ruxsatli: <b>{people}</b>\n📨 Soʻrovlar: <b>{reqs}</b>\n🚫 Bloklangan: <b>{blocked}</b>\n\nHar bir kishiga alohida boʻlimlarni ochasiz yoki yopasiz.{warn}");
     let mut rows = vec![
         json!([{ "text": format!("👥 Foydalanuvchilar · {people}"), "callback_data": "ad:l:0" }]),

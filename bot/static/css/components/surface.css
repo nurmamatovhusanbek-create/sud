@@ -1,6 +1,6 @@
 /* SURFACES: a card, a section label, a key/value line, the headline of a screen. */
-.card { background: var(--surface); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-3); padding: var(--space-4); }
-.card__title { margin: 0 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-2); }
+.card { background: var(--surface); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); padding: var(--space-4); box-shadow: var(--elevation-1); }
+.card__title { margin: 0 0 var(--space-3); font-size: var(--text-md); font-weight: var(--weight-strong); color: var(--text-1); }
 .card__id { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-strong); word-break: break-all; }
 .section-label { margin: var(--space-3) var(--space-1) var(--space-2); color: var(--text-2); font-size: var(--text-sm); }
 .day-label { margin: var(--space-2) var(--space-1) var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
@@ -19,7 +19,7 @@
 
 /* a company: a card on the Kompaniyalar tab, its name in the courts' spelling and its STIR small under it */
 .ccards { display: grid; gap: var(--space-2); }
-.ccard { display: block; width: 100%; text-align: left; background: var(--surface); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-3); padding: var(--space-4); transition: background var(--duration-fast) var(--ease-out); }
+.ccard { display: block; width: 100%; text-align: left; background: var(--surface); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); padding: var(--space-4); box-shadow: var(--elevation-1); transition: background var(--duration-fast) var(--ease-out); }
 .ccard:active { background: var(--surface-hover); }
 .ccard__tin { font-size: var(--text-lg); font-weight: var(--weight-medium); }
 .ccard__name { font-size: var(--text-lg); font-weight: var(--weight-medium); word-break: break-word; }
@@ -37,3 +37,48 @@
   .hero { padding: var(--space-2) var(--space-1) var(--space-1); }
   .hero__id { font-size: var(--text-xl); }
 }
+
+
+/* a PAGE HEAD inside a screen: the big title, a line under it, an optional action at the right */
+.pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-1) var(--space-3); }
+.pagehead__title { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-strong); line-height: var(--leading-tight); letter-spacing: -0.01em; }
+.pagehead__line { margin: 2px 0 0; color: var(--text-2); font-size: var(--text-sm); }
+
+/* a SECTION HEAD: a title with an action link at the right */
+.sechead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: var(--space-5) var(--space-1) var(--space-2); }
+.sechead__title { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
+.sechead__act { border: 0; background: transparent; color: var(--brand-ink); font-size: var(--text-sm); padding: var(--space-1); }
+
+/* an ICON CHIP: a glyph on a soft tinted square (the leading mark of a row, a tile, a button) */
+.chipico { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-2); background: var(--accent-soft); color: var(--brand); }
+.chipico--sm { width: 32px; height: 32px; border-radius: var(--radius-1); }
+.chipico--good { background: var(--status-positive-soft); color: var(--status-positive-solid); }
+.chipico--bad { background: var(--status-negative-soft); color: var(--status-negative-solid); }
+.chipico--mute { background: var(--surface-inset); color: var(--text-2); }
+
+/* an AVATAR: initials on a soft circle (a person in the admin lists) */
+.avatar { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--brand-ink); font-weight: var(--weight-strong); font-size: var(--text-sm); text-transform: uppercase; }
+.avatar--lg { width: 56px; height: 56px; font-size: var(--text-lg); }
+.avatar--admin { background: var(--accent); color: var(--accent-contrast); }
+.avatar--off { background: var(--surface-inset); color: var(--text-3); }
+
+/* KPI TILES: a mark, a big figure, what it counts. A tile that opens something is a button. */
+.kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.kpi { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); box-shadow: var(--elevation-1); text-align: left; color: var(--text-1); min-width: 0; }
+.kpi:last-child:nth-child(odd) { grid-column: span 2; }
+button.kpi:active { background: var(--surface-hover); }
+.kpi__text { display: flex; flex-direction: column; min-width: 0; }
+.kpi__num { font-family: var(--font-mono); font-size: var(--text-xl); font-weight: var(--weight-medium); line-height: 1.1; }
+.kpi__label { color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-tight); }
+.kpi__sub { color: var(--text-3); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the welcome block at the top of the home screen */
+.welcome { padding: var(--space-2) var(--space-1) var(--space-4); }
+.welcome__hi { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-strong); line-height: var(--leading-tight); }
+.welcome__date { margin: 2px 0 0; color: var(--text-2); font-size: var(--text-sm); }
+
+/* ACTIONS: a row of round shortcut buttons (icon over a word) */
+.actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
+.action { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-1); border: 0; background: transparent; color: var(--text-1); font-size: var(--text-xs); }
+.action:active .chipico { background: var(--surface-active); }
+.action .chipico { width: 52px; height: 52px; border-radius: var(--radius-3); }

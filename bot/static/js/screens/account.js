@@ -7,6 +7,7 @@ import { api } from '../core/api.js'
 import { can, isAdmin, me } from '../core/me.js'
 import { go } from '../core/router.js'
 import { toast } from '../ui/toast.js'
+import { initials } from './people.js'
 
 const hhmm = (c) => (c === 'off' ? 'Oʻchiq' : `${c.slice(0, 2)}:${c.slice(2)}`)
 
@@ -37,7 +38,7 @@ export function accountTab() {
   const m = me()
   const kids = []
   kids.push(h('section', { class: 'profile' },
-    h('span', { class: 'profile__ava' }, icon(isAdmin() ? 'shield' : 'user', 26)),
+    h('span', { class: `avatar avatar--lg${isAdmin() ? ' avatar--admin' : ''}` }, initials(m.name, m.id)),
     h('div', { class: 'profile__main' },
       h('div', { class: 'profile__name' }, m.name || 'Foydalanuvchi'),
       h('div', { class: 'profile__id mono' }, `ID ${m.id}`)),

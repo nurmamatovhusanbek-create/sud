@@ -16,6 +16,8 @@
   --surface-hover: var(--hover);
   --surface-active: var(--press);
   --scrim-overlay: var(--scrim);
+  --elevation-1: var(--shadow-1);
+  --elevation-2: var(--shadow-2);
 
   --text-1: var(--ramp-900);
   --text-2: var(--ramp-600);

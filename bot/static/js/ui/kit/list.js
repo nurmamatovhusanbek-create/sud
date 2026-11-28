@@ -7,8 +7,8 @@ import { SIZES } from '../../core/page-size.js'
 export const Row = ({ icon: ic, title, sub, sub2, tag, onOpen }) =>
   h('div', { class: 'row', role: 'button', tabindex: '0', on: { click: onOpen, keydown: (e) => { if (e.key === 'Enter') onOpen() } } },
     ic && h('span', { class: 'row__icon' }, icon(ic)),
-    tag && h('span', { class: 'tag' }, tag),
     h('div', { class: 'row__main' }, h('div', { class: 'row__title' }, title), sub != null && h('div', { class: 'row__sub' }, sub), sub2 && h('div', { class: 'row__sub row__sub--clamp' }, sub2)),
+    tag && h('span', { class: 'tag' }, tag),
     h('span', { class: 'row__chev' }, icon('chevron', 18)))
 
 export const List = (...rows) => h('div', { class: 'list' }, ...rows)

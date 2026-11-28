@@ -56,6 +56,8 @@ pub struct AclSlot {
     pub acl: Acl,
     /// the admin's pinned message was read (a list that could not be read is never written over)
     pub loaded: bool,
+    /// why the last attempt to read the list failed (the admin panel says it instead of a bare «not loaded»)
+    pub last_error: Option<String>,
     pub requests: Vec<Request>,
 }
 
@@ -68,6 +70,8 @@ pub struct PrefSlot {
     pub msg_id: Option<i64>,
     /// when Telegram last failed to answer (epoch seconds): asked again after a pause
     pub failed_at: i64,
+    /// what Telegram said then
+    pub failed_why: String,
 }
 
 pub fn now() -> i64 {
@@ -113,6 +117,7 @@ impl Shared {
             Err(e) => {
                 eprintln!("[bot] sozlamalarni oʻqib boʻlmadi ({user}): {e}");
                 slot.failed_at = now();
+                slot.failed_why = e;
             }
         }
         slot.prefs.clone()
@@ -130,7 +135,11 @@ impl Shared {
             if !a.loaded {
                 a.acl = Acl::parse(&p.acl);
                 a.loaded = true;
+                a.last_error = None;
             }
+        } else {
+            let why = self.prefs.lock().unwrap().get(&self.cfg.admin).map(|s| s.failed_why.clone()).unwrap_or_default();
+            self.acl.lock().unwrap().last_error = Some(if why.is_empty() { "javob yoʻq".to_string() } else { why });
         }
     }
 
@@ -155,6 +164,11 @@ impl Shared {
     }
 
     /// a copy of the list, for the panels (read first when needed)
+    /// why the list could not be read, when it could not
+    pub fn acl_error(&self) -> Option<String> {
+        self.acl.lock().unwrap().last_error.clone()
+    }
+
     pub async fn acl_snapshot(&self) -> (Acl, bool) {
         self.ensure_acl().await;
         let a = self.acl.lock().unwrap();

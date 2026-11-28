@@ -22,5 +22,5 @@ export function launchRoute() {
   if (sp.get('company')) return { name: 'company', key: sp.get('company') }
   const tab = sp.get('tab')
   if (tab === 'admin') return { name: 'admin' }
-  return { name: 'home', tab: ['hearings', 'bills', 'orders', 'companies', 'account'].includes(tab) ? tab : '' }
+  return { name: 'home', tab: ['overview', 'hearings', 'bills', 'orders', 'companies', 'account'].includes(tab) ? tab : '' }
 }

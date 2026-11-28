@@ -1,9 +1,9 @@
 /* LIST AND ROW: the one way to show many things. A row is an icon, a title (mono), up to two sub lines, a tag and a chevron. */
-.list { background: var(--surface); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-3); overflow: hidden; }
-.row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); min-height: var(--size-tap); border-top: var(--border-width) solid var(--border-subtle); cursor: pointer; transition: background var(--duration-fast) var(--ease-out); }
+.list { background: var(--surface); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); overflow: hidden; box-shadow: var(--elevation-1); }
+.row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); min-height: calc(var(--size-tap) + var(--space-3)); border-top: var(--border-width) solid var(--border-subtle); cursor: pointer; transition: background var(--duration-fast) var(--ease-out); }
 .row:first-child { border-top: 0; }
 .row:active { background: var(--surface-hover); }
-.row__icon { flex: none; color: var(--brand); display: inline-flex; }
+.row__icon { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-2); background: var(--accent-soft); color: var(--brand); }
 .row__main { flex: 1; min-width: 0; }
 .row__title { font-family: var(--font-mono); font-weight: var(--weight-medium); word-break: break-all; }
 .row__sub { color: var(--text-2); font-size: var(--text-sm); overflow-wrap: anywhere; }

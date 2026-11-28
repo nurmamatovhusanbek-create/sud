@@ -3,16 +3,29 @@ import { initData } from './auth.js'
 
 export class ApiError extends Error {}
 
+const wait = (ms, signal) => new Promise((resolve, reject) => {
+  const t = setTimeout(resolve, ms)
+  signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('aborted', 'AbortError')) }, { once: true })
+})
+
+/**
+ * A GET. When the server cannot be reached at all (a free host that is waking up, a deploy in progress, a bad moment on the phone's network) it is asked again twice
+ * (after 1.5 s and 4 s) before the person is told; a refusal or an error ANSWER is never repeated. The error names the status so a report can be traced in the host's log.
+ */
 export async function get(path, { signal } = {}) {
   let res
-  try {
-    res = await fetch(path, { headers: { 'x-init-data': initData }, signal })
-  } catch (e) {
-    if (e?.name === 'AbortError') throw e
-    throw new ApiError('Serverga ulanib boʻlmadi')
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(path, { headers: { 'x-init-data': initData }, signal })
+      break
+    } catch (e) {
+      if (e?.name === 'AbortError') throw e
+      if (attempt >= 2) throw new ApiError('Serverga ulanib boʻlmadi (server uygʻonayotgan boʻlishi mumkin: bir daqiqadan soʻng qayta urining)')
+      await wait(attempt === 0 ? 1500 : 4000, signal)
+    }
   }
   const body = await res.json().catch(() => null)
-  if (!body || body.ok !== true) throw new ApiError(body?.error || `Server javob bermadi (${res.status})`)
+  if (!body || body.ok !== true) throw new ApiError(body?.error || `Server javob bermadi (${res.status} ${path.split('?')[0]})`)
   return body
 }
 
@@ -23,10 +36,10 @@ export async function post(path, body, { signal } = {}) {
     res = await fetch(path, { method: 'POST', headers: { 'x-init-data': initData, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
   } catch (e) {
     if (e?.name === 'AbortError') throw e
-    throw new ApiError('Serverga ulanib boʻlmadi')
+    throw new ApiError('Serverga ulanib boʻlmadi: qayta urining')
   }
   const out = await res.json().catch(() => null)
-  if (!out || out.ok !== true) throw new ApiError(out?.error || `Server javob bermadi (${res.status})`)
+  if (!out || out.ok !== true) throw new ApiError(out?.error || `Server javob bermadi (${res.status} ${path})`)
   return out
 }
 

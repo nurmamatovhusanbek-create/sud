@@ -5,7 +5,7 @@ import { telegram } from './core/telegram.js'
 import { splashDone, splashFail, splashText } from './core/boot.js'
 import { mountDebug } from './core/debug.js'
 import { register, start } from './core/router.js'
-import { mountShell, syncSearchBox } from './shell.js'
+import { mountShell } from './shell.js'
 import { h } from './ui/h.js'
 import { Empty } from './ui/components.js'
 import { home } from './screens/home.js'
@@ -60,7 +60,6 @@ async function boot() {
   register('bill', bill)
   register('company', company)
   register('order', orderScreen)
-  window.addEventListener('popstate', syncSearchBox)
   await start(main, launchRoute())
   splashDone()
 }

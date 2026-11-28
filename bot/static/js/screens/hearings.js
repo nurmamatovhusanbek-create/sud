@@ -13,14 +13,14 @@ const RANGES = [[1, 'Bugun'], [7, '7 kun'], [14, '14 kun'], [30, '30 kun'], [60,
 
 const debounce = (fn, ms = 300) => { let t = 0; return (v) => { clearTimeout(t); t = setTimeout(() => fn(v), ms) } }
 
-function dayLabel(day, today) {
+export function dayLabel(day, today) {
   const date = dayDmy(day)
   if (day === today) return `Bugun, ${date}`
   if (day === nextDay(today)) return `Ertaga, ${date}`
   return date
 }
 
-function item(x) {
+export function item(x) {
   // the company's side is known: «Javobgar · qarshi tomon: X»; otherwise both parties as they are
   const sides = x.role ? `${ROLE[x.role]} · qarshi tomon: ${d(x.counterparty)}` : [d(x.plaintiff), d(x.defendant)].filter(Boolean).join(' — ')
   const sub = [courtName(x.court), STAGE[x.stage]].filter(Boolean).join(' · ')

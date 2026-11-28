@@ -105,3 +105,8 @@ export function FilterToggle({ onToggle }) {
   btn.set = (count, open) => { badge.textContent = String(count); badge.classList.toggle('hidden', count === 0); if (open != null) btn.setAttribute('aria-expanded', String(open)) }
   return btn
 }
+
+/** a SEGMENTED control: `options` = [{ value, label }]; the chosen one is raised. For a short, exclusive choice (2–4 options) */
+export function Segmented(options, value, onPick) {
+  return h('div', { class: 'segmented', role: 'group' }, ...options.map((o) => h('button', { type: 'button', class: 'segmented__btn', 'aria-pressed': String(o.value === value), on: { click: () => onPick(o.value) } }, o.label)))
+}

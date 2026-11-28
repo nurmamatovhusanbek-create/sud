@@ -222,7 +222,7 @@ pub async fn prefs_press(u: AuthUser, sh: Sh, Json(body): Json<Value>) -> AppRes
 
 pub async fn admin_users(_a: AdminUser, sh: Sh) -> Json<Value> {
     let (_, loaded) = sh.acl_snapshot().await;
-    Json(json!({ "ok": true, "loaded": loaded, "admin": sh.cfg.admin.to_string(), "users": crate::admin::people_json(&sh).await, "requests": crate::admin::requests_json(&sh), "features": crate::admin::features_json() }))
+    Json(json!({ "ok": true, "loaded": loaded, "error": sh.acl_error(), "admin": sh.cfg.admin.to_string(), "users": crate::admin::people_json(&sh).await, "requests": crate::admin::requests_json(&sh), "features": crate::admin::features_json() }))
 }
 
 fn id_of(body: &Value) -> AppResult<i64> {

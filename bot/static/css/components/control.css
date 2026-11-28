@@ -1,10 +1,13 @@
 /* CONTROLS: button, search field, tabs, chips, tag. Heights come from --size-control(-sm); the chosen state is the --accent fill everywhere. */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--size-control); padding: 0 var(--space-4); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); background: var(--surface); color: var(--text-1); font-size: var(--text-sm); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--size-control); padding: 0 var(--space-4); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); background: var(--surface); color: var(--text-1); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.btn:active { background: var(--surface-active); }
+.btn--tonal { background: var(--accent-soft); border-color: transparent; color: var(--brand-ink); }
+.btn--danger { background: var(--status-negative-soft); border-color: transparent; color: var(--status-negative-text); }
 .btn--primary { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .btn--small { min-height: var(--size-control-sm); padding: 0 var(--space-3); font-size: var(--text-xs); border-radius: var(--radius-1); }
 .btn--block { display: flex; width: 100%; }
 
-.field { flex: 1; display: flex; align-items: center; gap: var(--space-2); height: var(--size-tap); padding: 0 var(--space-3); background: var(--surface); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); min-width: 0; }
+.field { flex: 1; display: flex; align-items: center; gap: var(--space-2); height: var(--size-tap); padding: 0 var(--space-3); background: var(--surface); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-pill); box-shadow: var(--elevation-1); min-width: 0; }
 .field:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--ring); }
 .field--compact { height: var(--size-control); }
 .field svg { flex: none; color: var(--text-3); }
@@ -57,3 +60,8 @@
 .filterbtn { position: relative; flex: none; width: var(--size-control); height: var(--size-control); display: inline-flex; align-items: center; justify-content: center; border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); background: var(--surface); color: var(--text-2); }
 .filterbtn[aria-expanded="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .filterbtn__badge { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--brand); color: var(--white); font-size: 11px; font-weight: var(--weight-strong); }
+
+/* a SEGMENTED control: equal buttons in one track (the chosen one is raised) */
+.segmented { display: flex; gap: 2px; padding: 3px; background: var(--surface-inset); border-radius: var(--radius-2); }
+.segmented__btn { flex: 1; min-width: 0; min-height: calc(var(--size-control) - 6px); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-1); background: transparent; color: var(--text-2); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segmented__btn[aria-pressed="true"] { background: var(--surface); color: var(--text-1); font-weight: var(--weight-strong); box-shadow: var(--elevation-1); }

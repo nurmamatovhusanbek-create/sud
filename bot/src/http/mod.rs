@@ -19,6 +19,17 @@ use std::sync::Arc;
 
 pub type Sh = State<Arc<Shared>>;
 
+/// Every refused or failed API call is one line in the host's log (path and status, never a body or a header): without it a «server not responding» report cannot be traced.
+async fn log_api_failures(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let path = req.uri().path().to_string();
+    let started = std::time::Instant::now();
+    let res = next.run(req).await;
+    if path.starts_with("/api/") && !res.status().is_success() {
+        eprintln!("[api] {} {} ({} ms)", res.status().as_u16(), path, started.elapsed().as_millis());
+    }
+    res
+}
+
 /// A person who sent Telegram's signed launch data (`x-init-data`) and may use the bot. Taking this as an argument IS the authentication: a handler
 /// that does not take it is public. One call also spends one unit of the person's per-minute budget. `need` says whether this person may use a function.
 pub struct AuthUser {
@@ -129,5 +140,6 @@ pub fn router(sh: Arc<Shared>) -> Router {
         .route("/api/admin/requests", get(api::admin_requests))
         .route("/api/admin/request", post(api::admin_request))
         .fallback(|| async { StatusCode::NOT_FOUND })
+        .layer(axum::middleware::from_fn(log_api_failures))
         .with_state(sh)
 }

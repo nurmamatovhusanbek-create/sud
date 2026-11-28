@@ -13,9 +13,10 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-1: 8px;
-  --radius-2: 12px;
-  --radius-3: 16px;
+  --radius-1: 10px;
+  --radius-2: 14px;
+  --radius-3: 20px;
+  --radius-4: 28px;
   --radius-pill: 999px;
   --border-width: 1px;
   --border-width-strong: 2px;
@@ -41,7 +42,8 @@
   --size-tap: 44px;        /* the smallest thing a thumb is asked to hit */
   --size-control: 40px;    /* a button / tab / filter field */
   --size-control-sm: 32px; /* a small button / chip */
-  --size-tabbar: 58px;
+  --size-tabbar: 64px;
+  --size-header: 56px;     /* the slim top bar: back or logo, the page title, search */
   --size-content: 720px;   /* the widest the content grows on a tablet */
   --size-dot: 9px;
 
