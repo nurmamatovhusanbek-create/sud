@@ -433,7 +433,7 @@ export async function getCaptchaToken(
 
     // 4. Math challenge - solve with VLM, then submit
     if (analyze.challengeRequired && analyze.challenge) {
-      console.log('[captcha] math challenge required - solving with VLM…')
+      console.log('[captcha] math challenge required: memory, then the local reader, then the model…')
       onPhase?.('captcha_math', `Solving math captcha (score was ${analyze.score})…`)
       try {
         // the MEMORY first: a picture the site already accepted an answer for costs no model call (an exact repeat is rare: see lib/captcha-memory)
