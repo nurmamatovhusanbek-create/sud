@@ -86,9 +86,19 @@ export function createFilterSearch(deps: FilterDeps) {
         if (fresh.length) await deps.store(fresh)
         st.rows += p.rows.length
         st.added += fresh.length
-        const lastPage = p.last === true || p.rows.length < FILTER_PAGE_SIZE || (p.totalPages !== null && next >= p.totalPages)
+        // The end of the list: an EMPTY or SHORT page, or the page count the site gave. NOT the site's own `last` flag: on the live site it is `true` on page 2 of an
+        // 11-page result (verified), which ended searches after 200 rows and threw their place away.
+        const lastPage = p.rows.length < FILTER_PAGE_SIZE || (p.totalPages !== null && next >= p.totalPages)
         if (lastPage) {
-          // the document-type filter is the one not verified on the live site (two real ids both gave no rows): say so instead of an unexplained «0»
+          // …and if the site's own total says there is more than was read, the search is NOT done: its place is kept so «Davom ettirish» can go on from here
+          const more = st.total !== null && st.rows < st.total
+          if (more) {
+            st.note = `Sayt jami ${st.total} qator deydi, oʻqildi ${st.rows}. Qolganini «Davom ettirish» bilan oʻqing.`
+            st.resumeFrom = next
+            await keep(f, next)
+            return
+          }
+          // the document-type filter is the one not verified on the live site (two real ids gave no rows): say so instead of an unexplained «0»
           if (st.rows === 0 && f.documentTypeId) st.note = 'Hujjat turi boʻyicha sayt qator qaytarmadi. Bu filtr saytda hali tasdiqlanmagan: uni olib tashlab qayta urinib koʻring.'
           st.resumeFrom = null // it reached the end: nothing to continue
           await keep(f, null)

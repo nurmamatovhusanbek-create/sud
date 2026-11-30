@@ -22,6 +22,7 @@ let t = 0
 let fp = 'one'
 let busy = false
 let working = false
+let ordersWorking = false
 let started: string[] = []
 let startOk = true
 let outcome = { ok: true, message: 'Tayyor' }
@@ -33,6 +34,7 @@ const deps: AutoDeps = {
   busy: () => busy,
   outcome: () => outcome,
   working: () => working,
+  ordersWorking: () => ordersWorking,
 }
 const tick = (advance = 6 * 60_000) => { t += advance; ab.autoBackupTick(deps) }
 const finish = (ok = true, message = 'Tayyor') => { outcome = { ok, message }; busy = false; tick(1000) }
@@ -42,7 +44,7 @@ beforeEach(() => {
   fs.rmSync(DIR, { recursive: true, force: true })
   fs.mkdirSync(DIR, { recursive: true })
   store.forgetCaseStoreMemory()
-  t = 1_700_000_000_000; fp = 'one'; busy = false; working = false; started = []; startOk = true; outcome = { ok: true, message: 'Tayyor' }
+  t = 1_700_000_000_000; fp = 'one'; busy = false; working = false; ordersWorking = false; started = []; startOk = true; outcome = { ok: true, message: 'Tayyor' }
   // the module keeps its «checked at» in memory: switching on resets it
   ab.enableAuto(PASS)
 })
@@ -93,6 +95,23 @@ describe('when it starts', () => {
     busy = false
     tick()
     expect(started).toHaveLength(1)
+  })
+
+  test('it waits while order files are being downloaded or searched for (they change the order buckets with every file), but never longer than 3 hours since the last good backup', () => {
+    tick()
+    finish() // a good backup: last ok = now
+    fp = 'two'
+    ordersWorking = true
+    tick(20 * 60_000)
+    tick(20 * 60_000)
+    expect(started).toHaveLength(1) // still waiting: the run is going on
+    tick(3 * 3_600_000) // …but the last good backup is now more than 3 hours old: a long job must not starve the backup
+    expect(started).toHaveLength(2)
+    finish()
+    fp = 'three'
+    ordersWorking = false // the job rested: the backup goes
+    tick(20 * 60_000)
+    expect(started).toHaveLength(3)
   })
 
   test('not more often than every 5 minutes it looks, and not more often than every 15 it starts', () => {

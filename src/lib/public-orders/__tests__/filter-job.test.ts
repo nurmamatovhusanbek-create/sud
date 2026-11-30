@@ -127,6 +127,22 @@ describe('the job', () => {
     expect(r.asked).toEqual([0, 1])
     expect(r.job.state()).toMatchObject({ total: 200, pages: 2, rows: 200 })
   })
+  test('the site’s own «last» flag is not trusted: it says true on page 2 of 11 (verified live), so the search goes on to the page count', async () => {
+    const lastTrue = (from: number, extra: Partial<ListPage> = {}): ListPage => page(from, 100, { last: true, totalElements: 261, totalPages: 3, ...extra })
+    const r = rig([lastTrue(0), lastTrue(100), page(200, 61, { last: true, totalElements: 261, totalPages: 3 })])
+    r.job.start(F)
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1, 2])
+    expect(r.job.state()).toMatchObject({ phase: 'done', rows: 261, resumeFrom: null, saved: [] })
+  })
+  test('a short page while the site’s total says more is NOT the end: the place is kept to continue from', async () => {
+    const r = rig([page(0, 100, { totalElements: 961, totalPages: null }), page(100, 40, { totalElements: 961, totalPages: null })])
+    r.job.start(F)
+    await r.job.settled()
+    expect(r.job.state()).toMatchObject({ rows: 140, resumeFrom: 2 })
+    expect(r.job.state().note).toContain('961')
+    expect(r.job.state().saved).toHaveLength(1) // «Davom ettirish» is offered
+  })
   test('never more than the page cap per run: it stops, says so, and can be continued', async () => {
     const r = rig(Array.from({ length: FILTER_MAX_PAGES * 2 + 5 }, (_, i) => page(i * 100, 100)))
     r.job.start(F)

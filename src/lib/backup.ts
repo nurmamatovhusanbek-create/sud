@@ -20,6 +20,7 @@ import { forgetBillsSummary } from './bills-store'
 import { readCompany } from './company-meta'
 import { buildCatalog, saveCatalog, type Catalog } from './telegram-catalog'
 import { syncIndex, type SyncResult } from './telegram-index'
+import { GAP_MIN_MS, GAP_SAFE_MS, nextGap } from '@/core/backup-pace'
 import { fileExists, getFileBytes, pinMessage, pinnedDocument, sendFile, setFloodListener } from './telegram-client'
 import { readTelegram } from './telegram-config'
 import { localHash, readVerified, saveBackupSnapshot, saveVerified } from './backup-pending'
@@ -150,9 +151,34 @@ const verifyBudget = (): number => (process.env.SUD_BACKUP_VERIFY_BUDGET !== und
  * not run into the same wall. `SUD_BACKUP_GAP_MS` fixes it (tests use 0).
  */
 let widened = false
+/** how many times Telegram said «too fast» in this run, and how many pieces were sent: what the next backup learns from (`core/backup-pace`) */
+let floodsThisRun = 0
+let sentThisRun = 0
+let learnedGap: number | null = null
+const GAP_META = 'backup_gap_ms'
+function readLearnedGap(): number {
+  if (learnedGap !== null) return learnedGap
+  try {
+    const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(GAP_META) as { v: string } | undefined
+    const n = r ? Number(JSON.parse(String(r.v))) : GAP_MIN_MS
+    learnedGap = Number.isFinite(n) ? Math.min(Math.max(n, GAP_MIN_MS), GAP_SAFE_MS) : GAP_MIN_MS
+  } catch {
+    learnedGap = GAP_MIN_MS
+  }
+  return learnedGap
+}
+function learnGap(): void {
+  const next = nextGap(readLearnedGap(), floodsThisRun, sentThisRun)
+  learnedGap = next
+  try {
+    getDb().prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(GAP_META, JSON.stringify(next))
+  } catch {
+    /* a remembered gap is a convenience */
+  }
+}
 const gapMs = (): number => {
   if (process.env.SUD_BACKUP_GAP_MS !== undefined && process.env.SUD_BACKUP_GAP_MS !== '') return Math.max(0, Number(process.env.SUD_BACKUP_GAP_MS) || 0)
-  return widened ? 3200 : 1100
+  return widened ? GAP_SAFE_MS : readLearnedGap()
 }
 const pause = (ms: number): Promise<void> => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve())
 
@@ -240,15 +266,19 @@ function unionCompanies(a: ManifestV2['companies'], b: ManifestV2['companies']):
  */
 async function runBackupAll(passphrase: string, token: string, chats: string[]): Promise<void> {
   widened = false
+  floodsThisRun = 0
+  sentThisRun = 0
   // Telegram's flood control is waited out (telegram-client), the screen says so, and the rest of the run goes slower
   setFloodListener((sec) => {
     widened = true
+    floodsThisRun++
     set({ message: `Telegram kutishni soʻradi (${sec} soniya): zaxira davom etadi…` })
   })
   try {
     await runBackupChannels(passphrase, token, chats)
   } finally {
     setFloodListener(null)
+    learnGap() // the next backup starts at what this one learned (a flood: the safe gap; a calm run: a little quicker)
   }
 }
 
@@ -398,6 +428,7 @@ async function runBackup(passphrase: string, token: string, chat: string, donor?
         seen.set(sent.value.fileId, Date.now()) // just sent: proven
         sentBytes += sealed.length
         sentParts++
+        sentThisRun++
         await pause(gapMs())
       }
       return { name, id: bid, rows, bytes: text.length, parts }

@@ -8,6 +8,8 @@ import { backupBusy, backupState, startBackup, type StartResult } from './backup
 import { billJobRunning } from './bill-cases'
 import { feedRows, feedTins } from './case-store'
 import { watchRunning } from './watch'
+import { downloadJobRunning } from './public-orders/download-job-real'
+import { filterSearchRunning } from './public-orders/filter-job-real'
 import { MIN_PASSPHRASE } from './backup-crypto'
 import { ordersFingerprint } from './orders-buckets'
 
@@ -116,7 +118,12 @@ export interface AutoDeps {
   outcome: () => { ok: boolean; message: string }
   /** the bills job or Kuzatuv is running: wait for them */
   working: () => boolean
+  /** an order download or a filtered search is running (many new files and records: a backup now would carry half of it and then again): wait, but not for ever */
+  ordersWorking?: () => boolean
 }
+
+/** a backup is never postponed for an order job longer than this since the last good one (a job of thousands of files can run for hours) */
+export const ORDERS_WAIT_MAX_MS = 3 * 3_600_000
 
 const REAL: AutoDeps = {
   now: () => Date.now(),
@@ -130,6 +137,7 @@ const REAL: AutoDeps = {
     return { ok: s.phase === 'done' && !s.partial, message: s.message }
   },
   working: () => billJobRunning() || watchRunning(),
+  ordersWorking: () => downloadJobRunning() || filterSearchRunning(),
 }
 
 const g = globalThis as unknown as { __sudAutoBackup?: { timer?: ReturnType<typeof setInterval>; pending: string | null; checkedAt: number } }
@@ -151,6 +159,8 @@ export function autoBackupTick(deps: AutoDeps = REAL): void {
       return
     }
     if (deps.busy() || deps.working()) return
+    // a download of order files (or a filtered search) changes the order buckets with every file: back up when it rests, which the timed schedule does between runs
+    if (deps.ordersWorking?.() && !(st.lastOkAt > 0 && now - st.lastOkAt > ORDERS_WAIT_MAX_MS)) return
     if (now - sl.checkedAt < CHECK_EVERY_MS) return
     sl.checkedAt = now
     if (st.lastAttemptAt && now - st.lastAttemptAt < (st.failures > 0 ? backoffMs(st.failures) : MIN_GAP_MS)) return
