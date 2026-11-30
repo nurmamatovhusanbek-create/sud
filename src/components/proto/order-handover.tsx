@@ -7,7 +7,7 @@
 
 import { ExternalLink, FileArchive, Loader2, RefreshCw, Upload } from 'lucide-react'
 
-export function OrderHandover({ importing, busy, onFile, onHar, onRetry }: { importing: boolean; busy: boolean; onFile: (f: File | undefined) => void; onHar?: (f: File | undefined) => void; onRetry: () => void }) {
+export function OrderHandover({ importing, busy, onFile, onHar, onRetry }: { importing: boolean; busy: boolean; onFile: (f: File | undefined) => void; onHar?: (f: File[]) => void; onRetry: () => void }) {
   return (
     <div className="dw-orders-empty" style={{ display: 'grid', gap: 8 }}>
       <span>
@@ -34,12 +34,12 @@ export function OrderHandover({ importing, busy, onFile, onHar, onRetry }: { imp
 }
 
 /** «HAR dan yuklash»: one file saved from the browser holds the order PDF (no download button needed). Used here and on the Qarorlar page. */
-export function HarPicker({ importing, onHar }: { importing: boolean; onHar: (f: File | undefined) => void }) {
+export function HarPicker({ importing, onHar, note }: { importing: boolean; onHar: (f: File[]) => void; note?: string }) {
   return (
     <label className="btn btn-outline btn-sm" style={{ cursor: importing ? 'wait' : 'pointer' }} title="Brauzerdan saqlangan HAR fayldan qarorni oʻzi topib saqlaydi">
       {importing ? <Loader2 className="spin" /> : <FileArchive />}
-      <span>HAR fayldan yuklash</span>
-      <input type="file" accept=".har,application/json" hidden disabled={importing} onChange={(e) => { onHar(e.target.files?.[0]); e.target.value = '' }} />
+      <span>{importing && note ? note : 'HAR fayldan yuklash'}</span>
+      <input type="file" accept=".har,application/json" multiple hidden disabled={importing} onChange={(e) => { onHar([...(e.target.files ?? [])]); e.target.value = '' }} />
     </label>
   )
 }
@@ -52,9 +52,9 @@ export function HarHowTo() {
       <ol style={{ margin: '6px 0 0', paddingLeft: 18, display: 'grid', gap: 3 }}>
         <li>public.sud.uz da <b>F12</b> bosing va yuqoridagi <b>Network</b> yorligʻini oching.</li>
         <li>Sahifani yangilang (<b>F5</b>), ish raqamini qidiring va qarorni oching. Oyna toʻliq yuklanguncha kuting. (Qidiruv ham yozilishi kerak: shunda ilova qaror qaysi ishniki ekanini biladi.)</li>
-        <li>Network oynasining yuqori qatorida (oʻng tomonda) <b>pastga qaragan strelka</b> belgisini bosing va <b>Export HAR (sanitized)</b> ni tanlang. Fayl bitta boʻladi.</li>
+        <li>Network oynasining yuqori qatorida (oʻng tomonda) <b>pastga qaragan strelka</b> belgisini bosing va <b>Export HAR (sanitized)</b> ni tanlang. Har bir saqlashda bitta fayl chiqadi: koʻp sahifa koʻrsangiz, har 5-10 sahifada saqlab boring.</li>
         <li>Agar ilova «qaror fayli topilmadi» desa, xuddi shu joydan <b>Export HAR (with sensitive data)</b> ni tanlang.</li>
-        <li>Shu faylni yuqoridagi <b>HAR fayldan yuklash</b> orqali tanlang. Qaror oʻzi topilib saqlanadi. Keyin HAR faylni oʻchirib tashlang.</li>
+        <li>Shu fayl(lar)ni yuqoridagi <b>HAR fayldan yuklash</b> orqali tanlang: bir nechta faylni birdan belgilash mumkin, bir-birini qoplasa ham xavfsiz (faqat yangisi qoʻshiladi). Keyin HAR fayllarni oʻchirib tashlang.</li>
       </ol>
     </details>
   )

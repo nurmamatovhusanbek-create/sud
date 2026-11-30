@@ -61,6 +61,7 @@ export function OrdersView() {
   const [busy, setBusy] = useState<string | null>(null) // the row being opened / downloaded
   const [manual, setManual] = useState<LibraryItem | null>(null)
   const [importing, setImporting] = useState(false)
+  const [harNote, setHarNote] = useState('') // «HAR 2/5…» while several files are imported
   const [sel, setSel] = useState<Map<string, LibraryItem>>(new Map()) // orders ticked in «Yuklanmagan» / «Mavjud emas» (by file id)
   const first = useRef(true)
 
@@ -194,34 +195,55 @@ export function OrdersView() {
     void open(o)
   }
 
-  /** A HAR saved from the browser: every order PDF in it is stored, matched by the id in its own file request. */
-  const importHar = async (file: File | undefined) => {
-    if (!file) return
+  /**
+   * HAR files saved from the browser (one or many): every order PDF in them is stored, matched by the id in its own file request. They go one after another
+   * (the server takes one file per request); the answers are added up into ONE message, and a file that fails is named in it without stopping the rest.
+   * Overlapping exports are safe on the server: only what is new is written.
+   */
+  const importHar = async (files: File[]) => {
+    if (!files.length) return
     setImporting(true)
-    const r = await importPublicOrdersHar(file)
+    const sum = { saved: 0, matched: 0, skipped: 0, orders: 0, restored: 0 }
+    const savedIds = new Set<string>()
+    const failed: string[] = []
+    for (const [i, file] of files.entries()) {
+      if (files.length > 1) setHarNote(`HAR ${i + 1}/${files.length}…`)
+      const r = await importPublicOrdersHar(file)
+      if (!r.ok) {
+        failed.push(files.length > 1 ? `${file.name}: ${r.error}` : r.error)
+        continue
+      }
+      sum.saved += r.data.saved.length
+      sum.matched += r.data.matched.length
+      sum.skipped += r.data.skipped
+      sum.orders += r.data.orders
+      sum.restored += r.data.restored
+      for (const x of r.data.saved) savedIds.add(x.id)
+    }
     setImporting(false)
-    if (!r.ok) {
-      toast.error(r.error, { duration: 12000 })
+    setHarNote('')
+    const failNote = failed.length ? ` Oʻqib boʻlmadi (${failed.length} ta fayl): ${failed.join(' · ')}` : ''
+    if (failed.length === files.length) {
+      toast.error(failed.join(' · '), { duration: 12000 })
       return
     }
-    const n = r.data.saved.length
-    const had = r.data.skipped
-    const lost = n - r.data.matched.length
-    const back = r.data.restored
+    const many = files.length > 1 ? `${files.length - failed.length} ta fayldan: ` : ''
+    const n = sum.saved
+    const lost = n - sum.matched
     if (n === 0) {
-      // no new file: a log of search pages only, or an overlapping export where every file was already here
-      const parts = [r.data.orders ? `${r.data.orders} ta yangi yozuv roʻyxatga qoʻshildi` : '', back ? `${back} ta qaror «Tozalangan» dan qaytdi` : '', had ? `${had} ta fayl allaqachon bor` : ''].filter(Boolean)
-      toast.success(r.data.orders || back ? 'Qarorlar roʻyxatga qoʻshildi' : 'Yangi qaror yoʻq', { description: parts.length ? `${parts.join(', ')}.` : 'Hech narsa oʻzgarmadi.', duration: 8000 })
+      // no new file: logs of search pages only, or overlapping exports where every file was already here
+      const parts = [sum.orders ? `${sum.orders} ta yangi yozuv roʻyxatga qoʻshildi` : '', sum.restored ? `${sum.restored} ta qaror «Tozalangan» dan qaytdi` : '', sum.skipped ? `${sum.skipped} ta fayl allaqachon bor` : ''].filter(Boolean)
+      toast.success(sum.orders || sum.restored ? 'Qarorlar roʻyxatga qoʻshildi' : 'Yangi qaror yoʻq', { description: `${many}${parts.length ? `${parts.join(', ')}.` : 'Hech narsa oʻzgarmadi.'}${failNote}`, duration: failed.length ? 15000 : 8000 })
       setTick((t) => t + 1)
       return
     }
     toast.success(n === 1 ? 'Qaror saqlandi' : `${n} ta qaror saqlandi`, {
       description: lost
-        ? `${lost} tasi roʻyxatda koʻrinmaydi: HAR faylda uning ish raqami yoʻq. Network ochiq turib sahifani yangilang (F5), qarorni qidirib oching va HAR ni qayta saqlang.`
-        : `${r.data.orders} ta yozuv roʻyxatga qoʻshildi${had ? `, ${had} ta fayl allaqachon bor edi` : ''}${back ? `, ${back} ta qaror «Tozalangan» dan qaytdi` : ''}.`,
-      duration: lost ? 20000 : 6000,
+        ? `${lost} tasi roʻyxatda koʻrinmaydi: HAR faylda uning ish raqami yoʻq. Network ochiq turib sahifani yangilang (F5), qarorni qidirib oching va HAR ni qayta saqlang.${failNote}`
+        : `${many}${sum.orders} ta yozuv roʻyxatga qoʻshildi${sum.skipped ? `, ${sum.skipped} ta fayl allaqachon bor edi` : ''}${sum.restored ? `, ${sum.restored} ta qaror «Tozalangan» dan qaytdi` : ''}.${failNote}`,
+      duration: lost || failed.length ? 20000 : 6000,
     })
-    if (manual && r.data.saved.some((x) => x.id === manual.pdfId)) setManual(null)
+    if (manual && savedIds.has(manual.pdfId)) setManual(null)
     setTick((t) => t + 1) // the lists and counts re-read what is on disk now
   }
 
@@ -585,7 +607,7 @@ export function OrdersView() {
         {/* the site shows some orders only in a pop-up (no download button): a HAR saved from the browser carries the file */}
         <div className="dw-orders-empty" style={{ marginTop: 12, display: 'grid', gap: 6 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <HarPicker importing={importing} onHar={(f) => void importHar(f)} />
+            <HarPicker importing={importing} note={harNote} onHar={(f) => void importHar(f)} />
             <span className="faint" style={{ fontSize: 12.5 }}>Brauzerdan saqlangan HAR fayl: qarorni oʻzi topadi.</span>
           </span>
           <HarHowTo />
