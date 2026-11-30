@@ -20,6 +20,7 @@ import { CheckCircle2, Download, FileText, Loader2, RefreshCw, Search, Trash2, X
 import { toast } from '@/lib/notify'
 import { EmptyBlock, Seg, SkRows } from '@/components/proto/primitives'
 import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-handover'
+import { OrderFilterSearch } from '@/components/proto/order-filter-search'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
 import { getPublicOrdersLibrary, getPurgedOrders, restorePurgedOrders, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
@@ -376,6 +377,15 @@ export function OrdersView() {
           {data ? ` Yuklangan PDF: ${data.savedPdfs} ta · roʻyxatdagi qarorlar: ${data.stored} ta.` : ''}
         </p>
       </div>
+      <OrderFilterSearch
+        onChanged={(added) => {
+          if (added > 0) {
+            setStatus('never') // the new records are not downloaded: show them
+            setPage(1)
+          }
+          setTick((t) => t + 1)
+        }}
+      />
 
       <div className="p-card rise-c">
         <div className="filterbar">

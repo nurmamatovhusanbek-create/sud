@@ -6,7 +6,7 @@ import { fetchViaWorkers, pickWorker } from '@/lib/net/worker-fetch'
 import { directRoute } from '@/lib/net/direct-route'
 import { getCaptchaToken, PUBLIC_DOWNLOAD_CAPTCHA } from '@/lib/billing'
 import { createRouteHealth, DIRECT, fetchOrderFileWith, type OrderFileDeps } from './order-file'
-import { compactLegacy, legacyRows, legacySearchPath, orderFilePath, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
+import { compactLegacy, courtsOf, filterListPath, legacyRows, legacySearchPath, orderFilePath, parseListPage, type CourtOption, type FilterSearch, type ListPage, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
 
 /**
  * The public library's anonymous JSON API. By the owner's choice it is called DIRECTLY from this machine
@@ -98,6 +98,22 @@ export async function searchCase(caseNumber: string, courtType: PublicCourtType,
   const json = (await res.json()) as { content?: RawPublication[] }
   if (!json || !Array.isArray(json.content)) throw new Error('public.sud.uz search: unexpected response shape')
   return json.content
+}
+
+/** One page of the site's FILTERED list (court, dates, instance): the same anonymous call the site's own form makes, paced like every other request to this API. */
+export async function listFilteredPage(f: FilterSearch, page: number): Promise<ListPage> {
+  const res = await fetchUpstream(filterListPath(f, page), { timeoutMs: 150_000, background: true })
+  if (!res.ok) await throwUpstreamFailure(res, 'public.sud.uz list', `${f.courtType} sahifa ${page + 1}`, DIRECT_LIST)
+  const p = parseListPage(await res.json().catch(() => null))
+  if (!p) throw new Error('public.sud.uz list: unexpected response shape')
+  return p
+}
+
+/** The site's court dictionary for one court type (for the filter form). */
+export async function listCourts(type: FilterSearch['courtType']): Promise<CourtOption[]> {
+  const res = await fetchUpstream(`/publications/courts?claim_type=${encodeURIComponent(type)}`, { timeoutMs: 60_000, background: false })
+  if (!res.ok) await throwUpstreamFailure(res, 'public.sud.uz courts', type, DIRECT_LIST)
+  return courtsOf(await res.json().catch(() => null))
 }
 
 /**

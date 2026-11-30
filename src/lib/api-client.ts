@@ -7,7 +7,7 @@
 
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
-import type { DownloadJobState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
+import type { CourtOption, DownloadJobState, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
 import type { OrdersCacheStats, PublicOrdersStatus } from '@/lib/public-orders/types'
@@ -632,6 +632,32 @@ export const getDownloadJob = () => downloadJobCall()
 export const startDownloadJob = (ids: string[]) => downloadJobCall({ method: 'POST', body: JSON.stringify({ action: 'start', ids }) })
 export const stopDownloadJob = () => downloadJobCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
 export const clearDownloadJob = () => downloadJobCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
+
+/** «Filtr boʻyicha olish»: the site\u2019s own filtered list read into the order records, as a SERVER job (lib/public-orders/filter-job). */
+async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSearchState>> {
+  try {
+    const res = await fetch('/api/public-orders/filter-search', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && json.data && typeof json.data.phase === 'string' && typeof json.data.rows === 'number') return { ok: true, data: json.data as FilterSearchState }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export const getFilterSearch = () => filterSearchCall()
+export const startFilterSearch = (filter: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter }) })
+export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
+export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
+export async function getCourts(type: FilterSearch['courtType']): Promise<ApiResult<{ courts: CourtOption[] }>> {
+  try {
+    const res = await fetch(`/api/public-orders/courts?type=${encodeURIComponent(type)}`, { cache: 'no-store', headers: authHeaders() })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && json.data && Array.isArray(json.data.courts)) return { ok: true, data: json.data }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
 
 /** Orders the app removed from its metadata (their file could not be downloaded), and «Qaytarish» (all, or the given file ids). Local state only. */
 export async function getPurgedOrders(): Promise<ApiResult<{ total: number; items: { pdfId: string; caseNumber: string; at: number }[] }>> {

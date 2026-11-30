@@ -579,3 +579,119 @@ export interface DownloadJobState {
   finishedAt: number
 }
 
+
+// ---- «Filtr boʻyicha olish»: the site's own filtered list, paged (lib/public-orders/filter-job) -------------------------
+
+/** The filters of the site's form that the app can ask for (the NEW system, «2024 dan keyin»). Every field but the court type is optional. */
+export interface FilterSearch {
+  courtType: Exclude<PublicCourtType, 'CRIMINAL'>
+  /** a court's uuid (`/publications/courts`), «Toshkent shahar iqtisodiy sudi» and so on */
+  courtId?: string
+  /** `YYYY-MM-DD` (the site's own meaning of the date is not verified: publication or decision date) */
+  startDate?: string
+  endDate?: string
+  instance?: 'FIRST' | 'APPEAL' | 'CASSATION' | 'CASSATION_REPEATED' | 'INSPECTION'
+  /** the site's «koʻchar mulk» switch; sent only when set */
+  movable?: boolean
+}
+
+export const FILTER_PAGE_SIZE = 100
+/** the most pages one search takes (100 rows each): a search is a narrow question, not a copy of the library (docs/public-sud-api.md › «Do not bulk-harvest») */
+export const FILTER_MAX_PAGES = 60
+export const FILTER_INSTANCES = ['FIRST', 'APPEAL', 'CASSATION', 'CASSATION_REPEATED', 'INSPECTION'] as const
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
+
+/** What a client sent, checked: only values the site's list accepts ever reach its URL. */
+export function validateFilterSearch(input: unknown): { ok: true; value: FilterSearch } | { ok: false; error: string } {
+  const b = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const type = typeof b.courtType === 'string' ? b.courtType.toUpperCase() : ''
+  if (type !== 'ECONOMIC' && type !== 'CIVIL' && type !== 'ADMINISTRATIVE') return { ok: false, error: 'Sud turi: iqtisodiy, fuqarolik yoki maʼmuriy' }
+  const v: FilterSearch = { courtType: type }
+  if (b.courtId !== undefined && b.courtId !== '') {
+    if (typeof b.courtId !== 'string' || !UUID_RE.test(b.courtId.trim())) return { ok: false, error: 'Sud identifikatori notoʻgʻri (uuid boʻlishi kerak)' }
+    v.courtId = b.courtId.trim().toLowerCase()
+  }
+  for (const k of ['startDate', 'endDate'] as const) {
+    const x = b[k]
+    if (x === undefined || x === '') continue
+    if (typeof x !== 'string' || !ISO_DAY.test(x) || Number.isNaN(Date.parse(`${x}T00:00:00Z`))) return { ok: false, error: 'Sana YYYY-MM-DD shaklida boʻlishi kerak' }
+    v[k] = x
+  }
+  if (v.startDate && v.endDate && v.startDate > v.endDate) return { ok: false, error: 'Boshlanish sanasi tugash sanasidan keyin' }
+  if (b.instance !== undefined && b.instance !== '') {
+    if (typeof b.instance !== 'string' || !(FILTER_INSTANCES as readonly string[]).includes(b.instance)) return { ok: false, error: 'Instansiya notoʻgʻri' }
+    v.instance = b.instance as FilterSearch['instance']
+  }
+  if (b.movable === true) v.movable = true
+  return { ok: true, value: v }
+}
+
+/** One page of the site's list for these filters (the order of the query is the site's own). */
+export function filterListPath(f: FilterSearch, page: number, size: number = FILTER_PAGE_SIZE): string {
+  const q = new URLSearchParams({ size: String(size), page: String(page), court_type: f.courtType })
+  if (f.courtId) q.set('court_id', f.courtId)
+  if (f.startDate) q.set('startDate', f.startDate)
+  if (f.endDate) q.set('endDate', f.endDate)
+  if (f.instance) q.set('instance', f.instance)
+  if (f.movable) q.set('is_movable_property', 'true')
+  return `/publications/list?${q}`
+}
+
+export interface ListPage {
+  rows: RawPublication[]
+  /** what the site says about the whole result, when it says (Spring-style `totalElements` / `totalPages`) */
+  totalElements: number | null
+  totalPages: number | null
+  /** the site says this is the last page */
+  last: boolean | null
+}
+
+const nonNeg = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
+
+/** A list answer read tolerantly; null when it is not a list at all. */
+export function parseListPage(json: unknown): ListPage | null {
+  if (!json || typeof json !== 'object') return null
+  const j = json as Record<string, unknown>
+  if (!Array.isArray(j.content)) return null
+  return { rows: j.content as RawPublication[], totalElements: nonNeg(j.totalElements) ?? nonNeg(j.total_elements) ?? nonNeg(j.total), totalPages: nonNeg(j.totalPages) ?? nonNeg(j.total_pages), last: typeof j.last === 'boolean' ? j.last : null }
+}
+
+export interface CourtOption {
+  id: string
+  name: string
+}
+
+/** The court dictionary (`/publications/courts`) read tolerantly: a list (or `{content: […]}`) of `{ id, name: {uz, …} }`; anything unreadable is skipped. */
+export function courtsOf(json: unknown): CourtOption[] {
+  const arr = Array.isArray(json) ? json : json && typeof json === 'object' && Array.isArray((json as { content?: unknown }).content) ? (json as { content: unknown[] }).content : []
+  const out: CourtOption[] = []
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue
+    const o = it as Record<string, unknown>
+    const id = typeof o.id === 'string' ? o.id.trim().toLowerCase() : ''
+    if (!UUID_RE.test(id)) continue
+    const names = (o.name ?? o.names ?? o.court_names ?? o.title) as unknown
+    const name = typeof names === 'string' ? names : names && typeof names === 'object' ? pick(names as Record<string, string>, ['uz', 'uz_cyr', 'ru', 'qq']) : ''
+    out.push({ id, name: clean(name) || id })
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'uz'))
+}
+
+/** The state of a filtered search (the server job, polled by the page). */
+export type FilterSearchPhase = 'idle' | 'running' | 'done' | 'stopped' | 'error'
+export interface FilterSearchState {
+  phase: FilterSearchPhase
+  filter: FilterSearch | null
+  /** pages read so far, and how many there will be when the site said so (null = unknown) */
+  page: number
+  pages: number | null
+  /** orders the site returned, and how many of them were NEW to this computer */
+  rows: number
+  added: number
+  /** the site's total for these filters, when it said */
+  total: number | null
+  /** why it ended early (a block, a failure, the page cap) */
+  note: string
+  startedAt: number
+  finishedAt: number
+}

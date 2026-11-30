@@ -1,0 +1,46 @@
+import { guard } from '@/server/middleware'
+import { jsonFail, jsonOk } from '@/server/envelope'
+import { validateFilterSearch } from '@/core/public-orders'
+import { filterSearch } from '@/lib/public-orders/filter-job-real'
+
+export const dynamic = 'force-dynamic'
+export const runtime = 'nodejs'
+
+/**
+ * «Filtr boʻyicha olish» (lib/public-orders/filter-job): the site's own filtered list (court, dates, instance), read page by page into the order records.
+ *
+ *   GET   → the search's state (phase, page, rows, how many were new)
+ *   POST  { action: 'start', filter: { courtType, courtId?, startDate?, endDate?, instance?, movable? } } | { action: 'stop' } | { action: 'clear' }
+ *
+ * Starting is a click (nothing starts by itself). The filter is validated: only values the site's list accepts reach its URL. The requests are paced like every other
+ * call to the court-orders API, at most 60 pages (6 000 rows) per search.
+ */
+export const GET = guard(async () => jsonOk(filterSearch().state()), { rateLimit: false })
+
+export const POST = guard(
+  async (req) => {
+    let body: { action?: unknown; filter?: unknown } | null = null
+    try {
+      body = await req.json()
+    } catch {
+      /* falls through */
+    }
+    const job = filterSearch()
+    if (body?.action === 'start') {
+      const v = validateFilterSearch(body.filter)
+      if (!v.ok) return jsonFail(v.error, 'bad_request', 400)
+      const r = job.start(v.value)
+      return r.ok ? jsonOk(job.state()) : jsonFail(r.error, 'bad_request', 409)
+    }
+    if (body?.action === 'stop') {
+      job.stop()
+      return jsonOk(job.state())
+    }
+    if (body?.action === 'clear') {
+      job.clear()
+      return jsonOk(job.state())
+    }
+    return jsonFail("action 'start' (filter bilan), 'stop' yoki 'clear' kerak", 'bad_request', 400)
+  },
+  { maxBodyBytes: 16 * 1024 },
+)
