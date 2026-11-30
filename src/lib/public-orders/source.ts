@@ -1,12 +1,12 @@
 import 'server-only'
 import { chainFetch } from '@/lib/net/chain-fetch'
-import { ordersFileSlot, ordersPace } from '@/lib/public-orders/pace'
+import { ordersDictPace, ordersFileSlot, ordersPace } from '@/lib/public-orders/pace'
 import { assertNotWafBlocked, noteWafBlock, parseWafBlock, throwUpstreamFailure, wafMessage } from '@/lib/public-orders/waf'
 import { fetchViaWorkers, pickWorker } from '@/lib/net/worker-fetch'
 import { directRoute } from '@/lib/net/direct-route'
 import { getCaptchaToken, PUBLIC_DOWNLOAD_CAPTCHA } from '@/lib/billing'
 import { createRouteHealth, DIRECT, fetchOrderFileWith, type OrderFileDeps } from './order-file'
-import { compactLegacy, dictionaryPaths, filterListPath, legacyRows, legacySearchPath, optionsOf, orderFilePath, parseListPage, type FilterCatalog, type FilterSearch, type ListPage, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
+import { compactLegacy, dictionaryPaths, filterListPath, legacyRows, legacySearchPath, mergeDuplicates, optionsOf, orderFilePath, parseListPage, type FilterCatalog, type FilterSearch, type ListPage, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
 
 /**
  * The public library's anonymous JSON API. By the owner's choice it is called DIRECTLY from this machine
@@ -25,10 +25,10 @@ const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36',
 }
 
-async function fetchUpstream(path: string, opts: { timeoutMs: number; background: boolean; signal?: AbortSignal }): Promise<Response> {
+async function fetchUpstream(path: string, opts: { timeoutMs: number; background: boolean; signal?: AbortSignal; dictionary?: boolean }): Promise<Response> {
   const url = BASE + path
   if (DIRECT_LIST) assertNotWafBlocked() // the firewall already refused us: do not make it worse
-  await ordersPace(opts.background ? 'background' : 'interactive', opts.signal) // one request every few seconds, however many are waiting (an aborted caller leaves the queue)
+  await (opts.dictionary ? ordersDictPace(opts.signal) : ordersPace(opts.background ? 'background' : 'interactive', opts.signal)) // searches: one request every 10 s; the small dictionaries: one a second (an aborted caller leaves the queue)
   if (DIRECT_LIST) assertNotWafBlocked() // …and it may have been refused while this one waited
   if (DIRECT_LIST) return chainFetch(url, { headers: HEADERS, signal: opts.signal ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), opts.signal]) : AbortSignal.timeout(opts.timeoutMs) })
   return fetchViaWorkers(url, {
@@ -111,7 +111,7 @@ export async function listFilteredPage(f: FilterSearch, page: number, signal?: A
 
 /** One of the site's dictionaries, as the JSON it sent. */
 async function fetchDictionary(path: string, what: string): Promise<unknown> {
-  const res = await fetchUpstream(path, { timeoutMs: 60_000, background: false })
+  const res = await fetchUpstream(path, { timeoutMs: 60_000, background: false, dictionary: true })
   if (!res.ok) await throwUpstreamFailure(res, `public.sud.uz ${what}`, path, DIRECT_LIST)
   return res.json().catch(() => null)
 }
@@ -126,9 +126,10 @@ export async function listFilterCatalog(type: FilterSearch['courtType']): Promis
       out.errors[key] = e instanceof Error ? e.message : 'oʻqib boʻlmadi'
     }
   }
-  await part('courts', dictionaryPaths.courts(type))
-  await part('categories', dictionaryPaths.categories(type))
-  await part('documentTypes', dictionaryPaths.documentTypes())
+  // the three at once (the dictionary pace spaces their starts by a second); duplicates under one name are merged
+  await Promise.all([part('courts', dictionaryPaths.courts(type)), part('categories', dictionaryPaths.categories(type)), part('documentTypes', dictionaryPaths.documentTypes())])
+  out.categories = mergeDuplicates(out.categories)
+  out.documentTypes = mergeDuplicates(out.documentTypes)
   return out
 }
 
@@ -159,7 +160,7 @@ export async function probeFilters(type: FilterSearch['courtType']): Promise<str
       continue
     }
     try {
-      const res = await fetchUpstream(path, { timeoutMs: 20_000, background: false })
+      const res = await fetchUpstream(path, { timeoutMs: 20_000, background: false, dictionary: true })
       const text = await res.text()
       let shape = ''
       try {

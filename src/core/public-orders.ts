@@ -16,6 +16,8 @@ import { uzCyrToLat } from './translit'
 export const ORDERS_GAP_SECONDS_DEFAULT = 10
 /** the rest between two PDF DOWNLOADS, counted from the end of the previous one (searches keep the start-to-start gap above) */
 export const ORDERS_FILE_GAP_SECONDS_DEFAULT = 4
+/** the site's DICTIONARIES (courts, categories, document types, judges) are small anonymous lists the site's own page asks for together: one starts every second, apart from the 10 s pace of searches */
+export const ORDERS_DICT_GAP_SECONDS_DEFAULT = 1
 
 export type PublicCourtType = 'ECONOMIC' | 'CIVIL' | 'ADMINISTRATIVE' | 'CRIMINAL'
 export const PUBLIC_COURT_TYPES: PublicCourtType[] = ['ECONOMIC', 'CIVIL', 'ADMINISTRATIVE', 'CRIMINAL']
@@ -685,6 +687,10 @@ export interface FilterOption {
   name: string
   /** courts only: the kind of court, when the site said */
   level?: CourtLevel
+  /** the site's own code for the row (categories, document types) */
+  code?: string
+  /** after a merge: how many rows of the site carry this same name (the other ids are not sent: see `mergeDuplicates`) */
+  merged?: number
 }
 
 /** the courts of one kind (all of them when no kind is chosen) */
@@ -711,11 +717,44 @@ export function optionsOf(json: unknown): FilterOption[] {
     // the site writes some names in Cyrillic and some in Latin, mixed in one list: the app shows Latin
     const lat = clean(uzCyrToLat(clean(name)).replace(/([oOgG])['‘’`´ʻʼ]/g, '$1ʻ').replace(/['‘’`´]/g, 'ʼ'))
     const lvl = typeof o.level === 'string' ? o.level.toUpperCase() : ''
-    out.push({ id, name: lat || id, ...(lvl === 'SUPREME' || lvl === 'REGION' || lvl === 'DISTRICT' ? { level: lvl as CourtLevel } : {}) })
+    const code = typeof o.code === 'number' || typeof o.code === 'string' ? String(o.code).trim() : ''
+    out.push({ id, name: lat || id, ...(code ? { code } : {}), ...(lvl === 'SUPREME' || lvl === 'REGION' || lvl === 'DISTRICT' ? { level: lvl as CourtLevel } : {}) })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'uz'))
 }
 export const courtsOf = optionsOf
+
+const nameKey = (n: string): string => n.toLowerCase().replace(/['‘’`´ʻʼ]/g, "'").replace(/\s+/g, ' ').trim()
+/** the site's numeric code as a number for ordering («5», «105.1»: the +100 copies sort with their originals); unknown = last */
+const codeRank = (c: string | undefined): number => {
+  const n = Number.parseFloat(c ?? '')
+  return Number.isFinite(n) ? (n >= 100 ? n - 100 : n) : 1e9
+}
+
+/**
+ * The site lists many categories (and document types) TWICE or more: the same name under a second id, usually the code plus 100 («5» and «105» are both «Pudrat
+ * shartnomasi yuzasidan»; 556 rows for economic cases are about 290 distinct names, and a name written once in Cyrillic and once in Latin is the same name).
+ * Choosing one name should not mean choosing between copies, so rows with the same name (case, spacing and apostrophes ignored) become ONE option. Its id is the
+ * row with the lowest code (the original, not the +100 copy); the others are only counted (`merged`). The list filter takes ONE id (several, comma-separated or
+ * repeated, are refused: tested), and for the one pair checked on the live site both ids returned the same total, so sending one id loses nothing there. The
+ * result is alphabetical.
+ */
+export function mergeDuplicates(options: FilterOption[]): FilterOption[] {
+  const groups = new Map<string, FilterOption[]>()
+  for (const o of options) {
+    const k = nameKey(o.name)
+    const g = groups.get(k)
+    if (g) g.push(o)
+    else groups.set(k, [o])
+  }
+  const out: FilterOption[] = []
+  for (const g of groups.values()) {
+    const raw = (o: FilterOption): number => (Number.isFinite(Number.parseFloat(o.code ?? '')) ? Number.parseFloat(o.code!) : 1e9)
+    const first = [...g].sort((a, b) => codeRank(a.code) - codeRank(b.code) || raw(a) - raw(b))[0]! // the original code (5), not its +100 copy (105)
+    out.push(g.length > 1 ? { ...first, merged: g.length } : first)
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'uz'))
+}
 
 /**
  * Paths of the site's dictionaries (the ids that go into them are checked first). Verified against the live site (Dec 2026): the courts, categories and document

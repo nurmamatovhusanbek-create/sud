@@ -1,6 +1,6 @@
 /** The filtered search job and the pure parts it stands on (no network). */
 import { describe, expect, test } from 'bun:test'
-import { courtsOf, courtsOfLevel, dictionaryPaths, filterKey, FILTER_MAX_PAGES, filterListPath, parseListPage, validateFilterSearch, type FilterSearch, type ListPage, type RawPublication, type StoredOrder } from '@/core/public-orders'
+import { courtsOf, courtsOfLevel, dictionaryPaths, mergeDuplicates, optionsOf, filterKey, FILTER_MAX_PAGES, filterListPath, parseListPage, validateFilterSearch, type FilterSearch, type ListPage, type RawPublication, type StoredOrder } from '@/core/public-orders'
 import { createFilterSearch, MAX_PLACES, type FilterResume } from '../filter-job'
 
 const COURT = '0bd0e2f9-7f04-4af4-ac10-c6fd9f6d0241'
@@ -44,6 +44,25 @@ describe('the filter and its URL', () => {
     expect(by('11111111-0000-4000-8000-000000000005').name).toBe('Qoraqalpogʻiston Respublikasi maʼmuriy sudi')
     expect(courtsOfLevel(courts, '')).toHaveLength(6)
     expect(courtsOfLevel(courts, 'REGION').map((c) => c.id).sort()).toEqual([COURT, '11111111-0000-4000-8000-000000000005'].sort())
+  })
+  test('categories under one name are ONE option: the +100 copies, case, apostrophes and Cyrillic spellings merge; the original code wins', () => {
+    const U = (n: number) => `22222222-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const rows = [
+      { id: U(1), code: '105', names: { uz: 'Pudrat shartnomasi yuzasidan' } },
+      { id: U(2), code: '5', names: { uz: 'Pudrat shartnomasi yuzasidan' } },
+      { id: U(3), code: '20', names: { uz: 'Boshqa shartnomalar yuzasidan' } },
+      { id: U(4), code: '120', names: { uz: 'Бошқа шартномалар юзасидан' } },
+      { id: U(5), code: '22', names: { uz: "Mulk huquqini tan olish to'g'risidagi nizolar" } },
+      { id: U(6), code: '122', names: { uz: 'Mulk huquqini tan olish to‘g‘risidagi  nizolar' } },
+      { id: U(7), code: '9', names: { uz: 'Kredit shartnomasi yuzasidan' } },
+    ]
+    const merged = mergeDuplicates(optionsOf(rows))
+    expect(merged.map((o) => [o.name, o.id, o.merged ?? 1])).toEqual([
+      ['Boshqa shartnomalar yuzasidan', U(3), 2],
+      ['Kredit shartnomasi yuzasidan', U(7), 1],
+      ['Mulk huquqini tan olish toʻgʻrisidagi nizolar', U(5), 2],
+      ['Pudrat shartnomasi yuzasidan', U(2), 2],
+    ])
   })
   test('a dictionary with numeric ids is read too (ids kept as text)', () => {
     expect(courtsOf([{ id: 12, name: { uz: 'Ijara' } }, { id: 3, name: 'Qarz' }, { name: 'no id' }])).toEqual([{ id: '12', name: 'Ijara' }, { id: '3', name: 'Qarz' }].sort((a, b) => a.name.localeCompare(b.name, 'uz')))

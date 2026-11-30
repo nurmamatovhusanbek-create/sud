@@ -532,6 +532,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `__sudOrderDownloadJob` | lib/public-orders/download-job-real.ts |
 | `__sudOrderPdfLoader` | lib/public-orders/pdf-load.ts |
 | `__sudOrderRoutes` | lib/public-orders/source.ts |
+| `__sudOrdersDictPacer` | lib/public-orders/pace.ts |
 | `__sudOrdersFileGate` | lib/public-orders/pace.ts |
 | `__sudOrdersPacer` | lib/public-orders/pace.ts |
 | `__sudPresence` | server/presence.ts |

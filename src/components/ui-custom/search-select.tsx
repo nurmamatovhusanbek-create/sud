@@ -15,7 +15,7 @@ export interface SearchOption {
   label: string
 }
 
-const MAX_SHOWN = 200
+const MAX_SHOWN = 400
 
 export function SearchSelect({
   value,

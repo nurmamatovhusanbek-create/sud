@@ -7,7 +7,7 @@
 
 import { createPacer, type Priority } from '@/lib/net/pacer'
 import { createSerialGate } from '@/lib/net/serial-gate'
-import { ORDERS_FILE_GAP_SECONDS_DEFAULT, ORDERS_GAP_SECONDS_DEFAULT } from '@/core/public-orders'
+import { ORDERS_DICT_GAP_SECONDS_DEFAULT, ORDERS_FILE_GAP_SECONDS_DEFAULT, ORDERS_GAP_SECONDS_DEFAULT } from '@/core/public-orders'
 
 export function ordersGapMs(env: Record<string, string | undefined> = process.env): number {
   const raw = env.PUBLIC_ORDERS_MIN_GAP_MS
@@ -22,6 +22,23 @@ const pacer = () => (G.__sudOrdersPacer ??= createPacer({ gapMs: () => ordersGap
 /** Resolves when it is this request's turn to be sent. */
 export function ordersPace(priority: Priority = 'background', signal?: AbortSignal): Promise<void> {
   return pacer().pace(priority, signal)
+}
+
+/**
+ * The dictionaries behind the filter form (courts, categories, document types, judges) have their OWN, much shorter gap (`PUBLIC_ORDERS_DICT_GAP_MS`, default 1 s,
+ * `0` = off): three small answers that the site's own page asks for at once, kept on disk for a week, and a person is waiting for each choice. Behind the 10 s pace of
+ * the searches they took half a minute to open and another 10 s after every court chosen, and queued behind a running filter search.
+ */
+export function ordersDictGapMs(env: Record<string, string | undefined> = process.env): number {
+  const raw = env.PUBLIC_ORDERS_DICT_GAP_MS
+  if (raw === undefined || raw.trim() === '') return ORDERS_DICT_GAP_SECONDS_DEFAULT * 1000
+  const n = Number(raw)
+  return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), 60_000) : ORDERS_DICT_GAP_SECONDS_DEFAULT * 1000
+}
+const GD = globalThis as typeof globalThis & { __sudOrdersDictPacer?: ReturnType<typeof createPacer> }
+const dictPacer = () => (GD.__sudOrdersDictPacer ??= createPacer({ gapMs: () => ordersDictGapMs() }))
+export function ordersDictPace(signal?: AbortSignal): Promise<void> {
+  return dictPacer().pace('interactive', signal)
 }
 
 export const ordersWaiting = (): number => pacer().waiting() + fileGate().waiting()

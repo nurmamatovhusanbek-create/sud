@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ordersFileGapMs, ordersGapMs } from '../pace'
+import { ordersDictGapMs, ordersFileGapMs, ordersGapMs } from '../pace'
 
 describe('ordersGapMs (PUBLIC_ORDERS_MIN_GAP_MS)', () => {
   test('defaults to one request every 10 seconds', () => {
@@ -24,5 +24,15 @@ describe('ordersFileGapMs (PUBLIC_ORDERS_FILE_GAP_MS): the rest between two PDF 
     expect(ordersFileGapMs({ PUBLIC_ORDERS_FILE_GAP_MS: '0' })).toBe(0)
     expect(ordersFileGapMs({ PUBLIC_ORDERS_FILE_GAP_MS: 'abc' })).toBe(4_000)
     expect(ordersFileGapMs({ PUBLIC_ORDERS_FILE_GAP_MS: '99999999' })).toBe(120_000)
+  })
+})
+
+describe('ordersDictGapMs (PUBLIC_ORDERS_DICT_GAP_MS): the dictionaries behind the filter form are not held to the searches’ 10 s', () => {
+  test('one a second by default, changeable, 0 = off, nonsense = default', () => {
+    expect(ordersDictGapMs({})).toBe(1_000)
+    expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: '2500' })).toBe(2_500)
+    expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: '0' })).toBe(0)
+    expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: 'x' })).toBe(1_000)
+    expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: '999999' })).toBe(60_000)
   })
 })

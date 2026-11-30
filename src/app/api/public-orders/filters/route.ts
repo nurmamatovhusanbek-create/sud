@@ -18,7 +18,7 @@ export const GET = guard(async (req) => {
   const u = new URL(req.url)
   const v = validateFilterSearch({ courtType: u.searchParams.get('type') ?? '', courtId: u.searchParams.get('court') ?? '' })
   if (!v.ok) return jsonFail(v.error, 'bad_request', 400)
-  const key = `${v.value.courtType}|${v.value.courtId ?? ''}`
+  const key = `v2|${v.value.courtType}|${v.value.courtId ?? ''}` // v2: categories merged, courts with their level
   const hit = await cachedCatalog(key)
   if (hit) return jsonOk(hit)
   try {
