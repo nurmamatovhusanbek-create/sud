@@ -211,3 +211,28 @@ describe('the download job', () => {
     expect(r.job.state().total).toBe(2)
   })
 })
+
+describe('a file the site does not have', () => {
+  const missing = (): never => {
+    throw new NotPdfError(Buffer.from('{"status":500,"message":"StorageFileNotFoundException","path":"/doc/depersonalized/741240b2-884b-4fc"}'))
+  }
+  test('is asked ONCE (a second try only burns a captcha), removed, and reported as «missing»', async () => {
+    let calls = 0
+    const r = rig(() => {
+      calls++
+      return missing()
+    })
+    r.job.start([ID(1)])
+    await r.job.settled()
+    expect(calls).toBe(1)
+    expect(r.purged).toHaveLength(1)
+    expect(r.job.state()).toMatchObject({ removed: 1 })
+    expect(r.job.state().problems).toEqual([expect.objectContaining({ kind: 'missing', message: expect.stringContaining('omborida fayl yoʻq') })])
+  })
+  test('the next order is still tried', async () => {
+    const r = rig((id) => (id === ID(1) ? missing() : ok))
+    r.job.start([ID(1), ID(2)])
+    await r.job.settled()
+    expect(r.job.state()).toMatchObject({ ok: 1, removed: 1 })
+  })
+})

@@ -210,3 +210,17 @@ describe('isOngoingFirstInstance — a case still heard in the first instance ha
     }
   })
 })
+
+describe('groupProblems', () => {
+  const p = (kind: 'missing' | 'removed' | 'other' | 'manual', message: string, n: number) => ({ pdfId: String(n).padStart(32, '0'), caseNumber: `4-1001-24${n}`, instance: 'Birinchi instansiya', kind, message })
+  test('one cause is one group, however many orders; the sample text and the byte count are not part of the cause', async () => {
+    const { groupProblems } = await import('../public-orders')
+    const g = groupProblems([
+      p('missing', 'a', 1), p('missing', 'a', 2),
+      p('removed', 'Sayt ikki urinishda ham PDF bermadi (JSON javob: «{"x":"741240b2"}», 301 bayt)', 3),
+      p('removed', 'Sayt ikki urinishda ham PDF bermadi (JSON javob: «{"x":"a280fd28"}», 302 bayt)', 4),
+      p('other', 'Word hujjati', 5),
+    ])
+    expect(g.map((x) => [x.kind, x.items.length])).toEqual([['missing', 2], ['removed', 2], ['other', 1]])
+  })
+})

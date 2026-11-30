@@ -22,20 +22,22 @@ export interface Sniffed {
   label: string
   /** the first printable characters (an error page says what it is) */
   preview: string
+  /** the site's own answer says the FILE IS NOT IN ITS STORAGE (`StorageFileNotFoundException`): asking again can never help */
+  missing: boolean
 }
 
 export function sniffBytes(b: Uint8Array): Sniffed {
   const buf = Buffer.from(b.subarray(0, 4096))
   const head = buf.toString('latin1')
   const preview = buf.subarray(0, 160).toString('utf8').replace(/[^\p{L}\p{N}\p{P}\p{S} ]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)
-  const mk = (kind: Sniffed['kind'], document: boolean, label: string): Sniffed => ({ kind, document, label, preview })
+  const mk = (kind: Sniffed['kind'], document: boolean, label: string, missing = false): Sniffed => ({ kind, document, label, preview, missing })
   if (!b.length) return mk('empty', false, 'boʻsh javob')
   if (head.startsWith('PK\x03\x04')) return head.includes('word/') ? mk('docx', true, 'Word hujjati (.docx)') : mk('zip', true, 'arxiv (.zip)')
   if (head.startsWith('\xd0\xcf\x11\xe0')) return mk('doc', true, 'Word hujjati (.doc)')
   if (head.startsWith('{\\rtf')) return mk('rtf', true, 'RTF hujjati')
   if (head.startsWith('\x89PNG') || head.startsWith('\xff\xd8\xff') || head.startsWith('GIF8')) return mk('image', true, 'rasm')
   if (/^\s*<(!doctype|html|\?xml|head|body)/i.test(head)) return mk('html', false, 'veb-sahifa (HTML)')
-  if (/^\s*[{[]/.test(head)) return mk('json', false, 'JSON javob')
+  if (/^\s*[{[]/.test(head)) return /StorageFileNotFound/i.test(head) ? mk('json', false, 'JSON javob: fayl saytning omborida yoʻq', true) : mk('json', false, 'JSON javob')
   if (/^[\x09\x0a\x0d\x20-\x7e]+$/.test(head) || preview.length > 20) return mk('text', false, 'matn')
   return mk('unknown', false, 'nomaʼlum fayl')
 }

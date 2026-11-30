@@ -23,7 +23,7 @@ import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-han
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
 import { getPublicOrdersLibrary, getPurgedOrders, restorePurgedOrders, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
-import { ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
+import { groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
 
 const COURT_SEG: { key: string; label: string }[] = [
   { key: '', label: 'Barchasi' },
@@ -453,12 +453,24 @@ export function OrdersView() {
                 </div>
                 {dl.job.note && <div style={{ color: 'var(--neg-text)' }}>{dl.job.note}</div>}
                 {dl.job.deferred > 0 && <div>{dl.job.deferred} ta qaror urinib koʻrilmadi: sayt ketma-ket 3 ta qarorni rad etdi, hozir avtomatik yuklashni bermayapti. Birozdan keyin (taxminan 30 daqiqa) «Barchasini yuklash» ni qayta bosing: yuklanmaganlari davom ettiriladi.</div>}
-                {dl.job.problems.slice(0, 50).map((p) => (
-                  <div key={p.pdfId} style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-                    <span className="mono">{p.caseNumber || p.pdfId}</span>{p.instance ? ` · ${p.instance}` : ''} <span className="faint">—</span> {p.message}
-                  </div>
-                ))}
-                {dl.job.problems.length > 50 && <div className="faint" style={{ fontSize: 12.5 }}>…yana {dl.job.problems.length - 50} ta</div>}
+                {groupProblems(dl.job.problems).map((g) => {
+                  const one = g.items.length === 1
+                  const title = g.kind === 'missing' ? `Saytning omborida fayl yoʻq (StorageFileNotFoundException), qayta urinish foyda bermaydi: ${g.items.length} ta qaror maʼlumotlardan olib tashlandi` : one ? g.message : `${g.message} (${g.items.length} ta qaror)`
+                  return one && g.kind !== 'missing' ? (
+                    <div key={g.items[0].pdfId} style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                      <span className="mono">{g.items[0].caseNumber || g.items[0].pdfId}</span>{g.items[0].instance ? ` · ${g.items[0].instance}` : ''} <span className="faint">—</span> {g.message}
+                    </div>
+                  ) : (
+                    <details key={`${g.kind}-${g.items[0].pdfId}`} style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                      <summary style={{ cursor: 'pointer' }}>{title}</summary>
+                      <div className="mono" style={{ maxHeight: 140, overflowY: 'auto', margin: '6px 0 0', display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+                        {g.items.map((p) => (
+                          <span key={p.pdfId}>{p.caseNumber || p.pdfId}{p.instance ? ` · ${p.instance}` : ''}</span>
+                        ))}
+                      </div>
+                    </details>
+                  )
+                })}
               </div>
             )}
             {(status === 'never' || status === 'gone') && counts && (status === 'never' ? counts.never : counts.gone) > 0 && (

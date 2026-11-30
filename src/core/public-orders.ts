@@ -501,7 +501,7 @@ export function courtTypeOfCase(caseNumber: string): PublicCourtType | null {
 }
 
 // ---- the «Barchasini yuklash» job (lib/public-orders/download-job) -------------------------------------------------
-export type DownloadProblemKind = 'manual' | 'removed' | 'other'
+export type DownloadProblemKind = 'manual' | 'removed' | 'missing' | 'other'
 
 export interface DownloadProblem {
   pdfId: string
@@ -510,6 +510,26 @@ export interface DownloadProblem {
   kind: DownloadProblemKind
   /** what is wrong, in words for the person */
   message: string
+}
+
+/** a bunch of problems that are one problem: «the site has no file» for 41 orders is one line with 41 case numbers under it, not 41 lines */
+export interface ProblemGroup {
+  kind: DownloadProblemKind
+  /** the wording for the group (the first problem's own text, or the shared one) */
+  message: string
+  items: DownloadProblem[]
+}
+
+/** Problems with the same cause, together (in the order they first appeared). The cause is the kind and the message with its numbers and quoted samples taken out («301 bayt» and the file's own path are not part of the cause). */
+export function groupProblems(problems: readonly DownloadProblem[]): ProblemGroup[] {
+  const groups = new Map<string, ProblemGroup>()
+  for (const p of problems) {
+    const key = p.kind === 'missing' ? 'missing' : `${p.kind}|${p.message.replace(/«[^»]*»/g, '«…»').replace(/\d+/g, '#')}`
+    const g = groups.get(key)
+    if (g) g.items.push(p)
+    else groups.set(key, { kind: p.kind, message: p.message, items: [p] })
+  }
+  return [...groups.values()]
 }
 
 export type DownloadJobPhase = 'idle' | 'running' | 'done' | 'stopped'

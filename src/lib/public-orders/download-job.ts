@@ -12,6 +12,7 @@ import { ManualDownloadRequired, NotPdfError } from './order-pdf'
  *   - the site wants a person (`ManualDownloadRequired`): the order is listed with the way out (HAR / hand-over). The shared loader then rests for 30 minutes
  *     (every further try would burn captchas on a shut door), so the rest of the list is NOT tried now: it is counted as `deferred`, the job ends, and pressing the
  *     button again later continues with what is still not downloaded;
+ *   - the site says the file is not in its storage (`StorageFileNotFoundException`): removed at once, NOT asked again (it never helps, and each try costs a captcha);
  *   - «Fayl PDF emas»: asked once more; if the second answer is not a PDF either, the order is REMOVED from the metadata (`purged-store`) and listed as removed;
  *   - any other failure (a timeout, a 5xx): listed with its reason and skipped;
  *   - the file arrived but could not be kept on disk: systematic, so the job stops and says why.
@@ -73,7 +74,7 @@ export function createDownloadJob(deps: JobDeps) {
         try {
           r = await deps.load(id, probe)
         } catch (e) {
-          if (!(e instanceof NotPdfError)) throw e
+          if (!(e instanceof NotPdfError) || e.what.missing) throw e // the site SAYS the file is not in its storage: a second try would only burn a captcha
           r = await deps.load(id, probe) // «Fayl PDF emas» once more: a half answer is not a verdict
         }
         refusedInARow = 0
@@ -99,6 +100,11 @@ export function createDownloadJob(deps: JobDeps) {
         if (e instanceof NotPdfError && e.what.document) {
           // the order EXISTS, the site just gives it as another kind of file (Word, an image): never removed, listed with what it is so the person can open it by hand
           bad('other', `${e.message}. Qaror mavjud, lekin PDF emas: public.sud.uz da oching`)
+        } else if (e instanceof NotPdfError && e.what.missing) {
+          // `StorageFileNotFoundException`: the record exists, the file does not (the site lost it); tried once, never retried
+          await deps.purge(id, d.caseNumber).catch(() => {})
+          st.removed++
+          bad('missing', 'Saytning omborida fayl yoʻq (StorageFileNotFoundException): qaror maʼlumotlardan olib tashlandi')
         } else if (e instanceof NotPdfError) {
           // an error page, JSON or empty answer on both tries: nothing to keep. Removed, and the report says WHAT the site sent
           await deps.purge(id, d.caseNumber).catch(() => {})
