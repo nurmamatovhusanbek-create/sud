@@ -97,20 +97,19 @@ describe('when it starts', () => {
     expect(started).toHaveLength(1)
   })
 
-  test('it waits while order files are being downloaded or searched for (they change the order buckets with every file), but never longer than 3 hours since the last good backup', () => {
+  test('while order files are being downloaded or searched for it backs up every 45 minutes instead of 15, and NEVER stops: the bot reads only what is in the channel', () => {
     tick()
-    finish() // a good backup: last ok = now
-    fp = 'two'
+    finish() // a good backup just now
     ordersWorking = true
-    tick(20 * 60_000)
-    tick(20 * 60_000)
-    expect(started).toHaveLength(1) // still waiting: the run is going on
-    tick(3 * 3_600_000) // …but the last good backup is now more than 3 hours old: a long job must not starve the backup
+    fp = 'two'
+    tick(20 * 60_000) // 20 minutes later: not yet (the quicker rule would already have started)
+    expect(started).toHaveLength(1)
+    tick(30 * 60_000) // 50 minutes after the last one: the order job does not hold the backup back
     expect(started).toHaveLength(2)
     finish()
     fp = 'three'
-    ordersWorking = false // the job rested: the backup goes
-    tick(20 * 60_000)
+    ordersWorking = false
+    tick(20 * 60_000) // the job ended: the usual 15 minutes again
     expect(started).toHaveLength(3)
   })
 

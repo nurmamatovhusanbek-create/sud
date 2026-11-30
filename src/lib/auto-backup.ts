@@ -118,12 +118,16 @@ export interface AutoDeps {
   outcome: () => { ok: boolean; message: string }
   /** the bills job or Kuzatuv is running: wait for them */
   working: () => boolean
-  /** an order download or a filtered search is running (many new files and records: a backup now would carry half of it and then again): wait, but not for ever */
+  /** an order download or a filtered search is running (many new files and records): back up less often, but never stop (the bot reads only what is in the channel) */
   ordersWorking?: () => boolean
 }
 
-/** a backup is never postponed for an order job longer than this since the last good one (a job of thousands of files can run for hours) */
-export const ORDERS_WAIT_MAX_MS = 3 * 3_600_000
+/**
+ * While an order job runs a backup starts at most this often instead of every `MIN_GAP_MS`. NOT «wait until it ends»: a first version waited (up to 3 hours) and the bot,
+ * which reads only what is in the channel, saw nothing new for hours and then a huge backup that took as long again. Every 45 minutes keeps the bot fresh, each backup
+ * carries a bounded share of the files, and a backup that fails is still retried with its usual back-off.
+ */
+export const ORDERS_JOB_GAP_MS = 45 * 60_000
 
 const REAL: AutoDeps = {
   now: () => Date.now(),
@@ -159,11 +163,10 @@ export function autoBackupTick(deps: AutoDeps = REAL): void {
       return
     }
     if (deps.busy() || deps.working()) return
-    // a download of order files (or a filtered search) changes the order buckets with every file: back up when it rests, which the timed schedule does between runs
-    if (deps.ordersWorking?.() && !(st.lastOkAt > 0 && now - st.lastOkAt > ORDERS_WAIT_MAX_MS)) return
     if (now - sl.checkedAt < CHECK_EVERY_MS) return
     sl.checkedAt = now
-    if (st.lastAttemptAt && now - st.lastAttemptAt < (st.failures > 0 ? backoffMs(st.failures) : MIN_GAP_MS)) return
+    const gap = deps.ordersWorking?.() ? Math.max(MIN_GAP_MS, ORDERS_JOB_GAP_MS) : MIN_GAP_MS // an order job changes the buckets with every file: back up less often meanwhile
+    if (st.lastAttemptAt && now - st.lastAttemptAt < (st.failures > 0 ? backoffMs(st.failures) : gap)) return
     const pass = deps.readPass()
     if (!pass) {
       writeAuto({ ...st, lastError: 'Parol fayli topilmadi: avtomatik zaxirani qayta yoqing' })

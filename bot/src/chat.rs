@@ -684,7 +684,16 @@ fn status_text(info: &crate::domain::Info, seen: i64, sched: &str) -> String {
         let ago = (crate::state::now() - seen).max(0);
         if ago <= crate::link::ALIVE_SECS { "\n<b>Ilova:</b> ulangan".to_string() } else { format!("\n<b>Ilova:</b> {} oldin javob bergan, hozir ulanmagan", if ago >= 3600 { format!("{} soat", ago / 3600) } else { format!("{} daqiqa", ago / 60) }) }
     };
-    format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{sched}{degraded}{mirror}", dmy_iso(info.backup_at.as_deref().unwrap_or("")), fmt_int(info.indexed as i64), info.companies)
+    // when the last backup was made (the app's own clock), with how old it is: «20:31 (3 soat oldin)» tells at a glance that the app has stopped backing up
+    let last = match info.backup_at.as_deref().and_then(crate::date::iso_secs) {
+        Some(at) => {
+            let ago = (crate::state::now() - at).max(0);
+            let old = if ago >= 3600 { format!("{} soat oldin", ago / 3600) } else { format!("{} daqiqa oldin", ago / 60) };
+            format!("{} ({old})", crate::date::dmy_hm(at))
+        }
+        None => dmy_iso(info.backup_at.as_deref().unwrap_or("")),
+    };
+    format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {last}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{sched}{degraded}{mirror}", fmt_int(info.indexed as i64), info.companies)
 }
 
 /// a button of the main menu (`m:…`)

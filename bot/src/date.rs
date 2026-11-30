@@ -41,6 +41,26 @@ pub fn secs_of_day(now_secs: i64) -> i64 {
     (now_secs + UZ_OFFSET).rem_euclid(86_400)
 }
 
+/// `2026-11-30T15:31:07.972Z` (the backup's own time, UTC) → epoch seconds; None when it is not that shape
+pub fn iso_secs(iso: &str) -> Option<i64> {
+    let b = iso.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || (b[10] != b'T' && b[10] != b' ') || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let n = |a: usize, z: usize| iso.get(a..z)?.parse::<i64>().ok();
+    let (y, mo, d, h, mi, se) = (n(0, 4)?, n(5, 7)?, n(8, 10)?, n(11, 13)?, n(14, 16)?, n(17, 19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {
+        return None;
+    }
+    Some(days_from(y, mo, d) * 86_400 + h * 3600 + mi * 60 + se)
+}
+
+/// epoch seconds → `30.11.2026 20:31` in Uzbekistan time
+pub fn dmy_hm(secs: i64) -> String {
+    let t = secs_of_day(secs);
+    format!("{} {:02}:{:02}", dmy(today(secs)), t / 3600, t % 3600 / 60)
+}
+
 /// the date `n` days after `key`
 pub fn add_days(key: u32, n: i64) -> u32 {
     let (y, m, d) = (i64::from(key / 10_000), i64::from(key / 100 % 100), i64::from(key % 100));
@@ -70,6 +90,15 @@ pub fn weekday(key: u32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_backup_time_is_read_and_shown_in_uzbekistan_time() {
+        assert_eq!(iso_secs("2026-11-30T15:31:07.972Z"), Some(1_796_052_667));
+        assert_eq!(dmy_hm(1_796_052_667), "30.11.2026 20:31");
+        for bad in ["", "2026-11-30", "2026-13-30T15:31:07Z", "x026-11-30T15:31:07Z", "2026-11-30T25:31:07Z"] {
+            assert_eq!(iso_secs(bad), None, "{bad}");
+        }
+    }
+
     use super::*;
 
     #[test]

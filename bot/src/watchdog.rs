@@ -3,6 +3,7 @@
 //!  * the backup cannot be read (the channel, the passphrase, Telegram): the bot answers from older data;
 //!  * the main channel is down and the mirror is being read;
 //!  * the app (the computer that scrapes) has not asked for work for hours: Kuzatuv, auto-backup and `/refresh` are not running;
+//!  * the app is connected but its backup has not been renewed for hours (a long download holding it back, Telegram making it wait, an error): the bot has nothing new to read;
 //!  * the app's timed download of court orders STOPPED itself (three bad runs in a row: the site is refusing, or the captcha reader is down): it will not go on until a person looks.
 //!
 //! One message when a problem starts, one when it is over, and the same problem again only after a day. Nothing at night (23:00 to 07:00 in Uzbekistan:
@@ -19,6 +20,7 @@ pub enum Kind {
     SyncDown,
     MainDown,
     AppSilent,
+    BackupStale,
     ScheduleBlocked,
 }
 
@@ -33,9 +35,14 @@ pub struct Obs {
     /// when the app last asked for work (epoch seconds), 0 = not since this start
     pub last_seen: i64,
     pub silent_hours: i64,
+    /// when the backup the bot reads was made (epoch seconds), 0 = unknown
+    pub backup_at: i64,
     /// the app's download schedule: its phase and note, when the last word is recent enough to trust (30 minutes)
     pub schedule: Option<(String, String)>,
 }
+
+/// the app is on but its backup is older than this (hours): told
+pub const STALE_BACKUP_HOURS: i64 = 3;
 
 /// failed reads in a row before it is a problem (the sync backs off 5, 10, 20 minutes: about 35 minutes)
 pub const FAILURES: u32 = 3;
@@ -53,6 +60,10 @@ fn problem(k: Kind, o: &Obs) -> Option<String> {
         Kind::AppSilent if o.last_seen > 0 && o.now - o.last_seen > o.silent_hours * 3600 => {
             Some(format!("⚠️ <b>Ilova {} soatdan beri javob bermayapti</b>\nKompyuter oʻchiq yoki ilova toʻxtagan boʻlishi mumkin: Kuzatuv, avtomatik zaxira va /refresh ishlamaydi. Kompyuterda <code>Sud.bat keep</code> bilan yoqing.", (o.now - o.last_seen) / 3600))
         }
+        Kind::BackupStale if o.backup_at > 0 && o.last_seen > 0 && o.now - o.last_seen <= 10 * 60 && o.now - o.backup_at > STALE_BACKUP_HOURS * 3600 => Some(format!(
+            "⚠️ <b>Zaxira {} soatdan beri yangilanmadi</b>\nIlova ulangan, lekin yangi zaxira bermayapti, shuning uchun botda yangi maʼlumot yoʻq. Odatda uzun yuklash yoki Telegramning kutishi sabab; ilovada Sozlamalar › Telegram › zaxira holatini koʻring.",
+            (o.now - o.backup_at) / 3600
+        )),
         Kind::ScheduleBlocked => match &o.schedule {
             Some((phase, note)) if phase == "blocked" => Some(format!("⚠️ <b>Avtomatik yuklash toʻxtadi</b>\n{}\nKompyuterda Qarorlar › «Avtomatik yuklash jadvali» › «Qayta boshlash» ni bosing (avval captcha va sayt holatini tekshiring).", crate::format::esc(if note.is_empty() { "3 yurish ketma-ket muvaffaqiyatsiz tugadi" } else { note }))),
             _ => None,
@@ -66,6 +77,7 @@ fn recovery(k: Kind) -> &'static str {
         Kind::SyncDown => "✅ Bot zaxirani yana oʻqiyapti.",
         Kind::MainDown => "✅ Asosiy kanal yana ishlayapti.",
         Kind::AppSilent => "✅ Ilova qayta ulandi.",
+        Kind::BackupStale => "✅ Zaxira yana yangilanmoqda.",
         Kind::ScheduleBlocked => "✅ Avtomatik yuklash toʻxtagan holatdan chiqdi.",
     }
 }
@@ -76,7 +88,7 @@ pub fn step(active: &mut HashMap<Kind, i64>, o: &Obs) -> Vec<String> {
         return Vec::new(); // told at seven, if it is still so
     }
     let mut out = Vec::new();
-    for k in [Kind::SyncDown, Kind::MainDown, Kind::AppSilent, Kind::ScheduleBlocked] {
+    for k in [Kind::SyncDown, Kind::MainDown, Kind::AppSilent, Kind::BackupStale, Kind::ScheduleBlocked] {
         match (problem(k, o), active.get(&k).copied()) {
             (Some(text), None) => {
                 out.push(text);
@@ -103,7 +115,8 @@ pub async fn observe(sh: &Arc<Shared>, now: i64) -> Obs {
         let l = sh.link.lock().unwrap();
         (l.last_seen, l.schedule.as_ref().filter(|s| now - s.heard_at <= 30 * 60).map(|s| (s.phase.clone(), s.note.clone())))
     };
-    Obs { now, failures: info.failures, error: info.error, channel: info.channel, last_seen, silent_hours: sh.cfg.app_silent_hours, schedule }
+    let backup_at = info.backup_at.as_deref().and_then(crate::date::iso_secs).unwrap_or(0);
+    Obs { now, failures: info.failures, error: info.error, channel: info.channel, last_seen, silent_hours: sh.cfg.app_silent_hours, backup_at, schedule }
 }
 
 /// one look at the clock: tell the owner what changed
@@ -126,6 +139,33 @@ pub async fn run(sh: Arc<Shared>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_connected_app_whose_backup_is_hours_old_is_told_once_and_its_end_is_told() {
+        let mut active = HashMap::new();
+        let mut o = obs(NOON);
+        o.last_seen = NOON - 30;
+        o.backup_at = NOON - 2 * 3600;
+        assert!(step(&mut active, &o).is_empty(), "two hours is normal while a long job runs");
+        o.backup_at = NOON - 4 * 3600;
+        let told = step(&mut active, &o);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].contains("Zaxira 4 soatdan beri yangilanmadi"), "{}", told[0]);
+        o.now += 600;
+        o.last_seen = o.now - 30;
+        assert!(step(&mut active, &o).is_empty(), "told once");
+        o.backup_at = o.now - 60;
+        assert_eq!(step(&mut active, &o), vec!["✅ Zaxira yana yangilanmoqda.".to_string()]);
+        // an app that is NOT connected is the «app silent» problem, not this one; an unknown backup time says nothing
+        let mut q = HashMap::new();
+        let mut n = obs(NOON);
+        n.backup_at = NOON - 9 * 3600;
+        n.last_seen = NOON - 3 * 3600;
+        assert!(!step(&mut q, &n).iter().any(|t| t.contains("Zaxira")), "{:?}", step(&mut q, &n));
+        n.last_seen = NOON - 10;
+        n.backup_at = 0;
+        assert!(step(&mut HashMap::new(), &n).is_empty());
+    }
+
     #[test]
     fn a_blocked_download_schedule_is_told_once_with_its_reason_and_its_end_is_told() {
         let mut active = HashMap::new();
@@ -151,7 +191,7 @@ mod tests {
     const NOON: i64 = 1_795_417_200;
 
     fn obs(now: i64) -> Obs {
-        Obs { now, failures: 0, error: None, channel: 0, last_seen: 0, silent_hours: 6, schedule: None }
+        Obs { now, failures: 0, error: None, channel: 0, last_seen: 0, silent_hours: 6, backup_at: 0, schedule: None }
     }
 
     #[test]
