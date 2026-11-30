@@ -16,15 +16,17 @@
 
 import { CopyText } from '@/components/ui-custom/copy-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, Download, FileText, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { toast } from '@/lib/notify'
 import { EmptyBlock, Seg, SkRows } from '@/components/proto/primitives'
 import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-handover'
 import { OrderFilterSearch } from '@/components/proto/order-filter-search'
+import { OrderSchedule } from '@/components/proto/order-schedule'
+import { SelectField } from '@/components/ui-custom/select-field'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
 import { getPublicOrdersLibrary, getPurgedOrders, restorePurgedOrders, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
-import { groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
+import { batchRange, BATCH_SIZES, groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
 
 const COURT_SEG: { key: string; label: string }[] = [
   { key: '', label: 'Barchasi' },
@@ -56,6 +58,8 @@ export function OrdersView() {
   const [status, setStatus] = useState<LibraryStatus>('saved')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
+  const [batchSize, setBatchSize] = useState<number>(500) // «Yuklash qismi»: how many orders one press downloads
+  const [batchPart, setBatchPart] = useState(1)
   const [data, setData] = useState<LibraryPage | null>(null)
   const [failed, setFailed] = useState(false)
   const [tick, setTick] = useState(0)
@@ -325,6 +329,41 @@ export function OrdersView() {
     return all
   }
 
+  /** The orders at positions `from`..`from + count - 1` (0-based) of the list in `state`, across pages: only what is needed is read. */
+  const collectRange = async (state: 'never' | 'gone', from: number, count: number): Promise<LibraryItem[]> => {
+    const out: LibraryItem[] = []
+    const PG = 100
+    for (let pg = Math.floor(from / PG) + 1; out.length < count; pg++) {
+      const r = await getPublicOrdersLibrary({ q: q.trim(), status: state, court, instance, page: pg, size: PG })
+      if (!r.ok) throw new Error(r.error)
+      const start = (pg - 1) * PG
+      r.data.items.forEach((it, i) => {
+        const pos = start + i
+        if (pos >= from && pos < from + count && it.pdfId) out.push(it)
+      })
+      if (!r.data.items.length || start + r.data.items.length >= r.data.total) break
+    }
+    return out
+  }
+
+  /** «Yuklash: 501–1000»: one part of the list, like a page of a pagination. */
+  const downloadPart = async (state: 'never' | 'gone', total: number) => {
+    const b = batchRange(total, batchSize, batchPart)
+    let list: LibraryItem[]
+    try {
+      list = await collectRange(state, b.from - 1, b.count)
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Roʻyxatni olib boʻlmadi')
+      return
+    }
+    if (!list.length) {
+      toast.info('Yuklanadigan qaror yoʻq')
+      return
+    }
+    if (list.length > 20 && !window.confirm(`${b.from}–${b.to}-oraliqdagi ${list.length} ta qaror birin-ketin yuklanadi (taxminan ${Math.ceil((list.length * (ORDERS_FILE_GAP_SECONDS_DEFAULT + 4)) / 60)} daqiqa). Qolganlariga tegilmaydi: keyin yana bir qismni tanlaysiz. Davom etamizmi?`)) return
+    await runBulk(list)
+  }
+
   /** «Barchasini yuklash» in the Yuklanmagan / Mavjud emas view. */
   const downloadView = async (state: 'never' | 'gone') => {
     let list: LibraryItem[]
@@ -386,6 +425,8 @@ export function OrdersView() {
           setTick((t) => t + 1)
         }}
       />
+
+      <OrderSchedule />
 
       <div className="p-card rise-c">
         <div className="filterbar">
@@ -542,6 +583,27 @@ export function OrdersView() {
                 </span>
               </div>
             )}
+            {(status === 'never' || status === 'gone') && counts && (status === 'never' ? counts.never : counts.gone) > BATCH_SIZES[0] && (() => {
+              const total = status === 'never' ? counts.never : counts.gone
+              const b = batchRange(total, batchSize, batchPart)
+              return (
+                <div className="dw-orders-empty orders-batch">
+                  <span className="faint">Yuklash qismi (roʻyxatni sahifalardek boʻlib, bittasini yuklaydi):</span>
+                  <SelectField size="sm" value={batchSize} ariaLabel="Qism hajmi" onChange={(v) => { setBatchSize(Number(v)); setBatchPart(1) }}>
+                    {BATCH_SIZES.map((n) => (
+                      <option key={n} value={n}>{n} tadan</option>
+                    ))}
+                  </SelectField>
+                  <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part <= 1} onClick={() => setBatchPart(b.part - 1)} aria-label="Oldingi qism"><ChevronLeft /></button>
+                  <span className="mono">{b.part} / {b.parts}</span>
+                  <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part >= b.parts} onClick={() => setBatchPart(b.part + 1)} aria-label="Keyingi qism"><ChevronRight /></button>
+                  <button className="btn btn-primary btn-sm" disabled={!!bulk} onClick={() => void downloadPart(status, total)} title="Faqat shu oraliqdagi qarorlarni yuklaydi; qolganlariga tegmaydi">
+                    {bulk ? <Loader2 className="spin" /> : <Download />}
+                    <span>Yuklash: {b.from}–{b.to} ({b.count} ta)</span>
+                  </button>
+                </div>
+              )
+            })()}
             <ListPagination top page={safePage} pageSize={pageSize} total={total} hideWhenSinglePage={false} onPage={setPage} onPageSize={(n) => { setPageSize(n); setPage(1) }} />
             <div className="list">
               {items.map((o) => (

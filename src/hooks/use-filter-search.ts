@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearFilterSearch, getFilterCatalog, getFilterSearch, probeFilterCatalog, resumeFilterSearch, startFilterSearch, stopFilterSearch } from '@/lib/api-client'
+import { clearFilterSearch, getFilterCatalog, getFilterSearch, probeFilterCatalog, resumeFilterSearch, forgetFilterPlace, startFilterSearch, stopFilterSearch } from '@/lib/api-client'
 import type { FilterCatalog, FilterOption, FilterSearch, FilterSearchState } from '@/core/public-orders'
 
 const POLL_MS = 2000
@@ -48,8 +48,8 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
     const r = await stopFilterSearch()
     if (r.ok) apply(r.data)
   }, [apply])
-  const resume = useCallback(async (): Promise<string | null> => {
-    const r = await resumeFilterSearch()
+  const resume = useCallback(async (filter?: FilterSearch): Promise<string | null> => {
+    const r = await resumeFilterSearch(filter)
     if (!r.ok) return r.error
     was.current = 'running'
     setState(r.data)
@@ -59,7 +59,11 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
     const r = await clearFilterSearch()
     if (r.ok) apply(r.data)
   }, [apply])
-  return { state, running, start, stop, resume, clear }
+  const forget = useCallback(async (key: string) => {
+    const r = await forgetFilterPlace(key)
+    if (r.ok) apply(r.data)
+  }, [apply])
+  return { state, running, start, stop, resume, forget, clear }
 }
 
 /**

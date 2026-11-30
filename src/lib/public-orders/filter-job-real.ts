@@ -1,6 +1,7 @@
 import 'server-only'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { filterKey } from '@/core/public-orders'
 import { createFilterSearch, type FilterResume } from './filter-job'
 import { dataDir } from './data-dir'
 import { listFilteredPage } from './source'
@@ -17,20 +18,28 @@ export const filterSearch = (): Job =>
     page: listFilteredPage,
     known: async () => new Set((await allOrders()).map((o) => o.id)),
     store: appendOrders,
-    save: async (r) => {
-      if (!r) {
+    save: async (places) => {
+      if (!places.length) {
         await fs.rm(resumeFile(), { force: true })
         return
       }
       await fs.mkdir(dataDir(), { recursive: true, mode: 0o700 })
-      await fs.writeFile(resumeFile(), JSON.stringify(r), { encoding: 'utf8', mode: 0o600 })
+      const tmp = `${resumeFile()}.${process.pid}.tmp`
+      await fs.writeFile(tmp, JSON.stringify({ places }), { encoding: 'utf8', mode: 0o600 })
+      await fs.rename(tmp, resumeFile()) // never a half-written file
     },
-    load: async (): Promise<FilterResume | null> => {
+    load: async (): Promise<FilterResume[]> => {
       try {
-        const r = JSON.parse(await fs.readFile(resumeFile(), 'utf8')) as FilterResume
-        return r && r.filter && typeof r.next === 'number' ? r : null
+        const j = JSON.parse(await fs.readFile(resumeFile(), 'utf8')) as unknown
+        // the first version kept ONE place: `{filter, next, …}`
+        const raw = Array.isArray((j as { places?: unknown }).places) ? (j as { places: unknown[] }).places : j && (j as { filter?: unknown }).filter ? [j] : []
+        return raw.flatMap((r): FilterResume[] => {
+          const p = r as Partial<FilterResume>
+          if (!p || typeof p !== 'object' || !p.filter || typeof p.next !== 'number') return []
+          return [{ key: p.key || filterKey(p.filter), filter: p.filter, next: p.next, rows: Number(p.rows) || 0, added: Number(p.added) || 0, total: p.total ?? null, pages: p.pages ?? null, startedAt: Number(p.startedAt) || 0, savedAt: Number(p.savedAt) || Date.now() }]
+        })
       } catch {
-        return null
+        return []
       }
     },
   }))

@@ -725,6 +725,44 @@ export interface FilterCatalog {
   errors: Partial<Record<'courts' | 'categories' | 'documentTypes' | 'judges', string>>
 }
 
+/**
+ * What makes two searches «the same one»: every choice of the form (type, instance, court, category, document type, judge, dates, movable). The saved place of a
+ * search is kept under this key, so a Iqtisodiy/Apellyatsiya search and a Fuqarolik/Birinchi one each continue from their OWN page.
+ */
+export function filterKey(f: FilterSearch): string {
+  return [f.courtType, f.instance ?? '', (f.courtId ?? '').toLowerCase(), f.categoryId ?? '', f.documentTypeId ?? '', (f.judgeId ?? '').toLowerCase(), f.startDate ?? '', f.endDate ?? '', f.movable ? '1' : '0'].join('|')
+}
+
+/** Where a paused / failed / capped search stands, kept per `filterKey` (and on disk, so a restart does not forget it). */
+export interface SavedPlace {
+  key: string
+  filter: FilterSearch
+  /** the next page (0-based) to read */
+  next: number
+  rows: number
+  added: number
+  total: number | null
+  pages: number | null
+  startedAt: number
+  savedAt: number
+}
+
+/** Sizes offered for a download batch («Yuklash qismi»): downloading 20 000 orders in one go is a decision for a night, not a click. */
+export const BATCH_SIZES = [100, 250, 500, 1000, 2000] as const
+
+/**
+ * The list cut into parts like pages: part `part` (1-based) of `size` out of `total` orders. `from`/`to` are positions in the list as it is NOW (1-based, `to`
+ * inclusive); `count` how many it holds. Orders that get downloaded leave the list, so the next press of the SAME part is the next batch.
+ */
+export function batchRange(total: number, size: number, part: number): { parts: number; part: number; from: number; to: number; count: number } {
+  const sz = Math.max(1, Math.trunc(size))
+  const parts = Math.max(1, Math.ceil(Math.max(0, total) / sz))
+  const p = Math.min(Math.max(1, Math.trunc(part) || 1), parts)
+  const from = (p - 1) * sz + 1
+  const to = Math.min(total, p * sz)
+  return { parts, part: p, from: Math.min(from, Math.max(total, 1)), to: Math.max(to, 0), count: Math.max(0, to - from + 1) }
+}
+
 /** The state of a filtered search (the server job, polled by the page). */
 export type FilterSearchPhase = 'idle' | 'running' | 'done' | 'stopped' | 'error'
 export interface FilterSearchState {
@@ -744,4 +782,6 @@ export interface FilterSearchState {
   resumeFrom: number | null
   startedAt: number
   finishedAt: number
+  /** every search that can be continued, whatever the form shows now (newest first) */
+  saved: SavedPlace[]
 }

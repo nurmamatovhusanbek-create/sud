@@ -1264,3 +1264,13 @@ button.ob2-stat:focus-visible { outline: 2px solid var(--text-1); outline-offset
 .ss-none, .ss-count { padding: 6px 10px; font-size: 12px; color: var(--text-3); }
 .ss-count { padding-top: 0; }
 .ofs-wait { display: flex; align-items: center; height: 38px; padding: 0 14px; font-size: 12.5px; }
+
+/* Qarorlar › filter search: the saved places (one per search) */
+.ofs-saved { display: grid; gap: 6px; margin-top: 10px; font-size: 12.5px; }
+.ofs-saved-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--surface); }
+.ofs-saved-row > span { flex: 1 1 260px; min-width: 0; }
+
+/* Qarorlar: «Yuklash qismi» (download one part of the list) */
+.orders-batch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
+.orders-batch .faint { flex: 1 1 100%; font-size: 12px; }
+.ofs-presets { display: flex; gap: 8px; flex-wrap: wrap; }

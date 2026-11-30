@@ -1,4 +1,4 @@
-import { compactPublication, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type StoredOrder } from '@/core/public-orders'
+import { compactPublication, filterKey, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type SavedPlace, type StoredOrder } from '@/core/public-orders'
 
 /**
  * «Filtr boʻyicha olish» as a SERVER job: the site's own filtered list (court, dates, instance) read page by page (100 rows each) at the safe pace of the court-orders
@@ -6,24 +6,19 @@ import { compactPublication, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSear
  * spends the captchas). The list itself needs no captcha (docs/public-sud-api.md). One search at a time; a click starts it.
  *
  * PAUSE and CONTINUE: «Pauza» stops it AT ONCE (the request in flight, or the wait for its turn, is cancelled), and a paused search, one that failed (a block, a
- * timeout) and one that reached the page cap all keep their place (`resumeFrom`, saved to disk after every page, so it survives a restart): «Davom ettirish» goes on from
- * that page with the counters kept. Records already stored are never stored twice (they are known by id), so a continued page costs nothing extra.
+ * timeout) and one that reached the page cap all keep their place, PER SEARCH (`filterKey`: type, instance, court, category, document type, judge, dates): the Iqtisodiy /
+ * Apellyatsiya search and the Fuqarolik / Birinchi one each continue from their own page. The places are saved to disk after every page, so they survive a restart; «Davom
+ * ettirish» goes on from that page with the counters kept. Records already stored are never stored twice (they are known by id), so a continued page costs nothing extra.
  *
  * Bounds, on purpose: at most `FILTER_MAX_PAGES` pages (6 000 rows) per RUN, because a search is a narrow question, not a copy of the library; reaching it is a pause
  * (continuing is a click), not an error. Pure orchestration over injected functions, tested without a network; the real one is `filterSearch()`.
  */
 
-/** what is kept on disk between runs */
-export interface FilterResume {
-  filter: FilterSearch
-  /** the next page (0-based) to read */
-  next: number
-  rows: number
-  added: number
-  total: number | null
-  pages: number | null
-  startedAt: number
-}
+/** what is kept on disk between runs: one place per search */
+export type FilterResume = SavedPlace
+
+/** how many places are kept (the oldest go first) */
+export const MAX_PLACES = 30
 
 export interface FilterDeps {
   /** one page of the site's list for these filters (throws with a readable reason on any failure; rejects with an AbortError when `signal` aborts) */
@@ -32,13 +27,13 @@ export interface FilterDeps {
   known: () => Promise<Set<string>>
   /** append new records to the order store */
   store: (orders: StoredOrder[]) => Promise<void>
-  /** where a search stands (null = nothing to continue) */
-  save: (r: FilterResume | null) => Promise<void>
-  load: () => Promise<FilterResume | null>
+  /** every place that can be continued (the whole list, written after every change) */
+  save: (places: FilterResume[]) => Promise<void>
+  load: () => Promise<FilterResume[]>
   now?: () => number
 }
 
-const fresh = (): FilterSearchState => ({ phase: 'idle', filter: null, page: 0, pages: null, rows: 0, added: 0, total: null, note: '', resumeFrom: null, startedAt: 0, finishedAt: 0 })
+const fresh = (): FilterSearchState => ({ phase: 'idle', filter: null, page: 0, pages: null, rows: 0, added: 0, total: null, note: '', resumeFrom: null, startedAt: 0, finishedAt: 0, saved: [] })
 const isAbort = (e: unknown): boolean => !!e && typeof e === 'object' && (e as { name?: unknown }).name === 'AbortError'
 
 export function createFilterSearch(deps: FilterDeps) {
@@ -46,16 +41,32 @@ export function createFilterSearch(deps: FilterDeps) {
   let st: FilterSearchState = fresh()
   let ctl: AbortController | null = null
   let running: Promise<void> | null = null
+  const places = new Map<string, FilterResume>()
 
-  // a search that was paused (or cut off by a restart) is still there to continue
+  // the places kept by earlier runs (a paused search is still there after a restart)
   const ready: Promise<void> = deps
     .load()
-    .then((r) => {
-      if (r && st.phase === 'idle') st = { ...fresh(), phase: 'stopped', filter: r.filter, page: r.next, pages: r.pages, rows: r.rows, added: r.added, total: r.total, resumeFrom: r.next, startedAt: r.startedAt, note: 'Avvalgi qidiruv toʻxtatilgan: davom ettirish mumkin' }
+    .then((list) => {
+      for (const p of list) if (p && p.filter && typeof p.next === 'number' && !places.has(p.key)) places.set(p.key, p)
     })
     .catch(() => {})
 
-  const snapshot = (): FilterResume | null => (st.filter && st.resumeFrom !== null ? { filter: st.filter, next: st.resumeFrom, rows: st.rows, added: st.added, total: st.total, pages: st.pages, startedAt: st.startedAt } : null)
+  const list = (): FilterResume[] => [...places.values()].sort((a, b) => b.savedAt - a.savedAt)
+  const persist = async (): Promise<void> => {
+    while (places.size > MAX_PLACES) {
+      const oldest = list().at(-1)
+      if (!oldest) break
+      places.delete(oldest.key)
+    }
+    await deps.save(list()).catch(() => {})
+  }
+  /** this search is at `next`: keep the place (or drop it when `next` is null) */
+  const keep = async (f: FilterSearch, next: number | null): Promise<void> => {
+    const key = filterKey(f)
+    if (next === null) places.delete(key)
+    else places.set(key, { key, filter: f, next, rows: st.rows, added: st.added, total: st.total, pages: st.pages, startedAt: st.startedAt, savedAt: now() })
+    await persist()
+  }
 
   async function run(f: FilterSearch, from: number, c: AbortController): Promise<void> {
     let next = from
@@ -78,18 +89,21 @@ export function createFilterSearch(deps: FilterDeps) {
         const lastPage = p.last === true || p.rows.length < FILTER_PAGE_SIZE || (p.totalPages !== null && next >= p.totalPages)
         if (lastPage) {
           st.resumeFrom = null // it reached the end: nothing to continue
+          await keep(f, null)
           return
         }
         st.resumeFrom = next
-        await deps.save(snapshot()) // the place is kept after every page
+        await keep(f, next) // the place is kept after every page
         if (i + 1 >= FILTER_MAX_PAGES) st.note = `${FILTER_MAX_PAGES} sahifa (${FILTER_MAX_PAGES * FILTER_PAGE_SIZE} qator) oʻqildi va toʻxtadi. «Davom ettirish» yana ${FILTER_MAX_PAGES} sahifa oʻqiydi; yoki sana, sud, instansiya bilan toraytiring`
       }
       if (c.signal.aborted) {
         st.phase = 'stopped'
         st.resumeFrom = next
+        await keep(f, next)
       }
     } catch (e) {
       st.resumeFrom = next // the page that failed is the one to try again
+      await keep(f, next)
       if (isAbort(e) || c.signal.aborted) st.phase = 'stopped'
       else {
         st.phase = 'error'
@@ -98,45 +112,55 @@ export function createFilterSearch(deps: FilterDeps) {
     } finally {
       if (st.phase === 'running') st.phase = 'done'
       st.finishedAt = now()
-      await deps.save(snapshot()).catch(() => {}) // null when it reached the end: the file goes
       ctl = null
       running = null
     }
   }
 
-  const begin = (f: FilterSearch, from: number, keep: FilterSearchState | null): void => {
+  const begin = (f: FilterSearch, from: number, from_place: FilterResume | null): void => {
     const c = new AbortController()
     ctl = c
-    st = keep ? { ...keep, phase: 'running', note: '', finishedAt: 0 } : { ...fresh(), phase: 'running', filter: f, startedAt: now() }
+    st = from_place
+      ? { ...fresh(), phase: 'running', filter: f, page: from_place.next, pages: from_place.pages, rows: from_place.rows, added: from_place.added, total: from_place.total, resumeFrom: from_place.next, startedAt: from_place.startedAt }
+      : { ...fresh(), phase: 'running', filter: f, startedAt: now() }
     running = run(f, from, c)
   }
 
   return {
-    state: (): FilterSearchState => ({ ...st, filter: st.filter ? { ...st.filter } : null }),
+    state: (): FilterSearchState => ({ ...st, filter: st.filter ? { ...st.filter } : null, saved: list() }),
     isRunning: (): boolean => st.phase === 'running',
-    /** resolves when a search saved by an earlier run has been looked for */
+    /** resolves when the places saved by earlier runs have been looked for */
     ready: (): Promise<void> => ready,
+    /** a search from the first page (a saved place of the same search is replaced as it goes) */
     start(f: FilterSearch): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
       begin(f, 0, null)
       return { ok: true }
     },
-    /** go on from where a paused / failed / capped search stopped */
-    resume(): { ok: true } | { ok: false; error: string } {
+    /** go on from the saved place of this search (`f`), or, with none given, of the search shown now */
+    resume(f?: FilterSearch): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
-      if (!st.filter || st.resumeFrom === null) return { ok: false, error: 'Davom ettiriladigan qidiruv yoʻq' }
-      begin(st.filter, st.resumeFrom, st)
+      const key = f ? filterKey(f) : st.filter ? filterKey(st.filter) : ''
+      const place = places.get(key)
+      if (!place) return { ok: false, error: 'Davom ettiriladigan qidiruv yoʻq' }
+      begin(place.filter, place.next, place)
       return { ok: true }
     },
     /** pause: at once, the request in flight is cancelled and the place is kept */
     stop: (): void => {
       if (st.phase === 'running') ctl?.abort()
     },
-    /** forget the search (and its saved place) */
+    /** dismiss the finished report (the saved places stay) */
     clear: (): void => {
       if (st.phase === 'running') return
       st = fresh()
-      void deps.save(null).catch(() => {})
+    },
+    /** forget the saved place of one search */
+    forget: async (key: string): Promise<void> => {
+      if (st.phase === 'running' && st.filter && filterKey(st.filter) === key) return
+      places.delete(key)
+      if (st.filter && filterKey(st.filter) === key) st = fresh()
+      await persist()
     },
     /** for tests: resolves when the running search has ended */
     settled: (): Promise<void> => running ?? Promise.resolve(),

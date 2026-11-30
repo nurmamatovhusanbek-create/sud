@@ -1,5 +1,6 @@
 import 'server-only'
 import { isOrderFileId, type DownloadJobState as JobState, type DownloadProblem as Problem, type DownloadProblemKind as ProblemKind } from '@/core/public-orders'
+import { TIME_UP_NOTE } from '@/core/orders-schedule'
 import type { OrderPdf } from './order-pdf'
 import { ManualDownloadRequired, NotPdfError } from './order-pdf'
 
@@ -35,6 +36,7 @@ export interface JobDeps {
 const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', startedAt: 0, finishedAt: 0 })
 
 export const MAX_JOB = 5000
+
 /** the site refused this many orders in a row: it is not about one order, so the rest is left for later (every probe costs up to three captcha sessions) */
 export const MAX_REFUSED_IN_A_ROW = 3
 /** the same failure for this many orders in a row is not about the orders (a worker that is out of date, a captcha host that is down): the rest is left and the reason is said once */
@@ -51,12 +53,17 @@ export function createDownloadJob(deps: JobDeps) {
   let stopFlag = false
   let running: Promise<void> | null = null
 
-  async function run(ids: string[]): Promise<void> {
+  async function run(ids: string[], until: number): Promise<void> {
     let refusedInARow = 0
     let sameFailure = { message: '', n: 0 }
     for (let i = 0; i < ids.length; i++) {
       if (stopFlag) {
         st.phase = 'stopped'
+        break
+      }
+      if (until && now() >= until) {
+        st.phase = 'stopped'
+        st.note = `${TIME_UP_NOTE}: ${ids.length - i} ta qaror keyingi yurishga qoldi`
         break
       }
       const id = ids[i]!
@@ -137,14 +144,15 @@ export function createDownloadJob(deps: JobDeps) {
   return {
     state: (): JobState => ({ ...st, problems: [...st.problems] }),
     isRunning: (): boolean => st.phase === 'running',
-    start(ids: string[]): { ok: true } | { ok: false; error: string } {
+    /** `until`: a timed run (the schedule) ends before the next order once this time (ms) has passed */
+    start(ids: string[], opts: { until?: number } = {}): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Yuklash allaqachon ketmoqda' }
       const list = [...new Set(ids.filter((x) => typeof x === 'string' && isOrderFileId(x)).map((x) => x.toLowerCase()))]
       if (!list.length) return { ok: false, error: 'Yuklanadigan qaror yoʻq' }
       if (list.length > MAX_JOB) return { ok: false, error: `Bir martada ${MAX_JOB} tagacha qaror` }
       stopFlag = false
       st = { ...fresh(), phase: 'running', total: list.length, startedAt: now() }
-      running = run(list).catch((e) => {
+      running = run(list, opts.until ?? 0).catch((e) => {
         st.note = `Kutilmagan xato: ${e instanceof Error ? e.message : String(e)}`
         st.phase = 'stopped'
         st.finishedAt = now()

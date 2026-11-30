@@ -12,7 +12,7 @@ import { SearchSelect } from '@/components/ui-custom/search-select'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { useFilterCatalog, useFilterProbe, useFilterSearch, useJudges } from '@/hooks/use-filter-search'
-import { FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
+import { filterKey, FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
 
 /** a saved search in a few words (what the person will recognise) */
 function describeFilter(f: FilterSearch): string {
@@ -65,16 +65,19 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   }, [type, instance])
   useEffect(() => setJudgeId(''), [courtId])
 
+  const formFilter: FilterSearch = { courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], categoryId: categoryId || undefined, documentTypeId: documentTypeId || undefined, judgeId: judgeId || undefined, movable: movable || undefined }
   const go = async () => {
-    const err = await s.start({ courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], categoryId: categoryId || undefined, documentTypeId: documentTypeId || undefined, judgeId: judgeId || undefined, movable: movable || undefined })
+    const err = await s.start(formFilter)
     if (err) toast.error(err)
   }
   const st = s.state
   const busy = !!s.running
-  // a paused, cut-off or capped search keeps its place on the server (even across a restart)
-  const resumable = !busy && !!st && st.resumeFrom !== null
-  const goOn = async () => {
-    const err = await s.resume()
+  // every paused, cut-off or capped search keeps its OWN place on the server (per type, instance, court, dates…; even across a restart)
+  const saved = st?.saved ?? []
+  const here = saved.find((p) => p.key === filterKey(formFilter))
+    const resumable = !busy && !!here
+  const goOn = async (f?: FilterSearch) => {
+    const err = await s.resume(f ?? formFilter)
     if (err) toast.error(err)
   }
 
@@ -168,12 +171,12 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             {resumable && (
               <button className="btn btn-primary" onClick={() => void goOn()} title="Toʻxtagan joyidan davom etadi; oʻqilgan sahifalar qayta soʻralmaydi">
                 <Play />
-                <span>Davom ettirish ({(st?.resumeFrom ?? 0) + 1}-sahifadan)</span>
+                <span>Davom ettirish ({(here?.next ?? 0) + 1}-sahifadan)</span>
               </button>
             )}
-            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => void go()} title={resumable ? 'Yangi qidiruvni boshidan boshlaydi; saqlangan joy unutiladi' : undefined}>
+            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => void go()} title={resumable ? 'Shu qidiruvni birinchi sahifadan qayta boshlaydi' : undefined}>
               <Search />
-              <span>{resumable ? 'Yangi qidiruv' : 'Qidirish va qoʻshish'}</span>
+              <span>{resumable ? 'Boshidan' : 'Qidirish va qoʻshish'}</span>
             </button>
           </>
         )}
@@ -188,17 +191,37 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
         <div className="ofs-status" role="status">
           {busy && <Loader2 className="spin" />}
           <span>
-            {busy ? 'Oʻqilmoqda' : st.phase === 'error' ? 'Xato' : st.phase === 'stopped' ? 'Pauzada' : resumable ? 'Toʻxtadi' : 'Tugadi'}: {st.page} sahifa oʻqildi
+            {busy ? 'Oʻqilmoqda' : st.phase === 'error' ? 'Xato' : st.phase === 'stopped' ? 'Pauzada' : st.resumeFrom !== null ? 'Toʻxtadi' : 'Tugadi'}: {st.page} sahifa oʻqildi
             {st.pages ? `/${st.pages}` : ''} · {st.rows}
             {st.total ? `/${st.total}` : ''} qator · <b>{st.added} ta yangi</b>
           </span>
-          {resumable && st.filter && <span className="faint">Saqlangan qidiruv: {describeFilter(st.filter)}</span>}
           {st.note && <span style={{ color: st.phase === 'error' ? 'var(--neg-text)' : undefined }}>{st.note}</span>}
           {!busy && (
             <button className="btn btn-outline btn-xs" style={{ marginLeft: 'auto' }} onClick={() => void s.clear()}>
-              {resumable ? 'Unutish' : 'Yopish'}
+              Yopish
             </button>
           )}
+        </div>
+      )}
+      {!busy && (saved.length > 0) && (
+        <div className="ofs-saved" aria-label="Saqlangan qidiruvlar">
+          <div className="faint">Saqlangan qidiruvlar (har biri oʻz sahifasidan davom etadi)</div>
+          {saved.map((p) => (
+            <div className="ofs-saved-row" key={p.key}>
+              <span>
+                {describeFilter(p.filter)} · <b>{p.next + 1}-sahifadan</b>
+                {p.pages ? ` (${p.pages} dan)` : ''} · {p.added} ta yangi
+              </span>
+              {p !== here && (
+                <button className="btn btn-outline btn-xs" onClick={() => void goOn(p.filter)} title="Shu qidiruvni saqlangan sahifadan davom ettiradi">
+                  Davom
+                </button>
+              )}
+              <button className="btn btn-ghost btn-xs" onClick={() => void s.forget(p.key)} title="Saqlangan joyni unutadi (yozuvlar qoladi)">
+                Unutish
+              </button>
+            </div>
+          ))}
         </div>
       )}
       {probe.text && <pre className="mono ofs-probe">{probe.text}</pre>}

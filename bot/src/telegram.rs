@@ -9,8 +9,20 @@ use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     sync::{atomic::{AtomicI64, AtomicUsize, Ordering}, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+use crate::pacing::{self, CHAT_GAP, DOCUMENT_GAP, MAX_WAIT};
+
+/// how long a `429 retry after N` is waited out inside one call (longer: the call gives up with a message and the whole bot stays quiet for N seconds)
+const MAX_RETRY_WAIT_SECS: u64 = 60;
+/// the methods that write into a chat, and so count against its limits
+fn paced_chat(method: &str, body: &Value) -> Option<i64> {
+    match method {
+        "sendMessage" | "editMessageText" | "pinChatMessage" => body["chat_id"].as_i64(),
+        _ => None,
+    }
+}
 
 /// The body of a `sendDocument` call (multipart/form-data, written by hand: no extra dependency). The file name is already free of quotes, slashes and control
 /// characters (`orders::file_name`); the caption is Telegram HTML.
@@ -48,14 +60,46 @@ impl Tg {
         Tg { http, base: base.trim_end_matches('/').to_string(), token: token.to_string() }
     }
 
-    pub async fn call<T: DeserializeOwned>(&self, method: &str, body: &Value) -> Result<T, String> {
-        let res = self.http.post(format!("{}/bot{}/{}", self.base, self.token, method)).json(body).send().await.map_err(reqerr)?;
-        let j: Value = res.json().await.map_err(|_| "Telegram javobi oʻqilmadi".to_string())?;
-        if j["ok"].as_bool() == Some(true) {
-            serde_json::from_value(j["result"].clone()).map_err(|_| "Telegram javobi kutilgan shaklda emas".into())
-        } else {
-            Err(format!("Telegram: {}", j["description"].as_str().unwrap_or("xato")))
+    /// Wait for this chat's turn under Telegram's limits (`pacing`). A wait longer than `MAX_WAIT` is refused: better a short message to the person than a hung bot.
+    async fn wait_turn(&self, chat: i64, gap: Duration) -> Result<(), String> {
+        let wait = pacing::global().reserve(chat, Instant::now(), gap);
+        if wait > MAX_WAIT {
+            return Err(format!("Telegram yuborish chegarasi: taxminan {} soniya kuting", wait.as_secs()));
         }
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        Ok(())
+    }
+
+    /// A `429 retry after N` from Telegram: the whole bot stops sending for N seconds. True = wait that long and try again; false = too long to wait here.
+    async fn flood_wait(&self, answer: &Value) -> Option<bool> {
+        let s = pacing::retry_after(answer)?;
+        pacing::global().block_for(Duration::from_secs(s + 1), Instant::now());
+        eprintln!("[bot] Telegram 429: {s} soniya kutiladi");
+        Some(s <= MAX_RETRY_WAIT_SECS)
+    }
+
+    pub async fn call<T: DeserializeOwned>(&self, method: &str, body: &Value) -> Result<T, String> {
+        let chat = paced_chat(method, body);
+        let mut last = "Telegram javob bermadi".to_string();
+        for _ in 0..3 {
+            if let Some(c) = chat {
+                self.wait_turn(c, CHAT_GAP).await?;
+            }
+            let res = self.http.post(format!("{}/bot{}/{}", self.base, self.token, method)).json(body).send().await.map_err(reqerr)?;
+            let j: Value = res.json().await.map_err(|_| "Telegram javobi oʻqilmadi".to_string())?;
+            if j["ok"].as_bool() == Some(true) {
+                return serde_json::from_value(j["result"].clone()).map_err(|_| "Telegram javobi kutilgan shaklda emas".into());
+            }
+            last = format!("Telegram: {}", j["description"].as_str().unwrap_or("xato"));
+            match self.flood_wait(&j).await {
+                Some(true) => continue, // the next round waits in `wait_turn` (the pacer is blocked until Telegram's time has passed)
+                Some(false) => return Err(format!("Telegram: koʻp soʻrov, {} soniya kuting", pacing::retry_after(&j).unwrap_or(0))),
+                None => return Err(last),
+            }
+        }
+        Err(last)
     }
 
     /// the file pinned in the channel: (message id, file id)
@@ -135,13 +179,22 @@ impl Tg {
     pub async fn send_document(&self, chat_id: i64, name: &str, bytes: &[u8], caption: &str) -> Result<(), String> {
         let boundary = format!("----sudbot{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
         let body = multipart_document(&boundary, chat_id, name, bytes, caption);
-        let res = self.http.post(format!("{}/bot{}/sendDocument", self.base, self.token)).header("content-type", format!("multipart/form-data; boundary={boundary}")).body(body).send().await.map_err(reqerr)?;
-        let j: Value = res.json().await.map_err(|_| "Telegram javobi oʻqilmadi".to_string())?;
-        if j["ok"].as_bool() == Some(true) {
-            Ok(())
-        } else {
-            Err(j["description"].as_str().unwrap_or("Telegram faylni qabul qilmadi").to_string())
+        let mut last = "Telegram faylni qabul qilmadi".to_string();
+        for _ in 0..3 {
+            self.wait_turn(chat_id, DOCUMENT_GAP).await?;
+            let res = self.http.post(format!("{}/bot{}/sendDocument", self.base, self.token)).header("content-type", format!("multipart/form-data; boundary={boundary}")).body(body.clone()).send().await.map_err(reqerr)?;
+            let j: Value = res.json().await.map_err(|_| "Telegram javobi oʻqilmadi".to_string())?;
+            if j["ok"].as_bool() == Some(true) {
+                return Ok(());
+            }
+            last = j["description"].as_str().unwrap_or("Telegram faylni qabul qilmadi").to_string();
+            match self.flood_wait(&j).await {
+                Some(true) => continue,
+                Some(false) => return Err(format!("Telegram: koʻp soʻrov, {} soniya kuting", pacing::retry_after(&j).unwrap_or(0))),
+                None => return Err(last),
+            }
         }
+        Err(last)
     }
 
     pub async fn pin(&self, chat_id: i64, message_id: i64) {

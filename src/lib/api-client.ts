@@ -7,6 +7,7 @@
 
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
+import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
@@ -647,7 +648,8 @@ async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSea
 export const getFilterSearch = () => filterSearchCall()
 export const startFilterSearch = (filter: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
-export const resumeFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume' }) })
+export const resumeFilterSearch = (filter?: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume', filter }) })
+export const forgetFilterPlace = (key: string) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'forget', key }) })
 export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 export async function getFilterCatalog(type: FilterSearch['courtType'], instance?: string, courtId?: string): Promise<ApiResult<FilterCatalog>> {
   try {
@@ -732,3 +734,24 @@ export async function downloadDatabase(): Promise<void> {
   }
   await saveBlob(res, 'sud.db')
 }
+
+/** «Avtomatik yuklash jadvali»: the order files downloaded in timed runs with rests (lib/public-orders/download-schedule). */
+export interface ScheduleView {
+  config: ScheduleConfig
+  state: ScheduleState
+  estimate: ScheduleEstimate
+}
+async function scheduleCall(body?: unknown): Promise<ApiResult<ScheduleView>> {
+  try {
+    const res = await fetch('/api/public-orders/download-schedule', { cache: 'no-store', ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && json.data?.config && json.data?.state && typeof json.data.state.phase === 'string') return { ok: true, data: json.data as ScheduleView }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Server bilan aloqa yoʻq' }
+  }
+}
+export const getDownloadSchedule = () => scheduleCall()
+export const saveDownloadSchedule = (config: ScheduleConfig) => scheduleCall({ action: 'save', config })
+export const runScheduleNow = () => scheduleCall({ action: 'now' })
+export const resetSchedule = () => scheduleCall({ action: 'reset' })

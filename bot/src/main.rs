@@ -15,6 +15,7 @@ mod error;
 mod http;
 mod index;
 mod orders;
+mod pacing;
 mod link;
 mod ratelimit;
 mod service;

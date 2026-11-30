@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   addDays,
+  batchRange,
   caseSignature,
   CHECK_BACKOFF_MS,
   classifyPublicResult,
@@ -238,5 +239,21 @@ describe('parseMultipartFile — odd envelopes', () => {
   })
   test('a cut-off envelope whose pdf is itself cut is refused, never half a pdf', () => {
     expect(parseMultipartFile(Buffer.concat([Buffer.from(head('\r\n', 99999)), Buffer.from('%PDF-1.7\nbod')]))).toBeNull()
+  })
+})
+
+describe('batchRange: a download list cut into parts like pages', () => {
+  test('parts of 500 out of 20 000', () => {
+    expect(batchRange(20000, 500, 1)).toEqual({ parts: 40, part: 1, from: 1, to: 500, count: 500 })
+    expect(batchRange(20000, 500, 3)).toEqual({ parts: 40, part: 3, from: 1001, to: 1500, count: 500 })
+    expect(batchRange(20000, 500, 40)).toMatchObject({ from: 19501, to: 20000, count: 500 })
+  })
+  test('the last part is shorter, and a wild part number is held inside the list', () => {
+    expect(batchRange(1230, 500, 3)).toEqual({ parts: 3, part: 3, from: 1001, to: 1230, count: 230 })
+    expect(batchRange(1230, 500, 99)).toMatchObject({ part: 3, count: 230 })
+    expect(batchRange(1230, 500, 0)).toMatchObject({ part: 1, from: 1, to: 500 })
+  })
+  test('an empty list is one empty part', () => {
+    expect(batchRange(0, 500, 1)).toMatchObject({ parts: 1, part: 1, count: 0 })
   })
 })
