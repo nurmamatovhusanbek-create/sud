@@ -1,6 +1,6 @@
 /** The filtered search job and the pure parts it stands on (no network). */
 import { describe, expect, test } from 'bun:test'
-import { courtsOf, dictionaryPaths, filterKey, FILTER_MAX_PAGES, filterListPath, parseListPage, validateFilterSearch, type FilterSearch, type ListPage, type RawPublication, type StoredOrder } from '@/core/public-orders'
+import { courtsOf, courtsOfLevel, dictionaryPaths, filterKey, FILTER_MAX_PAGES, filterListPath, parseListPage, validateFilterSearch, type FilterSearch, type ListPage, type RawPublication, type StoredOrder } from '@/core/public-orders'
 import { createFilterSearch, MAX_PLACES, type FilterResume } from '../filter-job'
 
 const COURT = '0bd0e2f9-7f04-4af4-ac10-c6fd9f6d0241'
@@ -19,17 +19,31 @@ describe('the filter and its URL', () => {
     expect(validateFilterSearch({ courtType: 'CIVIL', categoryId: 42, documentTypeId: ' 7 ', judgeId: 'a-b_c' })).toEqual({ ok: true, value: { courtType: 'CIVIL', categoryId: '42', documentTypeId: '7', judgeId: 'a-b_c' } })
     expect(validateFilterSearch({ courtType: 'CIVIL', categoryId: '../x' }).ok).toBe(false)
   })
-  test('the dictionaries\u2019 paths; the judges of a court only for a sane id', () => {
+  test('the dictionaries\u2019 paths: the same whatever the instance; the judges of a court only for a sane id', () => {
     expect(dictionaryPaths.courts('ECONOMIC')).toBe('/publications/courts?claim_type=ECONOMIC')
     expect(dictionaryPaths.categories('CIVIL')).toBe('/publications/categories?claim_type=CIVIL')
     expect(dictionaryPaths.documentTypes()).toBe('/publications/document_types')
     expect(dictionaryPaths.judges(COURT)).toBe(`/publications/judges/${COURT}`)
     expect(dictionaryPaths.judges('../x')).toBeNull()
-    // they differ by instance: the chosen one is passed on (and only a real one)
-    expect(dictionaryPaths.courts('ECONOMIC', 'APPEAL')).toBe('/publications/courts?claim_type=ECONOMIC&instance=APPEAL')
-    expect(dictionaryPaths.documentTypes('FIRST')).toBe('/publications/document_types?instance=FIRST')
-    expect(dictionaryPaths.judges(COURT, 'CASSATION')).toBe(`/publications/judges/${COURT}?instance=CASSATION`)
-    expect(dictionaryPaths.categories('CIVIL', 'bogus')).toBe('/publications/categories?claim_type=CIVIL')
+  })
+  test('the court dictionary: the kind of court is kept, Cyrillic names are shown in Latin, and the kinds narrow the list', () => {
+    const rows = [
+      { id: COURT, level: 'REGION', names: { uz: 'Тошкент шаҳар суди (Иқтисодий)', ru: 'Ташкентский городской суд' } },
+      { id: '11111111-0000-4000-8000-000000000001', level: 'DISTRICT', names: { uz: 'Navoiy tumanlararo iqtisodiy sudi' } },
+      { id: '11111111-0000-4000-8000-000000000002', level: 'SUPREME', names: { uz: 'Ўзбекистон Республикаси Олий суди (Иқтисодий)' } },
+      { id: '11111111-0000-4000-8000-000000000003', names: { uz: 'Noma’lum' } },
+      { id: '11111111-0000-4000-8000-000000000004', level: 'DISTRICT', names: { uz: "Fuqarolik ishlari bo'yicha Urgut tuman sudi" } },
+      { id: '11111111-0000-4000-8000-000000000005', level: 'REGION', names: { uz: 'Qoraqalpog‘iston Respublikasi ma’muriy sudi' } },
+    ]
+    const courts = courtsOf(rows)
+    const by = (id: string) => courts.find((c) => c.id === id)!
+    expect(by(COURT)).toEqual({ id: COURT, name: 'Toshkent shahar sudi (Iqtisodiy)', level: 'REGION' })
+    expect(by('11111111-0000-4000-8000-000000000002')).toMatchObject({ level: 'SUPREME', name: 'Oʻzbekiston Respublikasi Oliy sudi (Iqtisodiy)' })
+    expect(by('11111111-0000-4000-8000-000000000003').level).toBeUndefined()
+    expect(courtsOfLevel(courts, 'DISTRICT').map((c) => c.name)).toEqual(['Fuqarolik ishlari boʻyicha Urgut tuman sudi', 'Navoiy tumanlararo iqtisodiy sudi']) // one kind of apostrophe, whatever the site wrote
+    expect(by('11111111-0000-4000-8000-000000000005').name).toBe('Qoraqalpogʻiston Respublikasi maʼmuriy sudi')
+    expect(courtsOfLevel(courts, '')).toHaveLength(6)
+    expect(courtsOfLevel(courts, 'REGION').map((c) => c.id).sort()).toEqual([COURT, '11111111-0000-4000-8000-000000000005'].sort())
   })
   test('a dictionary with numeric ids is read too (ids kept as text)', () => {
     expect(courtsOf([{ id: 12, name: { uz: 'Ijara' } }, { id: 3, name: 'Qarz' }, { name: 'no id' }])).toEqual([{ id: '12', name: 'Ijara' }, { id: '3', name: 'Qarz' }].sort((a, b) => a.name.localeCompare(b.name, 'uz')))

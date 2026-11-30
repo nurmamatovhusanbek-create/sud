@@ -30,7 +30,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/public-orders/fetch` | POST | POST /api/public-orders/fetch | `public-orders/fetch/route.ts` |
 | `/api/public-orders/file` | GET | GET /api/public-orders/file?id=<pdf id>[&name=…] → the order as a PDF. | `public-orders/file/route.ts` |
 | `/api/public-orders/filter-search` | GET, POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
-| `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC[&instance=FIRST] → courts, categories, document types · &court=<id> → that court's judges | `public-orders/filters/route.ts` |
+| `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC → courts (each with its level), categories, document types · &court=<id> → that court's jud | `public-orders/filters/route.ts` |
 | `/api/public-orders/hidden` | POST | POST /api/public-orders/hidden { action: 'hide' / 'restore', ids: string[] } | `public-orders/hidden/route.ts` |
 | `/api/public-orders/import-har` | POST | POST /api/public-orders/import-har body: the .har file itself | `public-orders/import-har/route.ts` |
 | `/api/public-orders/import` | POST | POST /api/public-orders/import?id=<pdf id> body: the PDF itself (application/pdf or application/octet-stream) | `public-orders/import/route.ts` |

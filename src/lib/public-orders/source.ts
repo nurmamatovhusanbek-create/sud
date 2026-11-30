@@ -116,8 +116,8 @@ async function fetchDictionary(path: string, what: string): Promise<unknown> {
   return res.json().catch(() => null)
 }
 
-/** What the filter form can offer for a court type and instance: courts, categories, document types, each read on its own (one that fails does not take the others). Judges: `listJudges`. */
-export async function listFilterCatalog(type: FilterSearch['courtType'], instance?: string): Promise<FilterCatalog> {
+/** What the filter form can offer for a court type: courts, categories, document types, each read on its own (one that fails does not take the others). Judges: `listJudges`. */
+export async function listFilterCatalog(type: FilterSearch['courtType']): Promise<FilterCatalog> {
   const out: FilterCatalog = { courts: [], categories: [], documentTypes: [], judges: [], errors: {} }
   const part = async (key: keyof FilterCatalog['errors'], path: string): Promise<void> => {
     try {
@@ -126,16 +126,16 @@ export async function listFilterCatalog(type: FilterSearch['courtType'], instanc
       out.errors[key] = e instanceof Error ? e.message : 'oʻqib boʻlmadi'
     }
   }
-  await part('courts', dictionaryPaths.courts(type, instance))
-  await part('categories', dictionaryPaths.categories(type, instance))
-  await part('documentTypes', dictionaryPaths.documentTypes(instance))
+  await part('courts', dictionaryPaths.courts(type))
+  await part('categories', dictionaryPaths.categories(type))
+  await part('documentTypes', dictionaryPaths.documentTypes())
   return out
 }
 
 /** The judges of one court (asked when a court is chosen, not before). */
-export async function listJudges(courtId: string, instance?: string): Promise<FilterCatalog> {
+export async function listJudges(courtId: string): Promise<FilterCatalog> {
   const out: FilterCatalog = { courts: [], categories: [], documentTypes: [], judges: [], errors: {} }
-  const path = dictionaryPaths.judges(courtId, instance)
+  const path = dictionaryPaths.judges(courtId)
   if (!path) return out
   try {
     out.judges = optionsOf(await fetchDictionary(path, 'judges'))
@@ -149,9 +149,9 @@ export async function listJudges(courtId: string, instance?: string): Promise<Fi
  * The diagnostic, shown only when the lists could not be read: the three dictionaries asked once more and the SHAPE of each answer (status, top-level type, the first rows,
  * trimmed) as text. Three requests (about half a minute at the site's pace) and a hard stop, so it can never run on.
  */
-export async function probeFilters(type: FilterSearch['courtType'], instance?: string): Promise<string> {
-  const paths = [dictionaryPaths.courts(type, instance), dictionaryPaths.categories(type, instance), dictionaryPaths.documentTypes(instance)]
-  const lines: string[] = [`filter probe ${new Date().toISOString().slice(0, 10)} · ${type}${instance ? ` · ${instance}` : ''}`]
+export async function probeFilters(type: FilterSearch['courtType']): Promise<string> {
+  const paths = [dictionaryPaths.courts(type), dictionaryPaths.categories(type), dictionaryPaths.documentTypes()]
+  const lines: string[] = [`filter probe ${new Date().toISOString().slice(0, 10)} · ${type}`]
   const stop = Date.now() + 60_000
   for (const path of paths) {
     if (Date.now() > stop) {

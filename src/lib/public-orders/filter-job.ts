@@ -88,6 +88,8 @@ export function createFilterSearch(deps: FilterDeps) {
         st.added += fresh.length
         const lastPage = p.last === true || p.rows.length < FILTER_PAGE_SIZE || (p.totalPages !== null && next >= p.totalPages)
         if (lastPage) {
+          // the document-type filter is the one not verified on the live site (two real ids both gave no rows): say so instead of an unexplained «0»
+          if (st.rows === 0 && f.documentTypeId) st.note = 'Hujjat turi boʻyicha sayt qator qaytarmadi. Bu filtr saytda hali tasdiqlanmagan: uni olib tashlab qayta urinib koʻring.'
           st.resumeFrom = null // it reached the end: nothing to continue
           await keep(f, null)
           return

@@ -12,7 +12,7 @@ import { SearchSelect } from '@/components/ui-custom/search-select'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { useFilterCatalog, useFilterProbe, useFilterSearch, useJudges } from '@/hooks/use-filter-search'
-import { filterKey, FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
+import { COURT_LEVELS, courtsOfLevel, filterKey, FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
 
 /** a saved search in a few words (what the person will recognise) */
 function describeFilter(f: FilterSearch): string {
@@ -41,6 +41,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [instance, setInstance] = useState('')
+  const [level, setLevel] = useState('') // «Sud turi» of the site: Oliy sud / shahar va viloyat sudlari / tuman sudlari; it only narrows the courts to choose from
   const [categoryId, setCategoryId] = useState('')
   const [documentTypeId, setDocumentTypeId] = useState('')
   const [judgeId, setJudgeId] = useState('')
@@ -53,18 +54,24 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   })
 
   // the site's dictionaries for the chosen type, read when the panel is opened (never on page load); a new type forgets what was chosen from them
-  const cat = useFilterCatalog(type, instance, open)
-  const judges = useJudges(type, instance, courtId)
+  const cat = useFilterCatalog(type, open)
+  const judges = useJudges(type, courtId)
   const probe = useFilterProbe()
   useEffect(() => {
-    // the lists differ by type AND by instance (an appeal has its own courts and kinds of decision): what was chosen from them is forgotten
+    // the lists differ by court type (economic, civil and administrative have their own courts and categories): what was chosen from them is forgotten
+    setLevel('')
     setCourtId('')
     setCategoryId('')
     setDocumentTypeId('')
     setJudgeId('')
-  }, [type, instance])
+  }, [type])
   useEffect(() => setJudgeId(''), [courtId])
 
+  // the courts the chosen «Sud turi» leaves, and which kinds there are (with how many courts each)
+  const courts = cat ? courtsOfLevel(cat.courts, level) : []
+  const levels = COURT_LEVELS.map((l) => ({ ...l, n: (cat?.courts ?? []).filter((c) => c.level === l.key).length })).filter((l) => l.n > 0)
+  // the site's list searches by COURT only (a kind of court sent alone changes nothing: tested), so a kind without a court would silently search everything
+  const needsCourt = !!level && !courtId
   const formFilter: FilterSearch = { courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], categoryId: categoryId || undefined, documentTypeId: documentTypeId || undefined, judgeId: judgeId || undefined, movable: movable || undefined }
   const go = async () => {
     const err = await s.start(formFilter)
@@ -88,12 +95,12 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
       <p className="faint ofs-hint">
         public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, bir yurishda eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. «Pauza» darhol
         toʻxtatadi, «Davom ettirish» toʻxtagan sahifadan davom etadi (dastur oʻchsa ham joy saqlanadi). Fayllar bu bosqichda yuklanmaydi: yangi qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz.
-        Sud, kategoriya, hujjat turi va sudyalar roʻyxati instansiyaga qarab oʻzgaradi: avval instansiyani tanlang.
+        Avval ish turini (iqtisodiy, fuqarolik, maʼmuriy) tanlang: sudlar va kategoriyalar roʻyxati shunga qarab oʻzgaradi. «Sud turi» (oliy, shahar va viloyat, tuman) sudlar roʻyxatini toraytiradi; qidirish esa tanlangan sud boʻyicha ketadi.
       </p>
       <div className="ofs-grid">
         <label className="ofs-field">
-          <span className="ofs-l">Sud turi</span>
-          <SelectField value={type} onChange={(v) => setType(v as FilterSearch['courtType'])} ariaLabel="Sud turi">
+          <span className="ofs-l">Ish turi</span>
+          <SelectField value={type} onChange={(v) => setType(v as FilterSearch['courtType'])} ariaLabel="Ish turi">
             {TYPES.map((t) => (
               <option key={t.key} value={t.key}>{t.label}</option>
             ))}
@@ -107,10 +114,28 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             ))}
           </SelectField>
         </label>
+        {levels.length > 0 && (
+          <label className="ofs-field">
+            <span className="ofs-l">Sud turi</span>
+            <SelectField
+              value={level}
+              onChange={(v) => {
+                setLevel(v)
+                if (courtId && v && cat?.courts.find((c) => c.id === courtId)?.level !== v) setCourtId('') // the chosen court is not of that kind
+              }}
+              ariaLabel="Sud turi"
+            >
+              <option value="">Barcha sud turlari</option>
+              {levels.map((l) => (
+                <option key={l.key} value={l.key}>{l.label} · {l.n}</option>
+              ))}
+            </SelectField>
+          </label>
+        )}
         <div className="ofs-field">
           <span className="ofs-l">Sud</span>
           {cat && cat.courts.length > 0 ? (
-            <SearchSelect value={courtId} onChange={setCourtId} options={cat.courts.map((c) => ({ value: c.id, label: c.name }))} allLabel="Barcha sudlar" ariaLabel="Sud" placeholder="Sud nomini yozing…" />
+            <SearchSelect value={courtId} onChange={setCourtId} options={courts.map((c) => ({ value: c.id, label: c.name }))} allLabel={level ? 'Tanlang…' : 'Barcha sudlar'} ariaLabel="Sud" placeholder="Sud nomini yozing…" />
           ) : (
             <span className="f-search">
               <input placeholder={cat ? 'Sud ID (uuid), ixtiyoriy' : 'Yuklanmoqda…'} value={courtId} onChange={(e) => setCourtId(e.target.value.trim())} aria-label="Sud identifikatori" disabled={!cat} />
@@ -174,19 +199,20 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
                 <span>Davom ettirish ({(here?.next ?? 0) + 1}-sahifadan)</span>
               </button>
             )}
-            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => void go()} title={resumable ? 'Shu qidiruvni birinchi sahifadan qayta boshlaydi' : undefined}>
+            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} disabled={needsCourt} onClick={() => void go()} title={needsCourt ? 'Sud turini tanlagan boʻlsangiz, sudni ham tanlang' : resumable ? 'Shu qidiruvni birinchi sahifadan qayta boshlaydi' : undefined}>
               <Search />
               <span>{resumable ? 'Boshidan' : 'Qidirish va qoʻshish'}</span>
             </button>
           </>
         )}
         {cat && (Object.keys(cat.errors).length > 0 || cat.courts.length === 0) && (
-          <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type, instance))} title="Saytning roʻyxatlari nega oʻqilmaganini koʻrsatadi (taxminan yarim daqiqa)">
+          <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type))} title="Saytning roʻyxatlari nega oʻqilmaganini koʻrsatadi (taxminan yarim daqiqa)">
             {probe.busy ? <Loader2 className="spin" /> : null}
             <span>{probe.busy ? 'Tekshirilmoqda (~30 soniya)…' : probe.text ? 'Yopish' : 'Nega oʻqilmadi?'}</span>
           </button>
         )}
       </div>
+      {needsCourt && <div className="faint ofs-note">«Sud turi» faqat sudlar roʻyxatini toraytiradi: qidirish uchun roʻyxatdan sudni tanlang (sayt qarorlarni sud boʻyicha qaytaradi).</div>}
       {st && st.phase !== 'idle' && (
         <div className="ofs-status" role="status">
           {busy && <Loader2 className="spin" />}

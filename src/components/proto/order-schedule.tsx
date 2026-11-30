@@ -14,7 +14,7 @@ import { useDownloadSchedule } from '@/hooks/use-download-schedule'
 import { DEFAULT_SCHEDULE, estimateSchedule, SCHEDULE_LIMITS, SCHEDULE_PRESETS, SECONDS_PER_ORDER, type ScheduleConfig, type SchedulePhase } from '@/core/orders-schedule'
 
 const PHASE_LABEL: Record<SchedulePhase, string> = { off: 'Oʻchiq', waiting: 'Kutmoqda', running: 'Yuklamoqda', resting: 'Dam olmoqda', blocked: 'Toʻxtatilgan', finished: 'Tugadi' }
-const TYPES: Array<[string, string]> = [['', 'Hamma sud turlari'], ['ECONOMIC', 'Iqtisodiy'], ['CIVIL', 'Fuqarolik'], ['ADMINISTRATIVE', 'Maʼmuriy']]
+const TYPES: Array<[string, string]> = [['', 'Hamma ish turlari'], ['ECONOMIC', 'Iqtisodiy'], ['CIVIL', 'Fuqarolik'], ['ADMINISTRATIVE', 'Maʼmuriy']]
 const INSTANCES: Array<[string, string]> = [['', 'Hamma instansiyalar'], ['FIRST', 'Birinchi'], ['APPEAL', 'Apellyatsiya'], ['CASSATION', 'Kassatsiya'], ['INSPECTION', 'Taftish']]
 
 const clock = (ms: number): string => new Date(ms).toLocaleString('uz-UZ', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', hour12: false })
@@ -91,8 +91,8 @@ export function OrderSchedule() {
             <span className="faint" style={{ fontSize: 11.5 }}>22:00 dan 07:00 gacha: tunda</span>
           </label>
           <label className="ofs-field">
-            <span className="ofs-label">Sud turi</span>
-            <SelectField size="tall" value={draft.courtType} ariaLabel="Sud turi" onChange={(v) => set('courtType', v as ScheduleConfig['courtType'])}>
+            <span className="ofs-label">Ish turi</span>
+            <SelectField size="tall" value={draft.courtType} ariaLabel="Ish turi" onChange={(v) => set('courtType', v as ScheduleConfig['courtType'])}>
               {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </SelectField>
           </label>

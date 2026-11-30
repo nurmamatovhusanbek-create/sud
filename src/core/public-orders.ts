@@ -673,10 +673,22 @@ export function parseListPage(json: unknown): ListPage | null {
   return { rows: j.content as RawPublication[], totalElements: nonNeg(j.totalElements) ?? nonNeg(j.total_elements) ?? nonNeg(j.total), totalPages: nonNeg(j.totalPages) ?? nonNeg(j.total_pages), last: typeof j.last === 'boolean' ? j.last : null }
 }
 
+/** The site's three kinds of court («Суд тури»): the Supreme Court, the city / regional courts, the district courts. Only the court dictionary carries it (`level`). */
+export type CourtLevel = 'SUPREME' | 'REGION' | 'DISTRICT'
+export const COURT_LEVELS: ReadonlyArray<{ key: CourtLevel; label: string }> = [
+  { key: 'SUPREME', label: 'Oliy sud' },
+  { key: 'REGION', label: 'Shahar va viloyat sudlari' },
+  { key: 'DISTRICT', label: 'Tuman sudlari' },
+]
 export interface FilterOption {
   id: string
   name: string
+  /** courts only: the kind of court, when the site said */
+  level?: CourtLevel
 }
+
+/** the courts of one kind (all of them when no kind is chosen) */
+export const courtsOfLevel = (courts: FilterOption[], level: string): FilterOption[] => (level ? courts.filter((c) => c.level === level) : courts)
 /** @deprecated the court dictionary's rows are plain options */
 export type CourtOption = FilterOption
 
@@ -696,23 +708,25 @@ export function optionsOf(json: unknown): FilterOption[] {
     const id = UUID_RE.test(raw) ? raw.toLowerCase() : raw
     const names = (o.name ?? o.names ?? o.court_names ?? o.title ?? o.full_name ?? o.fullName) as unknown
     const name = typeof names === 'string' ? names : names && typeof names === 'object' ? pick(names as Record<string, string>, ['uz', 'uz_cyr', 'ru', 'qq']) : ''
-    out.push({ id, name: clean(name) || id })
+    // the site writes some names in Cyrillic and some in Latin, mixed in one list: the app shows Latin
+    const lat = clean(uzCyrToLat(clean(name)).replace(/([oOgG])['‘’`´ʻʼ]/g, '$1ʻ').replace(/['‘’`´]/g, 'ʼ'))
+    const lvl = typeof o.level === 'string' ? o.level.toUpperCase() : ''
+    out.push({ id, name: lat || id, ...(lvl === 'SUPREME' || lvl === 'REGION' || lvl === 'DISTRICT' ? { level: lvl as CourtLevel } : {}) })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'uz'))
 }
 export const courtsOf = optionsOf
 
 /**
- * Paths of the site's dictionaries (the ids that go into them are checked first). The site's courts, categories, document types and judges differ by INSTANCE (an
- * appeal has its own courts and its own kinds of decision), so each takes the instance when one is chosen. The parameter name `instance` is the list's own and
- * is an unverified guess for the dictionaries: when the site ignores it the lists are simply the whole ones (a superset), never wrong.
+ * Paths of the site's dictionaries (the ids that go into them are checked first). Verified against the live site (Dec 2026): the courts, categories and document
+ * types are the SAME whatever the instance (an `instance` parameter changes nothing, tested), so none is sent; the courts differ by claim type only, and carry a
+ * `level` (SUPREME / REGION / DISTRICT) that the site's own «Суд тури» choice narrows them by; the judges belong to one court.
  */
-const withInstance = (path: string, instance?: string): string => (instance && (FILTER_INSTANCES as readonly string[]).includes(instance) ? `${path}${path.includes('?') ? '&' : '?'}instance=${instance}` : path)
 export const dictionaryPaths = {
-  courts: (type: FilterSearch['courtType'], instance?: string): string => withInstance(`/publications/courts?claim_type=${type}`, instance),
-  categories: (type: FilterSearch['courtType'], instance?: string): string => withInstance(`/publications/categories?claim_type=${type}`, instance),
-  documentTypes: (instance?: string): string => withInstance('/publications/document_types', instance),
-  judges: (courtId: string, instance?: string): string | null => (DICT_ID_RE.test(courtId) ? withInstance(`/publications/judges/${courtId}`, instance) : null),
+  courts: (type: FilterSearch['courtType']): string => `/publications/courts?claim_type=${type}`,
+  categories: (type: FilterSearch['courtType']): string => `/publications/categories?claim_type=${type}`,
+  documentTypes: (): string => '/publications/document_types',
+  judges: (courtId: string): string | null => (DICT_ID_RE.test(courtId) ? `/publications/judges/${courtId}` : null),
 }
 
 /** Everything the filter form can offer for a court type (and a court): each part is its own answer, so one that fails leaves the others. */

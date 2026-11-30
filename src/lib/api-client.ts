@@ -651,9 +651,9 @@ export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: J
 export const resumeFilterSearch = (filter?: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume', filter }) })
 export const forgetFilterPlace = (key: string) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'forget', key }) })
 export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
-export async function getFilterCatalog(type: FilterSearch['courtType'], instance?: string, courtId?: string): Promise<ApiResult<FilterCatalog>> {
+export async function getFilterCatalog(type: FilterSearch['courtType'], courtId?: string): Promise<ApiResult<FilterCatalog>> {
   try {
-    const res = await fetch(`/api/public-orders/filters?type=${encodeURIComponent(type)}${instance ? `&instance=${encodeURIComponent(instance)}` : ''}${courtId ? `&court=${encodeURIComponent(courtId)}` : ''}`, { cache: 'no-store', headers: authHeaders() })
+    const res = await fetch(`/api/public-orders/filters?type=${encodeURIComponent(type)}${courtId ? `&court=${encodeURIComponent(courtId)}` : ''}`, { cache: 'no-store', headers: authHeaders() })
     const json = await res.json().catch(() => null)
     if (json?.ok === true && json.data && Array.isArray(json.data.courts) && Array.isArray(json.data.categories)) return { ok: true, data: json.data as FilterCatalog }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
@@ -662,9 +662,9 @@ export async function getFilterCatalog(type: FilterSearch['courtType'], instance
   }
 }
 /** The diagnostic: the shape of every dictionary answer the site gives, as text. */
-export async function probeFilterCatalog(type: FilterSearch['courtType'], instance?: string): Promise<ApiResult<{ text: string }>> {
+export async function probeFilterCatalog(type: FilterSearch['courtType']): Promise<ApiResult<{ text: string }>> {
   try {
-    const res = await fetch('/api/public-orders/filters', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ action: 'probe', type, instance: instance || undefined }) })
+    const res = await fetch('/api/public-orders/filters', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ action: 'probe', type }) })
     const json = await res.json().catch(() => null)
     if (json?.ok === true && typeof json.data?.text === 'string') return { ok: true, data: json.data }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
