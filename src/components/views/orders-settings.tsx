@@ -9,7 +9,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Database } from 'lucide-react'
-import { getPublicOrdersCache } from '@/lib/api-client'
+import { getPublicOrdersCache, getPurgedOrders, restorePurgedOrders } from '@/lib/api-client'
+import { toast } from '@/lib/notify'
 import type { OrdersCacheStats } from '@/lib/public-orders/types'
 
 const num = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
@@ -30,6 +31,18 @@ export function OrdersTab() {
   useEffect(() => {
     void loadCache()
   }, [loadCache])
+  // orders the site has no file for are kept out of the lists, silently (their record is only data); this is the one way back
+  const [fileless, setFileless] = useState(0)
+  useEffect(() => {
+    void getPurgedOrders().then((r) => r.ok && setFileless(r.data.total))
+  }, [])
+  const bringBack = async () => {
+    const r = await restorePurgedOrders()
+    if (!r.ok) return void toast.error(r.error)
+    toast.success(`${r.data.restored} ta qaror roʻyxatga qaytarildi`)
+    setFileless(0)
+    void loadCache()
+  }
 
   return (
     <div className="dash" style={{ gridTemplateColumns: '1fr' }}>
@@ -44,6 +57,15 @@ export function OrdersTab() {
             <div className="kv"><span className="k">Qarori eʼlon qilingan ishlar</span><span className="mono">{num(cache.withOrders)}</span></div>
             <div className="kv"><span className="k">Saqlangan qarorlar</span><span className="mono">{num(cache.orders)}</span></div>
             {cache.failed > 0 && <div className="kv"><span className="k">Tekshirib boʻlmagan (qayta uriniladi)</span><span className="mono">{num(cache.failed)}</span></div>}
+            {fileless > 0 && (
+              <div className="kv">
+                <span className="k" title="Saytda fayli yoʻq qarorlar: ular roʻyxatlarda va botda koʻrsatilmaydi, hech narsa eslatilmaydi">Faylsiz qarorlar (faqat maʼlumot)</span>
+                <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <span className="mono">{num(fileless)}</span>
+                  <button className="btn btn-outline btn-xs" onClick={() => void bringBack()} title="Hammasini roʻyxatga qaytarish (yana yuklashga urinib koʻriladi)">Qaytarish</button>
+                </span>
+              </div>
+            )}
             <div className="kv"><span className="k">Diskda</span><span className="mono">{size(cache.bytes)}</span></div>
             <div className="kv"><span className="k">Oxirgi tekshiruv</span><span className="mono">{dmyHm(cache.lastCheckedAt)}</span></div>
           </>

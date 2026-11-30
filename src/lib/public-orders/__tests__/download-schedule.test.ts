@@ -125,6 +125,16 @@ describe('the schedule', () => {
     expect(r.started[2]!.ids).toContain(idOf(2))
   })
 
+  test('orders the site has no file for are only data: a run made of them is not a bad run and they are not remembered as failures', async () => {
+    const r = rig()
+    await r.s.tick()
+    const gone = [1, 2, 3].map((n) => ({ pdfId: idOf(n), caseNumber: '', instance: '', kind: 'missing' as const, message: 'x' }))
+    r.endRun({ phase: 'done', ok: 0, done: 3, total: 5, removed: 3, problems: gone })
+    await r.s.tick()
+    expect(r.s.state()).toMatchObject({ phase: 'resting', badRuns: 0, last: { bad: false, problems: 0 } })
+    expect(Object.keys(r.box.saved!.failed)).toEqual([])
+  })
+
   test('a manual download is never interrupted: the schedule waits for it', async () => {
     const r = rig()
     r.box.running = true // a person pressed «Barchasini yuklash»

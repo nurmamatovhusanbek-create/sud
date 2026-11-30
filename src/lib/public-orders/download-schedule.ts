@@ -69,13 +69,15 @@ export function createSchedule(deps: ScheduleDeps) {
     ownRun = false
     const js = deps.job.state()
     const timeUp = js.note.startsWith(TIME_UP_NOTE)
-    const attempted = js.problems.length + js.ok
+    // an order the site has no file for (`missing`, `removed`) is only data: it is neither a failure of the run nor retried (the download job already set it aside)
+    const real = js.problems.filter((p) => p.kind !== 'missing' && p.kind !== 'removed')
+    const attempted = real.length + js.ok
     const bad = !timeUp && (js.deferred > 0 || (attempted > 0 && js.ok === 0) || (!!js.note && js.phase !== 'done'))
-    for (const p of js.problems) failed[p.pdfId.toLowerCase()] = t
+    for (const p of real) failed[p.pdfId.toLowerCase()] = t
     st.runs++
     st.okTotal += js.ok
     st.badRuns = bad ? st.badRuns + 1 : 0
-    st.last = { at: t, minutes: Math.max(0, Math.round((t - st.runStartedAt) / MIN)), ok: js.ok, problems: js.problems.length, bad, note: js.note.slice(0, 240) }
+    st.last = { at: t, minutes: Math.max(0, Math.round((t - st.runStartedAt) / MIN)), ok: js.ok, problems: real.length, bad, note: js.note.slice(0, 240) }
     st.runStartedAt = 0
     st.runUntil = 0
     if (st.badRuns >= MAX_BAD_RUNS) {

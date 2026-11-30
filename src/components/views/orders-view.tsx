@@ -25,7 +25,7 @@ import { OrderSchedule } from '@/components/proto/order-schedule'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
-import { getPublicOrdersLibrary, getPurgedOrders, restorePurgedOrders, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
+import { getPublicOrdersLibrary, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
 import { batchRange, BATCH_SIZES, groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
 
 const COURT_SEG: { key: string; label: string }[] = [
@@ -49,6 +49,9 @@ const dmy = (t: number): string => {
   return `${p2(d.getDate())}.${p2(d.getMonth() + 1)}.${d.getFullYear()}`
 }
 const size = (b: number) => (b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`)
+
+/** problem kinds that only mean «the site has no file for this order»: the record is kept as data, nothing to tell the person */
+const FILELESS = new Set(['missing', 'removed'])
 
 export function OrdersView() {
   // ---- the archive -------------------------------------------------------------------------------------------------
@@ -74,22 +77,9 @@ export function OrdersView() {
   const dl = useDownloadJob((s) => {
     setTick((n) => n + 1)
     if (s.ok) toast.success(`${s.ok} ta qaror yuklab olindi${s.phase === 'stopped' ? ' (toʻxtatildi)' : ''}`)
-    if (s.problems.length || s.deferred || s.note) toast.error(`Yuklash tugadi: ${s.problems.length} ta qarorda muammo bor, pastdagi hisobotga qarang`, { duration: 12000 })
+    const real = s.problems.filter((p) => !FILELESS.has(p.kind)) // an order the site has no file for is only data: not a problem to announce
+    if (real.length || s.deferred || s.note) toast.error(`Yuklash tugadi: ${real.length} ta qarorda muammo bor, pastdagi hisobotga qarang`, { duration: 12000 })
   })
-  // orders the download job removed from the metadata (their file could not be downloaded): a way back, so a wrong removal is never final
-  const [purged, setPurged] = useState(0)
-  useEffect(() => {
-    void getPurgedOrders().then((r) => r.ok && setPurged(r.data.total))
-  }, [tick])
-  const restoreRemoved = async () => {
-    const r = await restorePurgedOrders()
-    if (!r.ok) {
-      toast.error(r.error)
-      return
-    }
-    toast.success(`${r.data.restored} ta qaror roʻyxatga qaytarildi`)
-    setTick((n) => n + 1)
-  }
   /** «Tozalangan» › «Butunlay oʻchirish»: every cleared order goes entirely (record and PDF file) */
   const purgeCleared = async () => {
     const n = data?.counts.hidden ?? 0
@@ -502,22 +492,12 @@ export function OrdersView() {
                 </span>
               </div>
             )}
-            {purged > 0 && (
-              <div className="dw-orders-empty" style={{ margin: '0 0 10px', display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <span>{purged} ta qaror fayli yuklanmagani uchun maʼlumotlardan olib tashlangan. Yozuvlari saqlangan: qaytarish mumkin.</span>
-                <button className="btn btn-outline btn-sm" onClick={() => void restoreRemoved()}>
-                  <RefreshCw />
-                  <span>Hammasini qaytarish</span>
-                </button>
-              </div>
-            )}
-            {dl.job && (dl.job.phase === 'done' || dl.job.phase === 'stopped') && (dl.job.problems.length > 0 || dl.job.deferred > 0 || !!dl.job.note || dl.job.removed > 0) && (
+            {dl.job && (dl.job.phase === 'done' || dl.job.phase === 'stopped') && (dl.job.problems.some((p) => !FILELESS.has(p.kind)) || dl.job.deferred > 0 || !!dl.job.note) && (
               <div className="dw-orders-empty" style={{ margin: '0 0 10px', display: 'grid', gap: 6, textAlign: 'left' }} role="status">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
                   <b>
                     Yuklash {dl.job.phase === 'stopped' ? 'toʻxtatildi' : 'tugadi'}: {dl.job.ok} ta yuklandi
-                    {dl.job.removed ? `, ${dl.job.removed} ta maʼlumotlardan olib tashlandi` : ''}
-                    {dl.job.problems.length - dl.job.removed > 0 ? `, ${dl.job.problems.length - dl.job.removed} tasida muammo` : ''}
+                    {dl.job.problems.filter((p) => !FILELESS.has(p.kind)).length > 0 ? `, ${dl.job.problems.filter((p) => !FILELESS.has(p.kind)).length} tasida muammo` : ''}
                   </b>
                   <button className="btn btn-outline btn-sm" onClick={() => void dl.clear()}>
                     <X />
@@ -526,10 +506,10 @@ export function OrdersView() {
                 </div>
                 {dl.job.note && <div style={{ color: 'var(--neg-text)' }}>{dl.job.note}</div>}
                 {dl.job.deferred > 0 && <div>{dl.job.deferred} ta qaror urinib koʻrilmadi: sayt ketma-ket 3 ta qarorni rad etdi, hozir avtomatik yuklashni bermayapti. Birozdan keyin (taxminan 30 daqiqa) «Barchasini yuklash» ni qayta bosing: yuklanmaganlari davom ettiriladi.</div>}
-                {groupProblems(dl.job.problems).map((g) => {
+                {groupProblems(dl.job.problems.filter((p) => !FILELESS.has(p.kind))).map((g) => {
                   const one = g.items.length === 1
-                  const title = g.kind === 'missing' ? `Saytning omborida fayl yoʻq (StorageFileNotFoundException), qayta urinish foyda bermaydi: ${g.items.length} ta qaror maʼlumotlardan olib tashlandi` : one ? g.message : `${g.message} (${g.items.length} ta qaror)`
-                  return one && g.kind !== 'missing' ? (
+                  const title = one ? g.message : `${g.message} (${g.items.length} ta qaror)`
+                  return one ? (
                     <div key={g.items[0].pdfId} style={{ fontSize: 12.5, lineHeight: 1.45 }}>
                       <span className="mono">{g.items[0].caseNumber || g.items[0].pdfId}</span>{g.items[0].instance ? ` · ${g.items[0].instance}` : ''} <span className="faint">—</span> {g.message}
                     </div>
