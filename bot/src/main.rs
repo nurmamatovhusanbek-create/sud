@@ -14,6 +14,7 @@ mod format;
 mod error;
 mod http;
 mod index;
+mod order_menu;
 mod orders;
 mod pacing;
 mod link;

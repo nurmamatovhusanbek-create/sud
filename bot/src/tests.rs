@@ -1229,6 +1229,62 @@ mod orders {
     }
 
     #[tokio::test]
+    async fn the_api_filters_by_named_court_category_and_judge_and_offers_their_values() {
+        let (sh, _b) = with_orders().await;
+        let me = signed(4242);
+        let (_, all) = get(&sh, "/api/orders", Some(&me)).await;
+        let o = &all["orders"];
+        // the choice lists: the commonest first, each value once (spelling kept), with its count
+        assert_eq!(o["courtNames"], json!([{ "value": "Andijon tumanlararo iqtisodiy sudi", "count": 7 }, { "value": "Andijon viloyat sudi", "count": 1 }]));
+        assert_eq!(o["categories"], json!([{ "value": "Qarz", "count": 8 }]));
+        assert_eq!(o["judges"], json!([{ "value": "J. J.", "count": 7 }, { "value": "K. K.", "count": 1 }]));
+        let count = |j: &Value| j["orders"]["total"].as_i64().unwrap();
+        // each filter takes the WHOLE name (case does not matter) and the other choice lists keep counting what the others leave
+        let (_, one) = get(&sh, "/api/orders?courtName=andijon+viloyat+sudi", Some(&me)).await;
+        assert_eq!(count(&one), 1);
+        assert_eq!(one["orders"]["judges"], json!([{ "value": "K. K.", "count": 1 }]), "the judges of THAT court");
+        assert_eq!(one["orders"]["courtNames"].as_array().unwrap().len(), 2, "a list ignores its own filter: the choice stays changeable");
+        assert_eq!(count(&get(&sh, "/api/orders?judge=k.+k.", Some(&me)).await.1), 1);
+        assert_eq!(count(&get(&sh, "/api/orders?category=Qarz", Some(&me)).await.1), 8);
+        assert_eq!(count(&get(&sh, "/api/orders?category=Boshqa", Some(&me)).await.1), 0);
+        assert_eq!(count(&get(&sh, "/api/orders?courtName=Andijon", Some(&me)).await.1), 0, "a part of a name is not a court");
+        assert_eq!(count(&get(&sh, "/api/orders?courtName=Andijon+tumanlararo+iqtisodiy+sudi&saved=0", Some(&me)).await.1), 1, "filters combine");
+    }
+
+    #[test]
+    fn the_commonest_values_come_first_with_one_spelling() {
+        let v = crate::orders::top_values(["Toshkent", "toshkent ", "", "Andijon", "Andijon", "Buxoro", "  "].into_iter(), 2);
+        assert_eq!(v, vec![("Andijon".to_string(), 2), ("Toshkent".to_string(), 2)], "equal counts alphabetical, blanks left out, cut at n");
+    }
+
+    #[tokio::test]
+    async fn orders_with_no_number_is_a_filterable_paged_list_in_the_chat() {
+        let (sh, _b) = with_orders().await;
+        handle_update(sh.clone(), message(4242, "/orders")).await;
+        let sent = sh.outbox.captured();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].text.contains("<b>8</b> ta qaror") && sent[0].text.contains("sahifa 1/2"), "{}", sent[0].text);
+        let cb = |data: &str| json!({ "callback_query": { "id": "1", "from": { "id": 4242 }, "message": { "message_id": 77, "chat": { "id": 4242 } }, "data": data } });
+        // «Fayl» once: downloaded only; twice: not downloaded only; the list is drawn over the same message
+        handle_update(sh.clone(), cb("of:001:0")).await;
+        let e = sh.outbox.edited();
+        assert_eq!(e.last().unwrap().id, 77);
+        assert!(e.last().unwrap().text.contains("<b>6</b> ta qaror") && e.last().unwrap().text.contains("yuklangan"), "{}", e.last().unwrap().text);
+        handle_update(sh.clone(), cb("of:002:0")).await;
+        let t = sh.outbox.edited().last().unwrap().text.clone();
+        assert!(t.contains("<b>2</b> ta qaror") && t.contains("yuklanmagan"), "{t}");
+        // a civil list is empty and says so; a forged button is ignored
+        handle_update(sh.clone(), cb("of:200:0")).await;
+        assert!(sh.outbox.edited().last().unwrap().text.contains("qaror yoʻq"));
+        let n = sh.outbox.edited().len();
+        handle_update(sh.clone(), cb("of:999:0")).await;
+        assert_eq!(sh.outbox.edited().len(), n);
+        // a person without the orders feature gets the refusal, not the list
+        // (the pressed order buttons are the ones the number lists use: `o:` and `d:`)
+        assert!(sh.outbox.edited().iter().all(|m| m.markup.is_some()));
+    }
+
+    #[tokio::test]
     async fn a_company_lists_the_orders_of_its_own_cases_newest_case_first() {
         let (sh, _b) = with_orders().await;
         handle_update(sh.clone(), message(4242, &format!("/orders {TIN}"))).await;
@@ -1503,7 +1559,7 @@ mod orders {
         handle_update(sh.clone(), message(4242, "/orders")).await;
         handle_update(sh.clone(), message(4242, "/orders 2-1004-2699/1")).await; // a year the backup has no orders for
         let t = texts(&sh);
-        assert!(t[0].contains("qaror maʼlumoti yoʻq") && t[1].contains("<code>/orders 2-1004-2603/8020</code>") && t[2].contains("qaror maʼlumoti yoʻq"), "{t:?}");
+        assert!(t[0].contains("qaror maʼlumoti yoʻq") && t[1].contains("<b>Qarorlar</b> · hammasi") && t[1].contains("<b>8</b> ta qaror") && t[2].contains("qaror maʼlumoti yoʻq"), "{t:?}");
         let before = sh.outbox.captured().len();
         for bad in ["o:../etc/passwd", "o:", "o:a b", "o:x", "o:99999999-9999-9999-9999-999999999999"] {
             handle_update(sh.clone(), press(4242, bad)).await;
@@ -1570,6 +1626,33 @@ mod the_app_link {
             assert_eq!(crate::http::router(sh.clone()).oneshot(r).await.unwrap().status(), StatusCode::UNAUTHORIZED, "{path} unsigned");
         }
         assert!(sh.link.lock().unwrap().last_seen == 0, "a refused call changes nothing");
+    }
+
+    #[tokio::test]
+    async fn the_apps_download_schedule_arrives_with_the_pull_and_shows_in_status_and_to_the_watchdog() {
+        let (sh, _b) = ready_bot().await;
+        let body = |phase: &str, note: &str| json!({ "app": { "schedule": { "phase": phase, "note": note, "pending": 1200, "okTotal": 400, "runs": 1, "nextRunAt": (now() + 3600) * 1000 } } }).to_string();
+        // an unsigned or wrong body changes nothing
+        assert_eq!(call(&sh, "/link/pull", &body("resting", ""), now(), Some("00".repeat(32))).await.0, StatusCode::UNAUTHORIZED);
+        assert!(sh.link.lock().unwrap().schedule.is_none());
+        // a signed one is kept, and /status says it in words
+        assert_eq!(call(&sh, "/link/pull", &body("resting", "Dam olmoqda"), now(), None).await.0, StatusCode::OK);
+        handle_update(sh.clone(), message(4242, "/status")).await;
+        let t = sh.outbox.captured().last().unwrap().text.clone();
+        assert!(t.contains("<b>Avtomatik yuklash:</b> dam olmoqda") && t.contains("yuklangan 400") && t.contains("qolgan 1") && t.contains("keyingi yurish"), "{t}");
+        // blocked: the reason is in /status, and the watchdog sees it
+        call(&sh, "/link/pull", &body("blocked", "3 yurish ketma-ket muvaffaqiyatsiz <b>"), now(), None).await;
+        handle_update(sh.clone(), message(4242, "/status")).await;
+        let t = sh.outbox.captured().last().unwrap().text.clone();
+        assert!(t.contains("⚠️ toʻxtatilgan") && t.contains("&lt;b&gt;"), "{t}");
+        let obs = crate::watchdog::observe(&sh, now()).await;
+        assert_eq!(obs.schedule.map(|(p, _)| p), Some("blocked".to_string()));
+        // a pull with no schedule (an older app) keeps what was said; a switched-off schedule is not shown at all
+        call(&sh, "/link/pull", "{}", now(), None).await;
+        assert!(sh.link.lock().unwrap().schedule.is_some());
+        call(&sh, "/link/pull", &body("off", ""), now(), None).await;
+        handle_update(sh.clone(), message(4242, "/status")).await;
+        assert!(!sh.outbox.captured().last().unwrap().text.contains("Avtomatik yuklash"));
     }
 
     #[tokio::test]

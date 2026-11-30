@@ -120,6 +120,18 @@ describe('the poll loop', () => {
     backup = { busy: false, doneStartedAt: 0, doneId: '' }; nowAnswer = 'started'; nowCalls = 0
   })
 
+  test('every «anything for me?» carries what the app tells the bot about itself (the download schedule)', async () => {
+    const brief = { phase: 'resting', note: 'Dam olmoqda', pending: 120, okTotal: 400, runs: 1, badRuns: 0, nextRunAt: 1_700_000_900_000 } as const
+    const withStatus: LinkDeps = { ...deps, appStatus: () => ({ schedule: brief }) }
+    t += 60_000
+    await bl.linkTick(withStatus)
+    expect(posts[0]).toEqual({ path: '/link/pull', body: { app: { schedule: brief } } })
+    // without it the body is the empty object the bot has always got
+    posts = []
+    await tick()
+    expect(JSON.stringify(posts[0]!.body)).toBe('{}')
+  })
+
   test('off: nothing is sent', async () => {
     enabled = false
     await tick()

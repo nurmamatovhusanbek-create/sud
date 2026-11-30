@@ -392,6 +392,9 @@ impl Shared {
         let q_year = without(&|c| c.year = None);
         let q_saved = without(&|c| c.saved = None);
         let q_company = without(&|c| c.cases = None);
+        let q_cname = without(&|c| c.court_name.clear());
+        let q_category = without(&|c| c.category.clear());
+        let q_judge = without(&|c| c.judge.clear());
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut results: BTreeMap<String, usize> = BTreeMap::new();
         let mut instances: BTreeMap<String, usize> = BTreeMap::new();
@@ -424,6 +427,12 @@ impl Shared {
             })
             .collect();
         let all_companies = all.iter().filter(|o| q_company.matches(o)).count();
+        // the named court, the category and the judge: the commonest values of what the OTHER filters leave (a long list: the Mini App searches it)
+        const TOP: usize = 200;
+        let court_names = orders::top_values(all.iter().filter(|o| q_cname.matches(o)).map(|o| o.court.as_str()), TOP);
+        let categories = orders::top_values(all.iter().filter(|o| q_category.matches(o)).map(|o| o.category.as_str()), TOP);
+        let judges = orders::top_values(all.iter().filter(|o| q_judge.matches(o)).map(|o| o.judge.as_str()), TOP);
+        let values = |v: Vec<(String, usize)>| v.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "count": n })).collect::<Vec<_>>();
         let rows: Vec<&Order> = all.iter().filter(|o| q.matches(o)).collect();
         let mut years: Vec<(u32, usize)> = years.into_iter().collect();
         years.sort_unstable_by(|a, b| b.0.cmp(&a.0));
@@ -433,6 +442,7 @@ impl Shared {
             "courts": courts,
             "results": results.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::result_word(&k), "count": n })).collect::<Vec<_>>(),
             "instances": instances.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::instance_word(&k), "count": n })).collect::<Vec<_>>(),
+            "courtNames": values(court_names), "categories": values(categories), "judges": values(judges),
             "companies": by_company,
             "rows": rows.iter().skip(offset).take(limit).map(|o| orders::to_json(o)).collect::<Vec<_>>(),
         }))

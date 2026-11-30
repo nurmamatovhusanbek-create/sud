@@ -102,7 +102,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `instance-track.ts` | components/sections/cases.tsx | core/__tests__/instance-track.test.ts |
 | `json-salvage.ts` | lib/court-case.ts | core/__tests__/json-salvage.test.ts |
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
-| `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/download-schedule.ts | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
+| `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, +1 | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
 | `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +27 | core/__tests__/case-status.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
@@ -220,7 +220,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/filter-cache.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/pdf-store.ts, +2 | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
 | `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route, lib/public-orders/download-schedule-real.ts |  |
 | `public-orders/download-job.ts` | api/public-orders/download-job/route, lib/public-orders/download-job-real.ts, lib/public-orders/download-schedule.ts | lib/public-orders/__tests__/download-job.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
-| `public-orders/download-schedule-real.ts` | api/presence/route, api/public-orders/download-schedule/route, instrumentation.ts |  |
+| `public-orders/download-schedule-real.ts` | api/presence/route, api/public-orders/download-schedule/route, instrumentation.ts, lib/bot-link.ts |  |
 | `public-orders/download-schedule.ts` | lib/public-orders/download-schedule-real.ts | lib/public-orders/__tests__/download-schedule.test.ts |
 | `public-orders/engine.ts` | api/public-orders/fetch/route, lib/public-orders/company-job.ts | lib/public-orders/__tests__/engine.test.ts |
 | `public-orders/filter-cache.ts` | api/public-orders/filters/route | lib/public-orders/__tests__/filter-cache.test.ts |

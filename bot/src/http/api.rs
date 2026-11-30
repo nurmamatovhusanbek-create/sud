@@ -99,11 +99,14 @@ fn order_query(q: &HashMap<String, String>) -> crate::orders::Query {
         year: q.get("year").and_then(|y| y.parse::<u32>().ok()).filter(|y| *y < 100),
         instance: get(q, "instance").to_lowercase(),
         cases: None,
+        court_name: get(q, "courtName").chars().take(200).collect(),
+        category: get(q, "category").chars().take(200).collect(),
+        judge: get(q, "judge").chars().take(200).collect(),
     }
 }
 
 /// The court orders (the app's backup): `case=<number>` one case with all its instances and, when it has none, when the app checked it; `tin=<STIR>` a company's
-/// orders; otherwise the filtered, paged list for the Qarorlar tab (`q`, `court`, `result`, `saved=1|0`, `year=26`, `offset`, `limit`, 30 by default, at most 100).
+/// orders; otherwise the filtered, paged list for the Qarorlar tab (`q`, `court`, `result`, `saved=1|0`, `year=26`, `instance`, `courtName`, `category`, `judge`, `offset`, `limit`, 30 by default, at most 100).
 pub async fn orders(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
     u.need(Feat::Orders)?;
     let case = get(&q, "case");

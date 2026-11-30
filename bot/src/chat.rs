@@ -21,7 +21,7 @@ Shunchaki yozing: ish raqami (<code>2-1004-2603/8020</code>), kvitansiya raqami,
 /stats [STIR]: sonlar, kompaniyalar va ishlar\n\
 /company STIR: kompaniya\n\
 /refresh STIR: kompaniyani sud saytlaridan qayta yigʻdirish (ilova yoqilgan boʻlsa)\n\
-/orders ish raqami yoki STIR: yuklangan sud qarorlari (PDF)\n\
+/orders: sud qarorlari roʻyxati (filtr tugmalari bilan); /orders ish raqami yoki STIR: shu ish yoki kompaniya qarorlari (PDF)\n\
 /case raqam: ish maʼlumoti\n\
 /bill raqam: kvitansiya\n\
 /find matn: qidirish\n\
@@ -440,8 +440,8 @@ async fn show(sh: &Arc<Shared>, chat: i64, what: &str, key: &str) {
 async fn orders_reply(sh: &Arc<Shared>, chat: i64, arg: &str) {
     let arg = arg.trim();
     if arg.is_empty() {
-        sh.outbox.send_html(chat, "Ish raqamini yoki STIRni yozing: <code>/orders 2-1004-2603/8020</code> yoki <code>/orders 207275139</code>.\nFaqat ilovada yuklab olingan qarorlar koʻrinadi.", None).await;
-        return;
+        // no number: the list of all orders, narrowed with buttons (court type, instance, file) and paged
+        return crate::order_menu::show(sh, chat, None, crate::order_menu::Pick::default()).await;
     }
     let digits: String = arg.chars().filter(|c| c.is_ascii_digit()).collect();
     let by_company = digits.len() == 9 && !arg.contains('-') && !arg.contains('/');
@@ -643,7 +643,38 @@ pub async fn request_access(sh: &Arc<Shared>, chat: i64, req: crate::access::Req
     sh.outbox.send(chat, text, None).await;
 }
 
-fn status_text(info: &crate::domain::Info, seen: i64) -> String {
+/// «⏱ Avtomatik yuklash: dam olmoqda · yuklangan 400 · qolgan 120 · keyingi yurish 16:30»: empty when the schedule is off, was never heard of, or the last word is old
+pub fn schedule_line(s: Option<&crate::link::AppSchedule>, now: i64) -> String {
+    let Some(s) = s else { return String::new() };
+    if s.phase == "off" || now - s.heard_at > 30 * 60 {
+        return String::new();
+    }
+    let word = match s.phase.as_str() {
+        "running" => "yuklamoqda",
+        "resting" => "dam olmoqda",
+        "waiting" => "kutmoqda",
+        "blocked" => "⚠️ toʻxtatilgan",
+        "finished" => "tugadi",
+        _ => return String::new(),
+    };
+    let mut out = format!("\n<b>Avtomatik yuklash:</b> {word} · yuklangan {}", fmt_int(s.ok_total as i64));
+    if let Some(p) = s.pending {
+        out.push_str(&format!(" · qolgan {}", fmt_int(p as i64)));
+    }
+    if matches!(s.phase.as_str(), "resting" | "waiting" | "running") && s.next_run_at > 0 {
+        let secs = s.next_run_at / 1000;
+        if secs > now {
+            let t = crate::date::secs_of_day(secs);
+            out.push_str(&format!(" · keyingi yurish {:02}:{:02}", t / 3600, t % 3600 / 60));
+        }
+    }
+    if s.phase == "blocked" && !s.note.is_empty() {
+        out.push_str(&format!("\n<i>{}</i>", esc(&s.note)));
+    }
+    out
+}
+
+fn status_text(info: &crate::domain::Info, seen: i64, sched: &str) -> String {
     let mirror = if info.channel > 0 { "\n⚠️ Asosiy kanal ishlamayapti: zaxira kanaldan oʻqilmoqda.".to_string() } else { String::new() };
     let degraded = if info.failures > 0 { format!("\n⚠️ Oxirgi {} ta yangilash muvaffaqiyatsiz: eski zaxiradan javob beryapman.", info.failures) } else { String::new() };
     // the app (the computer that scrapes): on, when it last asked for work, or not seen since the bot started
@@ -653,7 +684,7 @@ fn status_text(info: &crate::domain::Info, seen: i64) -> String {
         let ago = (crate::state::now() - seen).max(0);
         if ago <= crate::link::ALIVE_SECS { "\n<b>Ilova:</b> ulangan".to_string() } else { format!("\n<b>Ilova:</b> {} oldin javob bergan, hozir ulanmagan", if ago >= 3600 { format!("{} soat", ago / 3600) } else { format!("{} daqiqa", ago / 60) }) }
     };
-    format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{degraded}{mirror}", dmy_iso(info.backup_at.as_deref().unwrap_or("")), fmt_int(info.indexed as i64), info.companies)
+    format!("🗄 <b>Zaxira holati</b>\n<b>Oxirgi zaxira:</b> {}\n<b>Yozuvlar:</b> {}\n<b>Kompaniyalar:</b> {}{app}{sched}{degraded}{mirror}", dmy_iso(info.backup_at.as_deref().unwrap_or("")), fmt_int(info.indexed as i64), info.companies)
 }
 
 /// a button of the main menu (`m:…`)
@@ -670,10 +701,11 @@ async fn menu_press(sh: &Arc<Shared>, me: &Access, chat: i64, msg_id: i64, what:
         }
         "set" if me.can(Feat::Remind) => settings_reply(sh, chat, me.id).await,
         "status" => {
-            let seen = sh.link.lock().unwrap().last_seen;
+            let (seen, sched) = { let l = sh.link.lock().unwrap(); (l.last_seen, schedule_line(l.schedule.as_ref(), crate::state::now())) };
             let info = sh.info().await;
-            sh.outbox.send_html(chat, &status_text(&info, seen), None).await;
+            sh.outbox.send_html(chat, &status_text(&info, seen, &sched), None).await;
         }
+        "orders" if me.can(Feat::Orders) => crate::order_menu::show(sh, chat, None, crate::order_menu::Pick::default()).await,
         "find" | "orders" => sh.outbox.send(chat, "Ish raqami, kvitansiya raqami, STIR yoki kompaniya nomini yozing.", None).await,
         "hear" => deny(sh, chat, Feat::Hearings).await,
         "stats" => deny(sh, chat, Feat::Companies).await,
@@ -746,6 +778,14 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
                 return deny(&sh, chat, Feat::Ask).await;
             }
             order_download(&sh, chat, id).await;
+            return;
+        }
+        // «of:<court><instance><file>:<offset>»: a filter or page button of the «/orders» list, drawn over the message that was pressed
+        if let Some(pick) = crate::order_menu::Pick::decode(data) {
+            if !me.can(Feat::Orders) {
+                return deny(&sh, chat, Feat::Orders).await;
+            }
+            crate::order_menu::show(&sh, chat, Some(msg_id), pick).await;
             return;
         }
         if let Some(case) = data.strip_prefix("r:") {
@@ -859,8 +899,8 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
     }
     match cmd {
         "/status" => {
-            let seen = sh.link.lock().unwrap().last_seen;
-            sh.outbox.send_html(chat, &status_text(&info, seen), None).await;
+            let (seen, sched) = { let l = sh.link.lock().unwrap(); (l.last_seen, schedule_line(l.schedule.as_ref(), crate::state::now())) };
+            sh.outbox.send_html(chat, &status_text(&info, seen, &sched), None).await;
         }
         "/settings" | "/reminders" => settings_reply(&sh, chat, uid).await,
         "/refresh" => refresh_reply(&sh, chat, arg).await,

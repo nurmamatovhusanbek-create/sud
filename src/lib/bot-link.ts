@@ -10,6 +10,8 @@ import { loadOrderPdf } from './public-orders/pdf-load'
 import { readPdf } from './public-orders/pdf-store'
 import { allOrders } from './public-orders/store'
 import { isOrderFileId } from '@/core/public-orders'
+import { scheduleBrief, type ScheduleBrief } from '@/core/orders-schedule'
+import { schedule, scheduleConfig } from './public-orders/download-schedule-real'
 import type { CourtType } from './court-case-types'
 import { retireCaseSnapshots } from './snapshot-store'
 import { readTelegram } from './telegram-config'
@@ -84,6 +86,8 @@ export interface LinkDeps {
   working: () => boolean
   backup: () => BackupView
   backupNow: () => BackupNow
+  /** what the app tells the bot about itself in every «anything for me?» (the download schedule); absent = nothing */
+  appStatus?: () => { schedule: ScheduleBrief } | null
 }
 
 export interface LinkStatus {
@@ -158,7 +162,7 @@ export async function linkTick(d: LinkDeps): Promise<void> {
   s.ticking = true
   try {
     // 1. anything for me? (this is also how the bot knows the app is on)
-    const r = await d.post('/link/pull', {})
+    const r = await d.post('/link/pull', { app: d.appStatus?.() ?? undefined })
     if (r.ok) {
       s.lastPullAt = d.now()
       s.lastError = null
@@ -302,6 +306,7 @@ const REAL: LinkDeps = {
     return { busy: backupBusy(), doneStartedAt: ok ? b.startedAt : 0, doneId: ok ? b.result!.id : '' }
   },
   backupNow: () => backupNow(),
+  appStatus: () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()) }),
 }
 
 export function linkStatus(): LinkStatus {

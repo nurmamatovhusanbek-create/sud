@@ -161,3 +161,19 @@ export interface ScheduleState {
 }
 
 export const IDLE_SCHEDULE_STATE: ScheduleState = { phase: 'off', note: '', runStartedAt: 0, runUntil: 0, restUntil: 0, nextRunAt: 0, runs: 0, okTotal: 0, badRuns: 0, last: null, pending: null, skipped: 0 }
+
+/** what the app tells the bot about the schedule (a few numbers and a short sentence: the bot shows it in /status and warns the owner when it is blocked) */
+export interface ScheduleBrief {
+  phase: SchedulePhase
+  note: string
+  pending: number | null
+  okTotal: number
+  runs: number
+  badRuns: number
+  /** epoch ms of the next run, 0 = not known */
+  nextRunAt: number
+}
+
+export function scheduleBrief(cfg: Pick<ScheduleConfig, 'enabled'>, st: ScheduleState): ScheduleBrief {
+  return { phase: cfg.enabled ? st.phase : 'off', note: cfg.enabled ? st.note.slice(0, 200) : '', pending: st.pending, okTotal: st.okTotal, runs: st.runs, badRuns: st.badRuns, nextRunAt: cfg.enabled ? st.nextRunAt : 0 }
+}

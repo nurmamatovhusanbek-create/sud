@@ -170,6 +170,33 @@ pub struct Query {
     pub instance: String,
     /// only orders of these cases (normalised numbers): one company's cases
     pub cases: Option<std::collections::HashSet<String>>,
+    /// one named court («Toshkent shahar iqtisodiy sudi»), the whole name, case-insensitive: the app's «Sud» filter
+    pub court_name: String,
+    /// one category (the site's own kind of claim), the whole name
+    pub category: String,
+    /// one judge, the whole name
+    pub judge: String,
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// The most common values of a text field with their counts, spelling kept from the first one seen (`Toshkent` and `toshkent` are one value); blank ones are left
+/// out; the commonest first, equal counts in alphabetical order; at most `n`. For the choice lists of the Qarorlar filters.
+pub fn top_values<'a>(values: impl Iterator<Item = &'a str>, n: usize) -> Vec<(String, usize)> {
+    let mut seen: std::collections::HashMap<String, (String, usize)> = std::collections::HashMap::new();
+    for v in values {
+        let t = v.trim();
+        if t.is_empty() {
+            continue;
+        }
+        seen.entry(t.to_lowercase()).or_insert_with(|| (t.to_string(), 0)).1 += 1;
+    }
+    let mut out: Vec<(String, usize)> = seen.into_values().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out.truncate(n);
+    out
 }
 
 impl Query {
@@ -184,6 +211,9 @@ impl Query {
             return false;
         }
         if self.cases.as_ref().is_some_and(|c| !c.contains(&norm(&o.case))) {
+            return false;
+        }
+        if (!self.court_name.is_empty() && !same(&o.court, &self.court_name)) || (!self.category.is_empty() && !same(&o.category, &self.category)) || (!self.judge.is_empty() && !same(&o.judge, &self.judge)) {
             return false;
         }
         if self.saved.is_some_and(|s| s != o.saved) || self.year.is_some_and(|y| year_of(&o.case) != Some(y)) {

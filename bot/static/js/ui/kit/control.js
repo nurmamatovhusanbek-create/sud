@@ -52,7 +52,7 @@ export function Select({ label, options, value, onPick }) {
  * name (up to two lines), a small line under it and the count at the right, and a search field when there are many. No sideways scrolling, nothing cut off.
  * `items` = [{ value, title, sub?, big }]; the first one is usually «Hammasi». A choice closes the list and calls `onPick(value)`.
  */
-export function Picker({ label, items, value, onPick, searchAt = 7 }) {
+export function Picker({ label, items, value, onPick, searchAt = 7, searchPlaceholder = 'Kompaniya qidirish…' }) {
   const cur = items.find((i) => i.value === value) || items[0]
   const box = h('div', { class: 'picker' })
   const curEl = h('span', { class: 'picker__cur' }, cur.title)
@@ -65,7 +65,7 @@ export function Picker({ label, items, value, onPick, searchAt = 7 }) {
     h('span', { class: 'picker__main' }, h('span', { class: 'picker__title' }, i.title), i.sub && h('span', { class: 'picker__sub' }, i.sub)),
     h('span', { class: 'picker__num mono' }, i.big)) }))
   const search = items.length >= searchAt
-    ? Field({ placeholder: 'Kompaniya qidirish…', compact: true, onInput: (v) => { const q = v.trim().toLowerCase(); for (const r of rows) r.el.classList.toggle('hidden', !!q && !`${r.i.title} ${r.i.sub || ''}`.toLowerCase().includes(q)) } })
+    ? Field({ placeholder: searchPlaceholder, compact: true, onInput: (v) => { const q = v.trim().toLowerCase(); for (const r of rows) r.el.classList.toggle('hidden', !!q && !`${r.i.title} ${r.i.sub || ''}`.toLowerCase().includes(q)) } })
     : null
   const list = h('div', { class: 'picker__list hidden' }, search && search.el, h('div', { class: 'picker__rows' }, ...rows.map((r) => r.el)))
   function toggle(force) {

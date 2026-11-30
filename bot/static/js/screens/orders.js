@@ -31,7 +31,7 @@ const companyName = (c) => d(c.name) || c.tin
  */
 export function ordersTab(route, { signal }, opts = {}) {
   const where = opts.where || { name: 'home', tab: 'orders' }
-  const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '' }
+  const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '', courtName: route.courtName || '', category: route.category || '', judge: route.judge || '' }
   const cardsHost = h('div', {})
   const selectsHost = h('div', { class: 'hidden' })
   const resetHost = h('div', {})
@@ -41,7 +41,7 @@ export function ordersTab(route, { signal }, opts = {}) {
   let size = pageSize()
 
   // the drop-downs live behind the funnel button (open at once when one of them is already on); the number on the button says how many are
-  const FACETS = ['instance', 'result', 'year', 'court', 'saved']
+  const FACETS = ['instance', 'result', 'year', 'court', 'saved', 'courtName', 'category', 'judge']
   const facetCount = () => FACETS.filter((k) => st[k] !== '').length
   let open = facetCount() > 0
   const toggle = FilterToggle({ onToggle: (o) => { open = o; selectsHost.classList.toggle('hidden', !open) } })
@@ -63,7 +63,12 @@ export function ordersTab(route, { signal }, opts = {}) {
       one('result', 'Natija', 'Hammasi', f.results.map((x) => ({ value: x.value, label: withCount(x.word, x.count) }))),
       one('year', 'Yil', 'Hammasi', f.years.map((x) => ({ value: String(x.value), label: withCount(`20${x.value}`, x.count) }))),
       one('court', 'Sud turi', 'Hammasi', Object.entries(f.courts).map(([k, n]) => ({ value: k, label: withCount(COURT[k] || k, n) }))),
-      one('saved', 'Fayl', 'Hammasi', [{ value: '1', label: withCount('Yuklangan', f.saved) }, { value: '0', label: withCount('Yuklanmagan', f.unsaved) }])))
+      one('saved', 'Fayl', 'Hammasi', [{ value: '1', label: withCount('Yuklangan', f.saved) }, { value: '0', label: withCount('Yuklanmagan', f.unsaved) }])),
+    // the named court, the category and the judge are long lists: a bar with the current choice and a list with a search field (like the company choice)
+    ...[['courtName', 'Sud', f.courtNames], ['category', 'Kategoriya', f.categories], ['judge', 'Sudya', f.judges]]
+      .filter(([key, , list]) => (list && list.length) || st[key])
+      .map(([key, label, list]) => Picker({ label, value: st[key], searchAt: 6, searchPlaceholder: `${label} qidirish…`, onPick: (v) => pick(key, v),
+        items: [{ value: '', title: 'Hammasi', big: '' }, ...(st[key] && !list.some((x) => x.value === st[key]) ? [{ value: st[key], title: d(st[key]), big: '0' }] : []), ...list.map((x) => ({ value: x.value, title: d(x.value), big: num(x.count) }))] })))
     syncToggle()
     resetHost.replaceChildren(any() ? h('button', { type: 'button', class: 'btn btn--small', on: { click: () => { for (const k of Object.keys(st)) if (!(k === 'tin' && opts.tin)) st[k] = ''; page = 1; field.input.value = ''; field.el.classList.remove('field--filled'); keep(); load(true) } } }, 'Filtrlarni tozalash') : '')
   }

@@ -49,6 +49,10 @@ pub async fn pull(sh: Sh, headers: HeaderMap, body: Bytes) -> Response {
     let jobs = {
         let mut l = sh.link.lock().unwrap();
         l.expire(now());
+        // what the app says about its download schedule travels in the same signed call (nothing new to open)
+        if let Some(sch) = crate::link::parse_app_schedule(&body, now()) {
+            l.schedule = Some(sch);
+        }
         l.pull(now())
     };
     Json(pull_json(&jobs)).into_response()

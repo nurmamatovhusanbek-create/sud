@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { dailyWindow, DEFAULT_SCHEDULE, estimateSchedule, restAfter, SECONDS_PER_ORDER, validateSchedule } from '../orders-schedule'
+import { dailyWindow, DEFAULT_SCHEDULE, estimateSchedule, IDLE_SCHEDULE_STATE, restAfter, scheduleBrief, SECONDS_PER_ORDER, validateSchedule } from '../orders-schedule'
 
 describe('validateSchedule', () => {
   test('the default is valid and off', () => {
@@ -50,5 +50,17 @@ describe('the rest and the estimate', () => {
   test('the time cap bounds a run', () => {
     expect(estimateSchedule({ perRun: 2000, maxRunMinutes: 60, restMinutes: 30 }, 1000).perRunReal).toBe(300)
     expect(estimateSchedule({ perRun: 400, maxRunMinutes: 120, restMinutes: 30 }, 0)).toMatchObject({ runs: 0, totalHours: 0 })
+  })
+})
+
+describe('scheduleBrief: what the bot is told', () => {
+  const st = { ...IDLE_SCHEDULE_STATE, phase: 'blocked' as const, note: 'x'.repeat(500), pending: 40, okTotal: 12, runs: 3, badRuns: 3, nextRunAt: 99 }
+  test('a switched-off schedule is just «off»', () => {
+    expect(scheduleBrief({ enabled: false }, st)).toEqual({ phase: 'off', note: '', pending: 40, okTotal: 12, runs: 3, badRuns: 3, nextRunAt: 0 })
+  })
+  test('a running one passes its phase, counters and a short note', () => {
+    const b = scheduleBrief({ enabled: true }, st)
+    expect(b).toMatchObject({ phase: 'blocked', pending: 40, okTotal: 12, runs: 3, badRuns: 3, nextRunAt: 99 })
+    expect(b.note.length).toBe(200)
   })
 })

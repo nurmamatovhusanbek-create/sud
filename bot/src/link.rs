@@ -87,6 +87,40 @@ pub struct Job {
     pub result: Option<(bool, String)>,
 }
 
+/// What the app says about its download schedule in «anything for me?» (`app.schedule`): a few numbers and a sentence, kept in memory only
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AppSchedule {
+    /// off | waiting | running | resting | blocked | finished
+    pub phase: String,
+    pub note: String,
+    pub pending: Option<u64>,
+    pub ok_total: u64,
+    pub runs: u64,
+    /// epoch ms of the next run, 0 = not known
+    pub next_run_at: i64,
+    /// when the bot heard it (epoch seconds)
+    pub heard_at: i64,
+}
+
+const PHASES: [&str; 6] = ["off", "waiting", "running", "resting", "blocked", "finished"];
+
+/// The schedule block of a `/link/pull` body (`{"app":{"schedule":{…}}}`), read leniently: anything unknown or odd is dropped, never an error (the body is signed, but
+/// a newer or older app must not break the pull). Text is cut and has no markup (the bot escapes it again when it shows it).
+pub fn parse_app_schedule(body: &[u8], now: i64) -> Option<AppSchedule> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let s = &v["app"]["schedule"];
+    let phase = s["phase"].as_str().filter(|p| PHASES.contains(p))?.to_string();
+    Some(AppSchedule {
+        phase,
+        note: s["note"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(200).collect(),
+        pending: s["pending"].as_u64(),
+        ok_total: s["okTotal"].as_u64().unwrap_or(0),
+        runs: s["runs"].as_u64().unwrap_or(0),
+        next_run_at: s["nextRunAt"].as_i64().unwrap_or(0).max(0),
+        heard_at: now,
+    })
+}
+
 #[derive(Default)]
 pub struct Link {
     pub jobs: Vec<Job>,
@@ -95,6 +129,8 @@ pub struct Link {
     pub last_seen: i64,
     /// company → when it was last reported done
     pub done_at: std::collections::HashMap<String, i64>,
+    /// the app's download schedule, as it last said (in memory: a restart forgets it until the next pull, a minute later)
+    pub schedule: Option<AppSchedule>,
 }
 
 pub enum Queued {
@@ -257,6 +293,23 @@ pub fn pull_json(jobs: &[(u64, What)]) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_schedule_block_of_a_pull_is_read_leniently_and_cut() {
+        let body = br#"{"app":{"schedule":{"phase":"resting","note":"Dam olmoqda\n90 daqiqa","pending":120,"okTotal":400,"runs":2,"nextRunAt":1796056163728,"extra":1}}}"#;
+        let s = parse_app_schedule(body, 1000).unwrap();
+        assert_eq!((s.phase.as_str(), s.pending, s.ok_total, s.runs, s.heard_at), ("resting", Some(120), 400, 2, 1000));
+        assert_eq!(s.note, "Dam olmoqda90 daqiqa", "control characters are dropped");
+        assert_eq!(s.next_run_at, 1_796_056_163_728);
+        // nothing, an unknown phase, a wrong shape: no schedule (and no error)
+        for bad in [&b"{}"[..], b"", b"not json", br#"{"app":{"schedule":{"phase":"exploding"}}}"#, br#"{"app":{"schedule":"x"}}"#] {
+            assert_eq!(parse_app_schedule(bad, 1), None);
+        }
+        let long = format!(r#"{{"app":{{"schedule":{{"phase":"blocked","note":"{}"}}}}}}"#, "x".repeat(900));
+        assert_eq!(parse_app_schedule(long.as_bytes(), 1).unwrap().note.chars().count(), 200);
+        // a negative or missing number is zero, never a panic
+        assert_eq!(parse_app_schedule(br#"{"app":{"schedule":{"phase":"off","nextRunAt":-5,"okTotal":-1}}}"#, 1).unwrap().next_run_at, 0);
+    }
+
     use super::*;
 
     fn co(tin: &str) -> What {
