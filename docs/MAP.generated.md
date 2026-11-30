@@ -25,11 +25,11 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/presence` | POST, GET | POST { id, bye? } a page's heartbeat (every 30 s) or its goodbye. Answers `{ autoExit }`: the page stops pingi | `presence/route.ts` |
 | `/api/pretenzia/generate` | POST | POST /api/pretenzia/generate | `pretenzia/generate/route.ts` |
 | `/api/public-orders/cache` | GET (no-rate-limit) |  | `public-orders/cache/route.ts` |
-| `/api/public-orders/courts` | GET |  | `public-orders/courts/route.ts` |
 | `/api/public-orders/download-job` | GET (no-rate-limit), POST | GET → the job's state (phase, progress, the orders that could not be saved and why) | `public-orders/download-job/route.ts` |
 | `/api/public-orders/fetch` | POST | POST /api/public-orders/fetch | `public-orders/fetch/route.ts` |
 | `/api/public-orders/file` | GET | GET /api/public-orders/file?id=<pdf id>[&name=…] → the order as a PDF. | `public-orders/file/route.ts` |
 | `/api/public-orders/filter-search` | GET (no-rate-limit), POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
+| `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC → courts, categories, document types · ?type=ECONOMIC&court=<id> → that court's judges | `public-orders/filters/route.ts` |
 | `/api/public-orders/hidden` | POST | POST /api/public-orders/hidden { action: 'hide' / 'restore', ids: string[] } | `public-orders/hidden/route.ts` |
 | `/api/public-orders/import-har` | POST | POST /api/public-orders/import-har body: the .har file itself | `public-orders/import-har/route.ts` |
 | `/api/public-orders/import` | POST | POST /api/public-orders/import?id=<pdf id> body: the PDF itself (application/pdf or application/octet-stream) | `public-orders/import/route.ts` |
@@ -103,7 +103,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
-| `public-orders.ts` | api/public-orders/courts/route, api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +23 | core/__tests__/case-status.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
+| `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +24 | core/__tests__/case-status.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
 | `rates.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, components/views/watchlist.tsx, lib/enrich.ts, lib/report/model.ts, lib/report/render-ink.ts, +1 | core/__tests__/rates.test.ts |
 | `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/rating/route, +5 |  |
 | `search-mode.ts` | components/shell/command-palette.tsx, components/views/launcher.tsx | core/__tests__/status.test.ts |
@@ -214,10 +214,11 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `pretenzia/render.ts` | api/pretenzia/generate/route, lib/pretenzia/fill.server.ts | lib/pretenzia/__tests__/script.test.ts |
 | `print.ts` | components/sections/bills.tsx, components/sections/cases.tsx, components/views/doc-editor.tsx, lib/report/doc.ts, lib/report/generate.ts, lib/report/render-ink.ts, lib/report/render.ts | lib/__tests__/print-look.test.ts, lib/report/__tests__/xss.test.ts |
 | `public-orders/company-job.ts` | api/presence/route, api/public-orders/fetch/route, api/public-orders/orders/route, api/public-orders/status/route | lib/public-orders/__tests__/company-job.test.ts |
-| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/pdf-store.ts, lib/public-orders/purged-store.ts, lib/public-orders/store.ts | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
+| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/filter-cache.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/pdf-store.ts, lib/public-orders/purged-store.ts, lib/public-orders/store.ts | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
 | `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route |  |
 | `public-orders/download-job.ts` | api/public-orders/download-job/route, lib/public-orders/download-job-real.ts | lib/public-orders/__tests__/download-job.test.ts |
 | `public-orders/engine.ts` | api/public-orders/fetch/route, lib/public-orders/company-job.ts | lib/public-orders/__tests__/engine.test.ts |
+| `public-orders/filter-cache.ts` | api/public-orders/filters/route | lib/public-orders/__tests__/filter-cache.test.ts |
 | `public-orders/filter-job-real.ts` | api/presence/route, api/public-orders/filter-search/route |  |
 | `public-orders/filter-job.ts` | lib/public-orders/filter-job-real.ts | lib/public-orders/__tests__/filter-job.test.ts |
 | `public-orders/har-import.ts` | api/public-orders/import-har/route | lib/public-orders/__tests__/har-import.test.ts |
@@ -231,7 +232,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `public-orders/pdf-store.ts` | api/public-orders/import-har/route, api/public-orders/import/route, api/public-orders/library/route, lib/bot-link.ts, lib/data-map.ts, lib/orders-buckets.ts, lib/orders-restore.ts, +4 | lib/__tests__/backup.test.ts, lib/__tests__/bot-link.test.ts, lib/public-orders/__tests__/import-route.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/order-pdf.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/save-and-cache.test.ts |
 | `public-orders/purge-hidden.ts` | api/public-orders/purge-hidden/route | lib/public-orders/__tests__/purge-hidden.test.ts |
 | `public-orders/purged-store.ts` | api/public-orders/purged/route, lib/data-map.ts, lib/orders-buckets.ts, lib/orders-restore.ts, lib/public-orders/download-job-real.ts, lib/public-orders/purge-hidden.ts, lib/public-orders/store.ts | lib/__tests__/backup.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts |
-| `public-orders/source.ts` | api/public-orders/courts/route, lib/public-orders/company-job.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/pdf-load.ts |  |
+| `public-orders/source.ts` | api/public-orders/filters/route, lib/public-orders/company-job.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/pdf-load.ts |  |
 | `public-orders/store.ts` | api/public-orders/cache/route, api/public-orders/import-har/route, api/public-orders/library/route, api/public-orders/orders/route, lib/bot-link.ts, lib/data-map.ts, lib/orders-buckets.ts, +5 | lib/__tests__/backup.test.ts, lib/__tests__/bot-link.test.ts, lib/public-orders/__tests__/company-job.test.ts, lib/public-orders/__tests__/har-import.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/meta-backup.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
 | `public-orders/types.ts` | components/views/orders-settings.tsx, lib/api-client.ts, lib/public-orders/company-job.ts, lib/public-orders/store.ts |  |
 | `public-orders/waf.ts` | lib/public-orders/source.ts | lib/public-orders/__tests__/waf.test.ts |

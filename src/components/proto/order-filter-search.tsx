@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Search, X } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
-import { useCourts, useFilterSearch } from '@/hooks/use-filter-search'
+import { useFilterCatalog, useFilterProbe, useFilterSearch, useJudges } from '@/hooks/use-filter-search'
 import { FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
 
 const TYPES: Array<{ key: FilterSearch['courtType']; label: string }> = [
@@ -33,6 +33,9 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [instance, setInstance] = useState('')
+  const [categoryId, setCategoryId] = useState('')
+  const [documentTypeId, setDocumentTypeId] = useState('')
+  const [judgeId, setJudgeId] = useState('')
   const [movable, setMovable] = useState(false)
   const [open, setOpen] = useState(false)
   const s = useFilterSearch((end) => {
@@ -41,12 +44,20 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
     else toast.success(`${end.added} ta yangi qaror yozuvi qoʻshildi`, { description: `${end.rows} qator oʻqildi${end.note ? `. ${end.note}` : ''}. Yangilari «Yuklanmagan» da.`, duration: 10000 })
   })
 
-  // the court dictionary of the chosen type, read when the panel is opened (never on page load); a new type forgets the chosen court
-  const courts = useCourts(type, open)
-  useEffect(() => setCourtId(''), [type])
+  // the site's dictionaries for the chosen type, read when the panel is opened (never on page load); a new type forgets what was chosen from them
+  const cat = useFilterCatalog(type, open)
+  const judges = useJudges(type, courtId)
+  const probe = useFilterProbe()
+  useEffect(() => {
+    setCourtId('')
+    setCategoryId('')
+    setDocumentTypeId('')
+    setJudgeId('')
+  }, [type])
+  useEffect(() => setJudgeId(''), [courtId])
 
   const go = async () => {
-    const err = await s.start({ courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], movable: movable || undefined })
+    const err = await s.start({ courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], categoryId: categoryId || undefined, documentTypeId: documentTypeId || undefined, judgeId: judgeId || undefined, movable: movable || undefined })
     if (err) toast.error(err)
   }
   const st = s.state
@@ -65,10 +76,10 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             <option key={t.key} value={t.key}>{t.label}</option>
           ))}
         </SelectField>
-        {courts && courts.length > 0 ? (
+        {cat && cat.courts.length > 0 ? (
           <SelectField value={courtId} onChange={setCourtId} ariaLabel="Sud">
             <option value="">Barcha sudlar</option>
-            {courts.map((c) => (
+            {cat.courts.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
           </SelectField>
@@ -80,6 +91,30 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             <option key={i.key} value={i.key}>{i.label}</option>
           ))}
         </SelectField>
+        {cat && cat.categories.length > 0 && (
+          <SelectField value={categoryId} onChange={setCategoryId} ariaLabel="Kategoriya">
+            <option value="">Barcha kategoriyalar</option>
+            {cat.categories.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </SelectField>
+        )}
+        {cat && cat.documentTypes.length > 0 && (
+          <SelectField value={documentTypeId} onChange={setDocumentTypeId} ariaLabel="Hujjat turi">
+            <option value="">Barcha hujjat turlari</option>
+            {cat.documentTypes.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </SelectField>
+        )}
+        {courtId && judges && judges.length > 0 && (
+          <SelectField value={judgeId} onChange={setJudgeId} ariaLabel="Sudya">
+            <option value="">Barcha sudyalar</option>
+            {judges.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </SelectField>
+        )}
         <label className="faint" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
           dan <input type="date" className="f-search" style={{ width: 150 }} value={from} onChange={(e) => setFrom(e.target.value)} />
         </label>
@@ -101,6 +136,26 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
           </button>
         )}
       </div>
+      {open && !cat && <div className="faint" style={{ fontSize: 12.5 }}>Filtrlar saytdan olinmoqda… (birinchi marta taxminan yarim daqiqa, keyin bir hafta saqlanadi)</div>}
+      {cat && Object.keys(cat.errors).length > 0 && (
+        <div style={{ fontSize: 12.5, color: 'var(--neg-text)' }}>
+          Saytning baʼzi roʻyxatlarini oʻqib boʻlmadi ({Object.entries(cat.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}). Qidirish baribir ishlaydi: kerakli identifikatorni qoʻlda kiritish mumkin.
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="btn btn-outline btn-xs" disabled={probe.busy} onClick={() => void probe.run(type)} title="Saytning filtr roʻyxatlari qanday tuzilganini koʻrsatadi (diagnostika)">
+          {probe.busy ? <Loader2 className="spin" /> : null}
+          <span>Filtrlar tuzilishini koʻrsatish</span>
+        </button>
+        {probe.text && (
+          <button className="btn btn-outline btn-xs" onClick={probe.clear}>
+            Yopish
+          </button>
+        )}
+      </div>
+      {probe.text && (
+        <pre className="mono" style={{ fontSize: 11.5, whiteSpace: 'pre-wrap', margin: 0, maxHeight: 260, overflow: 'auto', userSelect: 'all' }}>{probe.text}</pre>
+      )}
       {st && st.phase !== 'idle' && (
         <div style={{ fontSize: 12.5, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }} role="status">
           {busy && <Loader2 className="spin" />}

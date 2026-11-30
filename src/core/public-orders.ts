@@ -591,9 +591,15 @@ export interface FilterSearch {
   startDate?: string
   endDate?: string
   instance?: 'FIRST' | 'APPEAL' | 'CASSATION' | 'CASSATION_REPEATED' | 'INSPECTION'
+  /** ids from the site's dictionaries (`/publications/categories`, `/document_types`, `/judges/<court>`): the site's own ids, so only their SHAPE is checked */
+  categoryId?: string
+  documentTypeId?: string
+  judgeId?: string
   /** the site's «koʻchar mulk» switch; sent only when set */
   movable?: boolean
 }
+
+const DICT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 
 export const FILTER_PAGE_SIZE = 100
 /** the most pages one search takes (100 rows each): a search is a narrow question, not a copy of the library (docs/public-sud-api.md › «Do not bulk-harvest») */
@@ -622,6 +628,13 @@ export function validateFilterSearch(input: unknown): { ok: true; value: FilterS
     if (typeof b.instance !== 'string' || !(FILTER_INSTANCES as readonly string[]).includes(b.instance)) return { ok: false, error: 'Instansiya notoʻgʻri' }
     v.instance = b.instance as FilterSearch['instance']
   }
+  for (const k of ['categoryId', 'documentTypeId', 'judgeId'] as const) {
+    const x = b[k]
+    if (x === undefined || x === '' || x === null) continue
+    const id = typeof x === 'number' ? String(x) : x
+    if (typeof id !== 'string' || !DICT_ID_RE.test(id.trim())) return { ok: false, error: 'Filtr identifikatori notoʻgʻri' }
+    v[k] = id.trim()
+  }
   if (b.movable === true) v.movable = true
   return { ok: true, value: v }
 }
@@ -633,7 +646,11 @@ export function filterListPath(f: FilterSearch, page: number, size: number = FIL
   if (f.startDate) q.set('startDate', f.startDate)
   if (f.endDate) q.set('endDate', f.endDate)
   if (f.instance) q.set('instance', f.instance)
+  if (f.categoryId) q.set('category_id', f.categoryId)
+  if (f.documentTypeId) q.set('document_type_id', f.documentTypeId)
+  if (f.judgeId) q.set('judge_id', f.judgeId)
   if (f.movable) q.set('is_movable_property', 'true')
+  if (f.courtType === 'ADMINISTRATIVE') q.set('withCreated', 'true') // the site's own form sends it for administrative (docs/public-sud-api.md)
   return `/publications/list?${q}`
 }
 
@@ -656,25 +673,51 @@ export function parseListPage(json: unknown): ListPage | null {
   return { rows: j.content as RawPublication[], totalElements: nonNeg(j.totalElements) ?? nonNeg(j.total_elements) ?? nonNeg(j.total), totalPages: nonNeg(j.totalPages) ?? nonNeg(j.total_pages), last: typeof j.last === 'boolean' ? j.last : null }
 }
 
-export interface CourtOption {
+export interface FilterOption {
   id: string
   name: string
 }
+/** @deprecated the court dictionary's rows are plain options */
+export type CourtOption = FilterOption
 
-/** The court dictionary (`/publications/courts`) read tolerantly: a list (or `{content: […]}`) of `{ id, name: {uz, …} }`; anything unreadable is skipped. */
-export function courtsOf(json: unknown): CourtOption[] {
+/**
+ * One of the site's dictionaries (`/publications/courts`, `/categories`, `/document_types`, `/judges/<court>`) read tolerantly: a list (or `{content: […]}`) of
+ * `{ id, name: {uz, …} }`. The id is a uuid or a number, kept as a string; a row without one is skipped. Their exact shape could not be verified from the sandbox,
+ * which is why the settings tool `filter catalog probe` saves what the site really sends.
+ */
+export function optionsOf(json: unknown): FilterOption[] {
   const arr = Array.isArray(json) ? json : json && typeof json === 'object' && Array.isArray((json as { content?: unknown }).content) ? (json as { content: unknown[] }).content : []
-  const out: CourtOption[] = []
+  const out: FilterOption[] = []
   for (const it of arr) {
     if (!it || typeof it !== 'object') continue
     const o = it as Record<string, unknown>
-    const id = typeof o.id === 'string' ? o.id.trim().toLowerCase() : ''
-    if (!UUID_RE.test(id)) continue
-    const names = (o.name ?? o.names ?? o.court_names ?? o.title) as unknown
+    const raw = typeof o.id === 'number' ? String(o.id) : typeof o.id === 'string' ? o.id.trim() : ''
+    if (!DICT_ID_RE.test(raw)) continue
+    const id = UUID_RE.test(raw) ? raw.toLowerCase() : raw
+    const names = (o.name ?? o.names ?? o.court_names ?? o.title ?? o.full_name ?? o.fullName) as unknown
     const name = typeof names === 'string' ? names : names && typeof names === 'object' ? pick(names as Record<string, string>, ['uz', 'uz_cyr', 'ru', 'qq']) : ''
     out.push({ id, name: clean(name) || id })
   }
   return out.sort((a, b) => a.name.localeCompare(b.name, 'uz'))
+}
+export const courtsOf = optionsOf
+
+/** Paths of the site's dictionaries (the ids that go into them are checked first). */
+export const dictionaryPaths = {
+  courts: (type: FilterSearch['courtType']): string => `/publications/courts?claim_type=${type}`,
+  categories: (type: FilterSearch['courtType']): string => `/publications/categories?claim_type=${type}`,
+  documentTypes: (): string => '/publications/document_types',
+  judges: (courtId: string): string | null => (DICT_ID_RE.test(courtId) ? `/publications/judges/${courtId}` : null),
+}
+
+/** Everything the filter form can offer for a court type (and a court): each part is its own answer, so one that fails leaves the others. */
+export interface FilterCatalog {
+  courts: FilterOption[]
+  categories: FilterOption[]
+  documentTypes: FilterOption[]
+  judges: FilterOption[]
+  /** part → why it could not be read */
+  errors: Partial<Record<'courts' | 'categories' | 'documentTypes' | 'judges', string>>
 }
 
 /** The state of a filtered search (the server job, polled by the page). */

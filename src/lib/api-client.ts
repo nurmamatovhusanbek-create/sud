@@ -7,7 +7,7 @@
 
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
-import type { CourtOption, DownloadJobState, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
+import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
 import type { OrdersCacheStats, PublicOrdersStatus } from '@/lib/public-orders/types'
@@ -648,11 +648,22 @@ export const getFilterSearch = () => filterSearchCall()
 export const startFilterSearch = (filter: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
 export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
-export async function getCourts(type: FilterSearch['courtType']): Promise<ApiResult<{ courts: CourtOption[] }>> {
+export async function getFilterCatalog(type: FilterSearch['courtType'], courtId?: string): Promise<ApiResult<FilterCatalog>> {
   try {
-    const res = await fetch(`/api/public-orders/courts?type=${encodeURIComponent(type)}`, { cache: 'no-store', headers: authHeaders() })
+    const res = await fetch(`/api/public-orders/filters?type=${encodeURIComponent(type)}${courtId ? `&court=${encodeURIComponent(courtId)}` : ''}`, { cache: 'no-store', headers: authHeaders() })
     const json = await res.json().catch(() => null)
-    if (json?.ok === true && json.data && Array.isArray(json.data.courts)) return { ok: true, data: json.data }
+    if (json?.ok === true && json.data && Array.isArray(json.data.courts) && Array.isArray(json.data.categories)) return { ok: true, data: json.data as FilterCatalog }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+/** The diagnostic: the shape of every dictionary answer the site gives, as text. */
+export async function probeFilterCatalog(type: FilterSearch['courtType']): Promise<ApiResult<{ text: string }>> {
+  try {
+    const res = await fetch('/api/public-orders/filters', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify({ action: 'probe', type }) })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && typeof json.data?.text === 'string') return { ok: true, data: json.data }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
   } catch {
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }

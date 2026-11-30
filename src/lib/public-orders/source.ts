@@ -6,7 +6,7 @@ import { fetchViaWorkers, pickWorker } from '@/lib/net/worker-fetch'
 import { directRoute } from '@/lib/net/direct-route'
 import { getCaptchaToken, PUBLIC_DOWNLOAD_CAPTCHA } from '@/lib/billing'
 import { createRouteHealth, DIRECT, fetchOrderFileWith, type OrderFileDeps } from './order-file'
-import { compactLegacy, courtsOf, filterListPath, legacyRows, legacySearchPath, orderFilePath, parseListPage, type CourtOption, type FilterSearch, type ListPage, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
+import { compactLegacy, dictionaryPaths, filterListPath, legacyRows, legacySearchPath, optionsOf, orderFilePath, parseListPage, type FilterCatalog, type FilterSearch, type ListPage, type PublicCourtType, type RawPublication, type StoredOrder } from '@/core/public-orders'
 
 /**
  * The public library's anonymous JSON API. By the owner's choice it is called DIRECTLY from this machine
@@ -109,11 +109,67 @@ export async function listFilteredPage(f: FilterSearch, page: number): Promise<L
   return p
 }
 
-/** The site's court dictionary for one court type (for the filter form). */
-export async function listCourts(type: FilterSearch['courtType']): Promise<CourtOption[]> {
-  const res = await fetchUpstream(`/publications/courts?claim_type=${encodeURIComponent(type)}`, { timeoutMs: 60_000, background: false })
-  if (!res.ok) await throwUpstreamFailure(res, 'public.sud.uz courts', type, DIRECT_LIST)
-  return courtsOf(await res.json().catch(() => null))
+/** One of the site's dictionaries, as the JSON it sent. */
+async function fetchDictionary(path: string, what: string): Promise<unknown> {
+  const res = await fetchUpstream(path, { timeoutMs: 60_000, background: false })
+  if (!res.ok) await throwUpstreamFailure(res, `public.sud.uz ${what}`, path, DIRECT_LIST)
+  return res.json().catch(() => null)
+}
+
+/** What the filter form can offer for a court type: every dictionary the site has (courts, categories, document types), each read on its own (one that fails does not take the others). Judges: `listJudges`. */
+export async function listFilterCatalog(type: FilterSearch['courtType']): Promise<FilterCatalog> {
+  const out: FilterCatalog = { courts: [], categories: [], documentTypes: [], judges: [], errors: {} }
+  const part = async (key: keyof FilterCatalog['errors'], path: string): Promise<void> => {
+    try {
+      out[key] = optionsOf(await fetchDictionary(path, key))
+    } catch (e) {
+      out.errors[key] = e instanceof Error ? e.message : 'oʻqib boʻlmadi'
+    }
+  }
+  await part('courts', dictionaryPaths.courts(type))
+  await part('categories', dictionaryPaths.categories(type))
+  await part('documentTypes', dictionaryPaths.documentTypes())
+  return out
+}
+
+/** The judges of one court (asked when a court is chosen, not before). */
+export async function listJudges(courtId: string): Promise<FilterCatalog> {
+  const out: FilterCatalog = { courts: [], categories: [], documentTypes: [], judges: [], errors: {} }
+  const path = dictionaryPaths.judges(courtId)
+  if (!path) return out
+  try {
+    out.judges = optionsOf(await fetchDictionary(path, 'judges'))
+  } catch (e) {
+    out.errors.judges = e instanceof Error ? e.message : 'oʻqib boʻlmadi'
+  }
+  return out
+}
+
+/**
+ * The diagnostic: every dictionary and aggregate the filter form uses, asked once, and the SHAPE of each answer (status, top-level type, keys, the first rows trimmed)
+ * as text. The form's readers are tolerant guesses (the sandbox cannot reach the site); this shows what the site really sends, so they can be made exact.
+ */
+export async function probeFilters(type: FilterSearch['courtType']): Promise<string> {
+  const paths = [dictionaryPaths.courts(type), dictionaryPaths.categories(type), dictionaryPaths.documentTypes(), `/publications/count_by_court_type?court_type=${type}`, `/publications/count_by_instance?court_type=${type}`, `/publications/count_by_years?court_type=${type}`]
+  const lines: string[] = [`filter probe ${new Date().toISOString().slice(0, 10)} · ${type}`]
+  for (const path of paths) {
+    try {
+      const res = await fetchUpstream(path, { timeoutMs: 60_000, background: false })
+      const text = await res.text()
+      let shape = ''
+      try {
+        const j = JSON.parse(text) as unknown
+        const first = Array.isArray(j) ? j : j && typeof j === 'object' && Array.isArray((j as { content?: unknown }).content) ? (j as { content: unknown[] }).content : null
+        shape = first ? `list of ${first.length}; first: ${JSON.stringify(first.slice(0, 2)).slice(0, 400)}` : `${Array.isArray(j) ? 'array' : typeof j}; ${JSON.stringify(j).slice(0, 400)}`
+      } catch {
+        shape = `not JSON: ${text.slice(0, 160).replace(/\s+/g, ' ')}`
+      }
+      lines.push(`${res.status} ${path}\n    ${shape}`)
+    } catch (e) {
+      lines.push(`ERR ${path}\n    ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`)
+    }
+  }
+  return lines.join('\n')
 }
 
 /**
