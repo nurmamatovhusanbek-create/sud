@@ -125,6 +125,31 @@ export function OrdersView() {
 
   // a selection belongs to the view it was made in
   useEffect(() => setSel(new Map()), [status, q, court, instance])
+  // …and only to orders that are still to do: one that has been downloaded since (it is `saved` in the fresh list) leaves the selection, so «Tanlanganlarni yuklash (N)» counts what is left
+  useEffect(() => {
+    if (!data || (status !== 'never' && status !== 'gone')) return
+    const done = new Set(data.items.filter((i) => i.state === 'saved').map((i) => i.pdfId.toLowerCase()))
+    if (!done.size) return
+    setSel((m) => {
+      if (![...done].some((k) => m.has(k))) return m
+      const n = new Map(m)
+      for (const k of done) n.delete(k)
+      return n
+    })
+  }, [data, status])
+  // when a job that was started from a selection ends, that selection has been worked through (the orders that failed are in the report under the toolbar, not left ticked)
+  const bulkIds = useRef<string[]>([])
+  const wasRunning = useRef(false)
+  const running = dl.job?.phase === 'running'
+  useEffect(() => {
+    if (wasRunning.current && !running && bulkIds.current.length) {
+      const gone = new Set(bulkIds.current.map((x) => x.toLowerCase()))
+      bulkIds.current = []
+      setSel((m) => (m.size ? new Map([...m].filter(([k]) => !gone.has(k))) : m))
+      setTick((n) => n + 1)
+    }
+    wasRunning.current = running
+  }, [running])
 
   // a page that no longer exists (the list got shorter) falls back to the last one
   const total = data?.total ?? 0
@@ -259,8 +284,10 @@ export function OrdersView() {
    * Orders that cannot be saved are skipped and reported at the end (see the report under the toolbar), never a reason to stop the rest.
    */
   const runBulk = async (list: LibraryItem[]) => {
-    const err = await dl.start(list.map((o) => o.pdfId))
+    const ids = list.map((o) => o.pdfId)
+    const err = await dl.start(ids)
     if (err) toast.error(err)
+    else bulkIds.current = ids
   }
 
   /** Every order in `state` that matches the current filters, across ALL pages (not only the one on screen). */
