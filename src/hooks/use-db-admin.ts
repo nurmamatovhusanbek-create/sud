@@ -7,6 +7,7 @@ import { toast } from '@/lib/notify'
 import { authHeaders, downloadDatabase, privilegedHeaders } from '@/lib/api-client'
 import { fmtInt } from '@/lib/report/model'
 import type { DbStatus } from '@/lib/db-admin'
+import type { DataMap } from '@/lib/data-map'
 
 const unwrap = async <T,>(res: Response): Promise<{ ok: true; data: T } | { ok: false; error: string }> => {
   const j = (await res.json().catch(() => null)) as { ok?: boolean; data?: T; error?: string } | null
@@ -72,4 +73,24 @@ export function useDbAdmin() {
     }
   }
   return { st, busy, download, compact, forget }
+}
+
+/** Settings › Baza › «Kompyuterdagi maʼlumotlar»: everything the app keeps on this computer (counts and sizes; nothing is asked of any site). */
+export function useDataMap() {
+  const [map, setMap] = useState<DataMap | null>(null)
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      try {
+        const r = await unwrap<DataMap>(await fetch('/api/settings/data-map', { headers: authHeaders(), cache: 'no-store' }))
+        if (live && r.ok && r.data.sqlite && r.data.orders && r.data.files) setMap(r.data)
+      } catch {
+        /* the card simply stays empty */
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [])
+  return map
 }
