@@ -1,4 +1,4 @@
-import { parseMultipartFile } from '@/core/public-orders'
+import { inspectEnvelope, parseMultipartFile } from '@/core/public-orders'
 import { CaptchaRefusedError } from './order-file'
 
 /**
@@ -16,7 +16,7 @@ import { CaptchaRefusedError } from './order-file'
  * `document` = a real file of another type (Word, an image, an archive: the order exists, it is just not a PDF); `page` = an error page / JSON (a refusal, not an order).
  */
 export interface Sniffed {
-  kind: 'docx' | 'doc' | 'rtf' | 'image' | 'zip' | 'html' | 'json' | 'empty' | 'text' | 'unknown'
+  kind: 'docx' | 'doc' | 'rtf' | 'image' | 'zip' | 'html' | 'json' | 'empty' | 'text' | 'multipart' | 'unknown'
   document: boolean
   /** words for the person, Uzbek */
   label: string
@@ -36,6 +36,9 @@ export function sniffBytes(b: Uint8Array): Sniffed {
   if (head.startsWith('\xd0\xcf\x11\xe0')) return mk('doc', true, 'Word hujjati (.doc)')
   if (head.startsWith('{\\rtf')) return mk('rtf', true, 'RTF hujjati')
   if (head.startsWith('\x89PNG') || head.startsWith('\xff\xd8\xff') || head.startsWith('GIF8')) return mk('image', true, 'rasm')
+  // the site's multipart envelope that could NOT be opened (cut off on the way, or an unexpected shape): the order may well exist, so this is never «the site has no file»
+  const env = inspectEnvelope(b)
+  if (env) return mk('multipart', false, env.declared !== null && env.start + env.declared > b.length ? `yarim kelgan javob (eʼlon qilingan ${env.declared} bayt, kelgani ${Math.max(0, b.length - env.start)})` : 'oʻqib boʻlmagan konvert (multipart)')
   if (/^\s*<(!doctype|html|\?xml|head|body)/i.test(head)) return mk('html', false, 'veb-sahifa (HTML)')
   if (/^\s*[{[]/.test(head)) return /StorageFileNotFound/i.test(head) ? mk('json', false, 'JSON javob: fayl saytning omborida yoʻq', true) : mk('json', false, 'JSON javob')
   if (/^[\x09\x0a\x0d\x20-\x7e]+$/.test(head) || preview.length > 20) return mk('text', false, 'matn')
@@ -91,6 +94,11 @@ const isPdf = (b: Uint8Array): boolean => Buffer.from(b.subarray(0, 5)).toString
 export function pdfFromUpload(raw: Uint8Array): { bytes: Uint8Array; filename: string | null } {
   const part = parseMultipartFile(raw)
   const bytes = part?.bytes ?? raw
+  if (!part && inspectEnvelope(raw)) {
+    // say what the answer looked like: the next report then tells what is wrong instead of «matn, 124823 bayt»
+    const tail = Buffer.from(raw.subarray(Math.max(0, raw.length - 80))).toString('latin1').replace(/[^\x20-\x7e]/g, '.')
+    console.error(`[orders-file] multipart konvert ochilmadi: ${raw.length} bayt, boshi ${JSON.stringify(Buffer.from(raw.subarray(0, 260)).toString('latin1').replace(/[^\x20-\x7e\r\n]/g, '.'))}, oxiri ${JSON.stringify(tail)}`)
+  }
   if (!isPdf(bytes)) throw new NotPdfError(bytes)
   return { bytes, filename: part?.filename ?? null }
 }

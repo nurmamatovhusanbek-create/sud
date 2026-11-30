@@ -154,26 +154,51 @@ export const daysBetween = (a: string, b: string): number =>
  * Cut the payload out by Content-Length (falling back to the closing boundary).
  */
 export function parseMultipartFile(buf: Uint8Array): { filename: string; bytes: Uint8Array } | null {
-  const text = (from: number, to: number) => Buffer.from(buf.subarray(from, to)).toString('latin1')
-  if (buf.length < 8 || buf[0] !== 0x2d || buf[1] !== 0x2d) return null // not "--"
-  const headEnd = Buffer.from(buf).indexOf('\r\n\r\n')
-  if (headEnd < 0) return null
-  const head = text(0, headEnd)
-  const boundary = head.slice(2, head.indexOf('\r\n'))
-  if (!boundary) return null
-  const start = headEnd + 4
-  const lenMatch = /Content-Length:\s*(\d+)/i.exec(head)
+  const env = inspectEnvelope(buf)
+  if (!env) return null
+  const b = Buffer.from(buf)
   let end = -1
-  if (lenMatch) {
-    const n = Number(lenMatch[1])
-    if (start + n <= buf.length) end = start + n
-  }
+  if (env.declared !== null && env.start + env.declared <= buf.length) end = env.start + env.declared
+  if (end < 0) end = b.indexOf(`${env.eol}--${env.boundary}`, env.start)
   if (end < 0) {
-    end = Buffer.from(buf).indexOf(`\r\n--${boundary}`, start)
-    if (end < 0) return null
+    // the closing boundary never came (a cut-off answer), but a COMPLETE PDF may still be in what did: take it only when it ends with its own end marker
+    const rest = b.subarray(env.start)
+    if (rest.subarray(0, 5).toString('latin1') !== '%PDF-') return null
+    const eof = rest.lastIndexOf('%%EOF')
+    if (eof < 0 || rest.length - eof > 2048) return null
+    end = env.start + eof + 5
   }
-  const nameMatch = /filename="([^"]*)"/i.exec(Buffer.from(buf.subarray(0, headEnd)).toString('utf8'))
-  return { filename: nameMatch ? nameMatch[1] : 'order.pdf', bytes: buf.subarray(start, end) }
+  return { filename: env.filename, bytes: buf.subarray(env.start, end) }
+}
+
+export interface EnvelopeInfo {
+  boundary: string
+  filename: string
+  /** where the payload starts */
+  start: number
+  /** the part's own Content-Length, when it says one */
+  declared: number | null
+  /** the line ending the envelope uses */
+  eol: '\r\n' | '\n'
+}
+
+/** The head of a multipart envelope (the `--boundary` line and the part's headers); null when the bytes are not one. */
+export function inspectEnvelope(buf: Uint8Array): EnvelopeInfo | null {
+  if (buf.length < 8 || buf[0] !== 0x2d || buf[1] !== 0x2d) return null // not "--"
+  const b = Buffer.from(buf)
+  let eol: '\r\n' | '\n' = '\r\n'
+  let headEnd = b.indexOf('\r\n\r\n')
+  if (headEnd < 0) {
+    headEnd = b.indexOf('\n\n')
+    eol = '\n'
+    if (headEnd < 0) return null
+  }
+  const head = b.toString('latin1', 0, headEnd)
+  const boundary = head.slice(2, head.indexOf(eol)).trim()
+  if (!boundary) return null
+  const lenMatch = /Content-Length:\s*(\d+)/i.exec(head)
+  const nameMatch = /filename="([^"]*)"/i.exec(b.toString('utf8', 0, headEnd))
+  return { boundary, filename: nameMatch ? nameMatch[1] : 'order.pdf', start: headEnd + (eol === '\r\n' ? 4 : 2), declared: lenMatch ? Number(lenMatch[1]) : null, eol }
 }
 
 /** A safe download name: the court's filename, made a plain `.pdf`. */

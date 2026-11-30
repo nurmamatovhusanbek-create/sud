@@ -224,3 +224,19 @@ describe('groupProblems', () => {
     expect(g.map((x) => [x.kind, x.items.length])).toEqual([['missing', 2], ['removed', 2], ['other', 1]])
   })
 })
+
+describe('parseMultipartFile — odd envelopes', () => {
+  const pdf = Buffer.from('%PDF-1.7\nbody\n%%EOF\n')
+  const head = (eol: string, len?: number) => `--vdhX${eol}Content-Disposition: form-data; name="file"; filename="x.pdf"${eol}${len !== undefined ? `Content-Length: ${len}${eol}` : ''}${eol}`
+  test('an envelope with bare LF line endings is opened', () => {
+    const r = parseMultipartFile(Buffer.concat([Buffer.from(head('\n', pdf.length)), pdf, Buffer.from('\n--vdhX--\n')]))!
+    expect(Buffer.from(r.bytes).equals(pdf)).toBe(true)
+  })
+  test('a cut-off envelope (no closing boundary, a length that is not reached) still gives a COMPLETE pdf', () => {
+    const r = parseMultipartFile(Buffer.concat([Buffer.from(head('\r\n', pdf.length + 5000)), pdf]))!
+    expect(Buffer.from(r.bytes).toString()).toBe('%PDF-1.7\nbody\n%%EOF')
+  })
+  test('a cut-off envelope whose pdf is itself cut is refused, never half a pdf', () => {
+    expect(parseMultipartFile(Buffer.concat([Buffer.from(head('\r\n', 99999)), Buffer.from('%PDF-1.7\nbod')]))).toBeNull()
+  })
+})

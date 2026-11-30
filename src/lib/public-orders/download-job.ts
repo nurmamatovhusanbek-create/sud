@@ -100,6 +100,9 @@ export function createDownloadJob(deps: JobDeps) {
         if (e instanceof NotPdfError && e.what.document) {
           // the order EXISTS, the site just gives it as another kind of file (Word, an image): never removed, listed with what it is so the person can open it by hand
           bad('other', `${e.message}. Qaror mavjud, lekin PDF emas: public.sud.uz da oching`)
+        } else if (e instanceof NotPdfError && e.what.kind === 'multipart') {
+          // the answer was an envelope that could not be opened (usually cut off on the way): that says nothing about the ORDER, so it stays in the list for a later try
+          bad('other', `${e.message}. Sayt javobi oxirigacha kelmadi yoki oʻqib boʻlmadi; qaror roʻyxatda qoldi, keyinroq qayta urinib koʻring`)
         } else if (e instanceof NotPdfError && e.what.missing) {
           // `StorageFileNotFoundException`: the record exists, the file does not (the site lost it); tried once, never retried
           await deps.purge(id, d.caseNumber).catch(() => {})

@@ -29,3 +29,13 @@ describe('what a non-PDF answer is', () => {
     expect(w.what.document).toBe(true)
   })
 })
+
+describe('an envelope that cannot be opened', () => {
+  const cut = Buffer.from('--vdhX\r\nContent-Disposition: form-data; name="file"; filename="Ижро.pdf"\r\nContent-Length: 90000\r\n\r\n%PDF-1.7 and then nothing', 'utf8')
+  test('is told apart from an error page, and says how much of it came', () => {
+    const w = sniffBytes(cut)
+    expect(w).toMatchObject({ kind: 'multipart', document: false, missing: false })
+    expect(w.label).toContain('yarim kelgan javob')
+    expect(w.label).toContain('90000')
+  })
+})
