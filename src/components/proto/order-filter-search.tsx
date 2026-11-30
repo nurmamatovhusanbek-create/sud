@@ -64,100 +64,117 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const busy = !!s.running
 
   return (
-    <details className="dw-orders-empty" style={{ margin: '0 0 10px', display: 'grid', gap: 8, textAlign: 'left' }} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Saytdan filtr boʻyicha olish</summary>
-      <p className="faint" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '6px 0' }}>
-        public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (har sahifada 100 qator, har 10 soniyada bittasi, eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. Fayllar bu bosqichda yuklanmaydi: yangi qarorlar
-        «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz. HAR kerak emas.
+    <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Saytdan filtr boʻyicha olish</summary>
+      <p className="faint ofs-hint">
+        public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. Fayllar bu bosqichda yuklanmaydi: yangi
+        qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz.
       </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <SelectField value={type} onChange={(v) => setType(v as FilterSearch['courtType'])} ariaLabel="Sud turi">
-          {TYPES.map((t) => (
-            <option key={t.key} value={t.key}>{t.label}</option>
-          ))}
-        </SelectField>
-        {cat && cat.courts.length > 0 ? (
-          <SelectField value={courtId} onChange={setCourtId} ariaLabel="Sud">
-            <option value="">Barcha sudlar</option>
-            {cat.courts.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
+      <div className="ofs-grid">
+        <label className="ofs-field">
+          <span className="ofs-l">Sud turi</span>
+          <SelectField value={type} onChange={(v) => setType(v as FilterSearch['courtType'])} ariaLabel="Sud turi">
+            {TYPES.map((t) => (
+              <option key={t.key} value={t.key}>{t.label}</option>
             ))}
           </SelectField>
-        ) : (
-          <input className="f-search" style={{ width: 300 }} placeholder="Sud ID (ixtiyoriy, uuid)" value={courtId} onChange={(e) => setCourtId(e.target.value.trim())} aria-label="Sud identifikatori" />
-        )}
-        <SelectField value={instance} onChange={setInstance} ariaLabel="Instansiya">
-          {INSTANCES.map((i) => (
-            <option key={i.key} value={i.key}>{i.label}</option>
-          ))}
-        </SelectField>
+        </label>
+        <label className="ofs-field">
+          <span className="ofs-l">Sud</span>
+          {cat && cat.courts.length > 0 ? (
+            <SelectField value={courtId} onChange={setCourtId} ariaLabel="Sud">
+              <option value="">Barcha sudlar</option>
+              {cat.courts.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </SelectField>
+          ) : (
+            <span className="f-search">
+              <input placeholder={cat ? 'Sud ID (uuid), ixtiyoriy' : 'Yuklanmoqda…'} value={courtId} onChange={(e) => setCourtId(e.target.value.trim())} aria-label="Sud identifikatori" disabled={!cat} />
+            </span>
+          )}
+        </label>
+        <label className="ofs-field">
+          <span className="ofs-l">Instansiya</span>
+          <SelectField value={instance} onChange={setInstance} ariaLabel="Instansiya">
+            {INSTANCES.map((i) => (
+              <option key={i.key} value={i.key}>{i.label}</option>
+            ))}
+          </SelectField>
+        </label>
         {cat && cat.categories.length > 0 && (
-          <SelectField value={categoryId} onChange={setCategoryId} ariaLabel="Kategoriya">
-            <option value="">Barcha kategoriyalar</option>
-            {cat.categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </SelectField>
+          <label className="ofs-field">
+            <span className="ofs-l">Kategoriya</span>
+            <SelectField value={categoryId} onChange={setCategoryId} ariaLabel="Kategoriya">
+              <option value="">Barcha kategoriyalar</option>
+              {cat.categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </SelectField>
+          </label>
         )}
         {cat && cat.documentTypes.length > 0 && (
-          <SelectField value={documentTypeId} onChange={setDocumentTypeId} ariaLabel="Hujjat turi">
-            <option value="">Barcha hujjat turlari</option>
-            {cat.documentTypes.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </SelectField>
+          <label className="ofs-field">
+            <span className="ofs-l">Hujjat turi</span>
+            <SelectField value={documentTypeId} onChange={setDocumentTypeId} ariaLabel="Hujjat turi">
+              <option value="">Barcha hujjat turlari</option>
+              {cat.documentTypes.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </SelectField>
+          </label>
         )}
         {courtId && judges && judges.length > 0 && (
-          <SelectField value={judgeId} onChange={setJudgeId} ariaLabel="Sudya">
-            <option value="">Barcha sudyalar</option>
-            {judges.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </SelectField>
+          <label className="ofs-field">
+            <span className="ofs-l">Sudya</span>
+            <SelectField value={judgeId} onChange={setJudgeId} ariaLabel="Sudya">
+              <option value="">Barcha sudyalar</option>
+              {judges.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </SelectField>
+          </label>
         )}
-        <label className="faint" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
-          dan <input type="date" className="f-search" style={{ width: 150 }} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <label className="ofs-field">
+          <span className="ofs-l">Sanadan</span>
+          <span className="f-search"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Boshlanish sanasi" /></span>
         </label>
-        <label className="faint" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
-          gacha <input type="date" className="f-search" style={{ width: 150 }} value={to} onChange={(e) => setTo(e.target.value)} />
+        <label className="ofs-field">
+          <span className="ofs-l">Sanagacha</span>
+          <span className="f-search"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Tugash sanasi" /></span>
         </label>
-        <label className="faint" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12.5 }}>
-          <input type="checkbox" checked={movable} onChange={(e) => setMovable(e.target.checked)} /> koʻchar mulk
-        </label>
+        <div className="ofs-field">
+          <span className="ofs-l">Qoʻshimcha</span>
+          <label className="ofs-check">
+            <input type="checkbox" checked={movable} onChange={(e) => setMovable(e.target.checked)} /> koʻchar mulk
+          </label>
+        </div>
+      </div>
+      {open && !cat && <div className="faint ofs-note">Filtrlar saytdan olinmoqda… (birinchi marta taxminan yarim daqiqa, keyin bir hafta saqlanadi)</div>}
+      {cat && Object.keys(cat.errors).length > 0 && (
+        <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>
+          Saytning baʼzi roʻyxatlarini oʻqib boʻlmadi ({Object.entries(cat.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}). Qidirish baribir ishlaydi: kerakli identifikatorni qoʻlda kiritish mumkin.
+        </div>
+      )}
+      <div className="ofs-actions">
         {busy ? (
-          <button className="btn btn-outline btn-sm" onClick={() => void s.stop()} title="Hozirgi sahifadan keyin toʻxtaydi">
+          <button className="btn btn-outline" onClick={() => void s.stop()} title="Hozirgi sahifadan keyin toʻxtaydi">
             <X />
             <span>Toʻxtatish</span>
           </button>
         ) : (
-          <button className="btn btn-primary btn-sm" onClick={() => void go()}>
+          <button className="btn btn-primary" onClick={() => void go()}>
             <Search />
             <span>Qidirish va qoʻshish</span>
           </button>
         )}
-      </div>
-      {open && !cat && <div className="faint" style={{ fontSize: 12.5 }}>Filtrlar saytdan olinmoqda… (birinchi marta taxminan yarim daqiqa, keyin bir hafta saqlanadi)</div>}
-      {cat && Object.keys(cat.errors).length > 0 && (
-        <div style={{ fontSize: 12.5, color: 'var(--neg-text)' }}>
-          Saytning baʼzi roʻyxatlarini oʻqib boʻlmadi ({Object.entries(cat.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}). Qidirish baribir ishlaydi: kerakli identifikatorni qoʻlda kiritish mumkin.
-        </div>
-      )}
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button className="btn btn-outline btn-xs" disabled={probe.busy} onClick={() => void probe.run(type)} title="Saytning filtr roʻyxatlari qanday tuzilganini koʻrsatadi (diagnostika)">
+        <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type))} title="Saytning filtr roʻyxatlari qanday tuzilganini koʻrsatadi (diagnostika)">
           {probe.busy ? <Loader2 className="spin" /> : null}
-          <span>Filtrlar tuzilishini koʻrsatish</span>
+          <span>{probe.text ? 'Diagnostikani yopish' : 'Filtrlar tuzilishini koʻrsatish'}</span>
         </button>
-        {probe.text && (
-          <button className="btn btn-outline btn-xs" onClick={probe.clear}>
-            Yopish
-          </button>
-        )}
       </div>
-      {probe.text && (
-        <pre className="mono" style={{ fontSize: 11.5, whiteSpace: 'pre-wrap', margin: 0, maxHeight: 260, overflow: 'auto', userSelect: 'all' }}>{probe.text}</pre>
-      )}
       {st && st.phase !== 'idle' && (
-        <div style={{ fontSize: 12.5, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }} role="status">
+        <div className="ofs-status" role="status">
           {busy && <Loader2 className="spin" />}
           <span>
             {busy ? 'Oʻqilmoqda' : st.phase === 'error' ? 'Toʻxtadi' : st.phase === 'stopped' ? 'Toʻxtatildi' : 'Tugadi'}: sahifa {st.page}
@@ -166,12 +183,13 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
           </span>
           {st.note && <span style={{ color: st.phase === 'error' ? 'var(--neg-text)' : undefined }}>{st.note}</span>}
           {!busy && (
-            <button className="btn btn-outline btn-xs" onClick={() => void s.clear()}>
+            <button className="btn btn-outline btn-xs" style={{ marginLeft: 'auto' }} onClick={() => void s.clear()}>
               Yopish
             </button>
           )}
         </div>
       )}
+      {probe.text && <pre className="mono ofs-probe">{probe.text}</pre>}
     </details>
   )
 }
