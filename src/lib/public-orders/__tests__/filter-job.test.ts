@@ -25,6 +25,11 @@ describe('the filter and its URL', () => {
     expect(dictionaryPaths.documentTypes()).toBe('/publications/document_types')
     expect(dictionaryPaths.judges(COURT)).toBe(`/publications/judges/${COURT}`)
     expect(dictionaryPaths.judges('../x')).toBeNull()
+    // they differ by instance: the chosen one is passed on (and only a real one)
+    expect(dictionaryPaths.courts('ECONOMIC', 'APPEAL')).toBe('/publications/courts?claim_type=ECONOMIC&instance=APPEAL')
+    expect(dictionaryPaths.documentTypes('FIRST')).toBe('/publications/document_types?instance=FIRST')
+    expect(dictionaryPaths.judges(COURT, 'CASSATION')).toBe(`/publications/judges/${COURT}?instance=CASSATION`)
+    expect(dictionaryPaths.categories('CIVIL', 'bogus')).toBe('/publications/categories?claim_type=CIVIL')
   })
   test('a dictionary with numeric ids is read too (ids kept as text)', () => {
     expect(courtsOf([{ id: 12, name: { uz: 'Ijara' } }, { id: 3, name: 'Qarz' }, { name: 'no id' }])).toEqual([{ id: '12', name: 'Ijara' }, { id: '3', name: 'Qarz' }].sort((a, b) => a.name.localeCompare(b.name, 'uz')))

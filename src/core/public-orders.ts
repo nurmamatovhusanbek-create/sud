@@ -702,12 +702,17 @@ export function optionsOf(json: unknown): FilterOption[] {
 }
 export const courtsOf = optionsOf
 
-/** Paths of the site's dictionaries (the ids that go into them are checked first). */
+/**
+ * Paths of the site's dictionaries (the ids that go into them are checked first). The site's courts, categories, document types and judges differ by INSTANCE (an
+ * appeal has its own courts and its own kinds of decision), so each takes the instance when one is chosen. The parameter name `instance` is the list's own and
+ * is an unverified guess for the dictionaries: when the site ignores it the lists are simply the whole ones (a superset), never wrong.
+ */
+const withInstance = (path: string, instance?: string): string => (instance && (FILTER_INSTANCES as readonly string[]).includes(instance) ? `${path}${path.includes('?') ? '&' : '?'}instance=${instance}` : path)
 export const dictionaryPaths = {
-  courts: (type: FilterSearch['courtType']): string => `/publications/courts?claim_type=${type}`,
-  categories: (type: FilterSearch['courtType']): string => `/publications/categories?claim_type=${type}`,
-  documentTypes: (): string => '/publications/document_types',
-  judges: (courtId: string): string | null => (DICT_ID_RE.test(courtId) ? `/publications/judges/${courtId}` : null),
+  courts: (type: FilterSearch['courtType'], instance?: string): string => withInstance(`/publications/courts?claim_type=${type}`, instance),
+  categories: (type: FilterSearch['courtType'], instance?: string): string => withInstance(`/publications/categories?claim_type=${type}`, instance),
+  documentTypes: (instance?: string): string => withInstance('/publications/document_types', instance),
+  judges: (courtId: string, instance?: string): string | null => (DICT_ID_RE.test(courtId) ? withInstance(`/publications/judges/${courtId}`, instance) : null),
 }
 
 /** Everything the filter form can offer for a court type (and a court): each part is its own answer, so one that fails leaves the others. */

@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Search, X } from 'lucide-react'
+import { SearchSelect } from '@/components/ui-custom/search-select'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { useFilterCatalog, useFilterProbe, useFilterSearch, useJudges } from '@/hooks/use-filter-search'
@@ -45,15 +46,16 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   })
 
   // the site's dictionaries for the chosen type, read when the panel is opened (never on page load); a new type forgets what was chosen from them
-  const cat = useFilterCatalog(type, open)
-  const judges = useJudges(type, courtId)
+  const cat = useFilterCatalog(type, instance, open)
+  const judges = useJudges(type, instance, courtId)
   const probe = useFilterProbe()
   useEffect(() => {
+    // the lists differ by type AND by instance (an appeal has its own courts and kinds of decision): what was chosen from them is forgotten
     setCourtId('')
     setCategoryId('')
     setDocumentTypeId('')
     setJudgeId('')
-  }, [type])
+  }, [type, instance])
   useEffect(() => setJudgeId(''), [courtId])
 
   const go = async () => {
@@ -66,9 +68,10 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   return (
     <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Saytdan filtr boʻyicha olish</summary>
+      <div className="ofs-body">
       <p className="faint ofs-hint">
         public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. Fayllar bu bosqichda yuklanmaydi: yangi
-        qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz.
+        qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz. Sud, kategoriya, hujjat turi va sudyalar roʻyxati instansiyaga qarab oʻzgaradi: avval instansiyani tanlang.
       </p>
       <div className="ofs-grid">
         <label className="ofs-field">
@@ -80,21 +83,6 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
           </SelectField>
         </label>
         <label className="ofs-field">
-          <span className="ofs-l">Sud</span>
-          {cat && cat.courts.length > 0 ? (
-            <SelectField value={courtId} onChange={setCourtId} ariaLabel="Sud">
-              <option value="">Barcha sudlar</option>
-              {cat.courts.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </SelectField>
-          ) : (
-            <span className="f-search">
-              <input placeholder={cat ? 'Sud ID (uuid), ixtiyoriy' : 'Yuklanmoqda…'} value={courtId} onChange={(e) => setCourtId(e.target.value.trim())} aria-label="Sud identifikatori" disabled={!cat} />
-            </span>
-          )}
-        </label>
-        <label className="ofs-field">
           <span className="ofs-l">Instansiya</span>
           <SelectField value={instance} onChange={setInstance} ariaLabel="Instansiya">
             {INSTANCES.map((i) => (
@@ -102,38 +90,37 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             ))}
           </SelectField>
         </label>
+        <div className="ofs-field">
+          <span className="ofs-l">Sud</span>
+          {cat && cat.courts.length > 0 ? (
+            <SearchSelect value={courtId} onChange={setCourtId} options={cat.courts.map((c) => ({ value: c.id, label: c.name }))} allLabel="Barcha sudlar" ariaLabel="Sud" placeholder="Sud nomini yozing…" />
+          ) : (
+            <span className="f-search">
+              <input placeholder={cat ? 'Sud ID (uuid), ixtiyoriy' : 'Yuklanmoqda…'} value={courtId} onChange={(e) => setCourtId(e.target.value.trim())} aria-label="Sud identifikatori" disabled={!cat} />
+            </span>
+          )}
+        </div>
         {cat && cat.categories.length > 0 && (
-          <label className="ofs-field">
+          <div className="ofs-field">
             <span className="ofs-l">Kategoriya</span>
-            <SelectField value={categoryId} onChange={setCategoryId} ariaLabel="Kategoriya">
-              <option value="">Barcha kategoriyalar</option>
-              {cat.categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </SelectField>
-          </label>
+            <SearchSelect value={categoryId} onChange={setCategoryId} options={cat.categories.map((c) => ({ value: c.id, label: c.name }))} allLabel="Barcha kategoriyalar" ariaLabel="Kategoriya" placeholder="Kategoriyani yozing…" />
+          </div>
         )}
         {cat && cat.documentTypes.length > 0 && (
-          <label className="ofs-field">
+          <div className="ofs-field">
             <span className="ofs-l">Hujjat turi</span>
-            <SelectField value={documentTypeId} onChange={setDocumentTypeId} ariaLabel="Hujjat turi">
-              <option value="">Barcha hujjat turlari</option>
-              {cat.documentTypes.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </SelectField>
-          </label>
+            <SearchSelect value={documentTypeId} onChange={setDocumentTypeId} options={cat.documentTypes.map((c) => ({ value: c.id, label: c.name }))} allLabel="Barcha hujjat turlari" ariaLabel="Hujjat turi" placeholder="Hujjat turini yozing…" />
+          </div>
         )}
-        {courtId && judges && judges.length > 0 && (
-          <label className="ofs-field">
+        {courtId && (
+          <div className="ofs-field">
             <span className="ofs-l">Sudya</span>
-            <SelectField value={judgeId} onChange={setJudgeId} ariaLabel="Sudya">
-              <option value="">Barcha sudyalar</option>
-              {judges.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </SelectField>
-          </label>
+            {judges === null ? (
+              <span className="faint ofs-wait">Sudyalar olinmoqda…</span>
+            ) : (
+              <SearchSelect value={judgeId} onChange={setJudgeId} options={judges.map((c) => ({ value: c.id, label: c.name }))} allLabel="Barcha sudyalar" ariaLabel="Sudya" placeholder="Sudya ismini yozing…" />
+            )}
+          </div>
         )}
         <label className="ofs-field">
           <span className="ofs-l">Sanadan</span>
@@ -153,7 +140,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
       {open && !cat && <div className="faint ofs-note">Filtrlar saytdan olinmoqda… (birinchi marta taxminan yarim daqiqa, keyin bir hafta saqlanadi)</div>}
       {cat && Object.keys(cat.errors).length > 0 && (
         <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>
-          Saytning baʼzi roʻyxatlarini oʻqib boʻlmadi ({Object.entries(cat.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}). Qidirish baribir ishlaydi: kerakli identifikatorni qoʻlda kiritish mumkin.
+          Saytning baʼzi roʻyxatlarini oʻqib boʻlmadi ({Object.entries(cat.errors).map(([k, v]) => `${k}: ${v}`).join(' · ')}). Qidirish baribir ishlaydi: sudning identifikatorini qoʻlda kiritish mumkin.
         </div>
       )}
       <div className="ofs-actions">
@@ -168,10 +155,12 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             <span>Qidirish va qoʻshish</span>
           </button>
         )}
-        <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type))} title="Saytning filtr roʻyxatlari qanday tuzilganini koʻrsatadi (diagnostika)">
-          {probe.busy ? <Loader2 className="spin" /> : null}
-          <span>{probe.text ? 'Diagnostikani yopish' : 'Filtrlar tuzilishini koʻrsatish'}</span>
-        </button>
+        {cat && (Object.keys(cat.errors).length > 0 || cat.courts.length === 0) && (
+          <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type, instance))} title="Saytning roʻyxatlari nega oʻqilmaganini koʻrsatadi (taxminan yarim daqiqa)">
+            {probe.busy ? <Loader2 className="spin" /> : null}
+            <span>{probe.busy ? 'Tekshirilmoqda (~30 soniya)…' : probe.text ? 'Yopish' : 'Nega oʻqilmadi?'}</span>
+          </button>
+        )}
       </div>
       {st && st.phase !== 'idle' && (
         <div className="ofs-status" role="status">
@@ -190,6 +179,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
         </div>
       )}
       {probe.text && <pre className="mono ofs-probe">{probe.text}</pre>}
+      </div>
     </details>
   )
 }

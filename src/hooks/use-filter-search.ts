@@ -60,36 +60,36 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
  * minute because of the pace in front of the site, then it is kept for a week). null while loading; an empty catalog (with `errors`) when the site could not be read,
  * so the form can fall back to typing an id.
  */
-export function useFilterCatalog(type: FilterSearch['courtType'], enabled: boolean): FilterCatalog | null {
+export function useFilterCatalog(type: FilterSearch['courtType'], instance: string, enabled: boolean): FilterCatalog | null {
   const [cat, setCat] = useState<FilterCatalog | null>(null)
   useEffect(() => {
     if (!enabled) return
     let live = true
     setCat(null)
-    void getFilterCatalog(type).then((r) => {
+    void getFilterCatalog(type, instance || undefined).then((r) => {
       if (live) setCat(r.ok ? r.data : { courts: [], categories: [], documentTypes: [], judges: [], errors: { courts: r.error } })
     })
     return () => {
       live = false
     }
-  }, [type, enabled])
+  }, [type, instance, enabled])
   return cat
 }
 
 /** The judges of the chosen court (asked when a court is chosen): null while loading or when no court is chosen, a list otherwise. */
-export function useJudges(type: FilterSearch['courtType'], courtId: string): FilterOption[] | null {
+export function useJudges(type: FilterSearch['courtType'], instance: string, courtId: string): FilterOption[] | null {
   const [judges, setJudges] = useState<FilterOption[] | null>(null)
   useEffect(() => {
     setJudges(null)
     if (!courtId) return
     let live = true
-    void getFilterCatalog(type, courtId).then((r) => {
+    void getFilterCatalog(type, instance || undefined, courtId).then((r) => {
       if (live) setJudges(r.ok ? r.data.judges : [])
     })
     return () => {
       live = false
     }
-  }, [type, courtId])
+  }, [type, instance, courtId])
   return judges
 }
 
@@ -97,9 +97,9 @@ export function useJudges(type: FilterSearch['courtType'], courtId: string): Fil
 export function useFilterProbe() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
-  const run = useCallback(async (type: FilterSearch['courtType']) => {
+  const run = useCallback(async (type: FilterSearch['courtType'], instance: string) => {
     setBusy(true)
-    const r = await probeFilterCatalog(type)
+    const r = await probeFilterCatalog(type, instance || undefined)
     setText(r.ok ? r.data.text : `Xato: ${r.error}`)
     setBusy(false)
   }, [])

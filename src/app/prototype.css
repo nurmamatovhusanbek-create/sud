@@ -1222,6 +1222,7 @@ button.ob2-stat:focus-visible { outline: 2px solid var(--text-1); outline-offset
    option's name is (a native select sizes itself to its longest option: one category name made a whole row of it). Controls are 38 px like the other filter rows. ---- */
 .ofs { display: grid; gap: 14px; margin: 0 0 10px; padding: 14px 16px; text-align: left; }
 .ofs > summary { cursor: pointer; font-weight: 600; }
+.ofs-body { display: grid; gap: 14px; margin-top: 12px; }
 .ofs-hint { font-size: 12.5px; line-height: 1.5; margin: 0; max-width: 90ch; }
 .ofs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 14px; }
 .ofs-field { display: grid; gap: 5px; min-width: 0; align-content: start; }
@@ -1236,3 +1237,25 @@ button.ob2-stat:focus-visible { outline: 2px solid var(--text-1); outline-offset
 .ofs-note { font-size: 12.5px; line-height: 1.5; }
 .ofs-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-radius: var(--radius-md); background: var(--surface-inset); font-size: 12.5px; }
 .ofs-probe { font-size: 11.5px; white-space: pre-wrap; margin: 0; max-height: 260px; overflow: auto; user-select: all; padding: 10px 12px; border-radius: var(--radius-md); background: var(--surface-inset); }
+
+/* ---- ui-custom/search-select: a dropdown with a search box (the long lists of the filter search). The button is a `.f-select` look-alike (inset, 38 px); the panel is a plain surface
+   with a hairline (no glow), as wide as the button or wider when the names are long, its list scrolls. ---- */
+.ss { position: relative; width: 100%; }
+.ss-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 38px; padding: 0 12px 0 14px; border: none; border-radius: var(--radius-md); background: var(--surface-inset); font-family: var(--font-sans); font-size: 13px; font-weight: 500; color: var(--text-1); text-align: left; cursor: pointer; }
+.ss-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-btn[data-empty='true'] span { color: var(--text-2); }
+.ss-btn svg { width: 15px; height: 15px; flex: 0 0 auto; color: var(--text-3); }
+.ss-btn:disabled { opacity: .55; cursor: default; }
+.ss.open .ss-btn, .ss-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring); }
+.ss-pop { position: absolute; z-index: 40; left: 0; top: calc(100% + 6px); width: max(100%, 300px); max-width: min(520px, 88vw); display: grid; gap: 6px; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
+.ss-q { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--surface-inset); }
+.ss-q svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--text-3); }
+.ss-q input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 13px; color: var(--text-1); }
+.ss-list { max-height: 260px; overflow-y: auto; display: grid; gap: 1px; }
+.ss-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: none; border-radius: 8px; background: none; font-family: var(--font-sans); font-size: 13px; color: var(--text-1); text-align: left; cursor: pointer; }
+.ss-opt.on { background: var(--surface-hover); }
+.ss-opt.sel { font-weight: 600; }
+.ss-opt svg { width: 14px; height: 14px; flex: 0 0 auto; }
+.ss-none, .ss-count { padding: 6px 10px; font-size: 12px; color: var(--text-3); }
+.ss-count { padding-top: 0; }
+.ofs-wait { display: flex; align-items: center; height: 38px; padding: 0 14px; font-size: 12.5px; }

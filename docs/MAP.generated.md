@@ -29,7 +29,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/public-orders/fetch` | POST | POST /api/public-orders/fetch | `public-orders/fetch/route.ts` |
 | `/api/public-orders/file` | GET | GET /api/public-orders/file?id=<pdf id>[&name=…] → the order as a PDF. | `public-orders/file/route.ts` |
 | `/api/public-orders/filter-search` | GET (no-rate-limit), POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
-| `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC → courts, categories, document types · ?type=ECONOMIC&court=<id> → that court's judges | `public-orders/filters/route.ts` |
+| `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC[&instance=FIRST] → courts, categories, document types · &court=<id> → that court's judges | `public-orders/filters/route.ts` |
 | `/api/public-orders/hidden` | POST | POST /api/public-orders/hidden { action: 'hide' / 'restore', ids: string[] } | `public-orders/hidden/route.ts` |
 | `/api/public-orders/import-har` | POST | POST /api/public-orders/import-har body: the .har file itself | `public-orders/import-har/route.ts` |
 | `/api/public-orders/import` | POST | POST /api/public-orders/import?id=<pdf id> body: the PDF itself (application/pdf or application/octet-stream) | `public-orders/import/route.ts` |
@@ -107,6 +107,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `rates.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, components/views/watchlist.tsx, lib/enrich.ts, lib/report/model.ts, lib/report/render-ink.ts, +1 | core/__tests__/rates.test.ts |
 | `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/rating/route, +5 |  |
 | `search-mode.ts` | components/shell/command-palette.tsx, components/views/launcher.tsx | core/__tests__/status.test.ts |
+| `search-text.ts` | components/ui-custom/search-select.tsx | core/__tests__/search-text.test.ts |
 | `security-events.ts` | components/views/security-settings.tsx, lib/api-client.ts, server/audit.ts |  |
 | `setup-guide.ts` | components/views/telegram-settings.tsx | core/__tests__/setup-guide.test.ts |
 | `status.ts` | components/company/context-bar.tsx, components/proto/primitives.tsx, components/sections/bills-helpers.ts, components/sections/profile.tsx, lib/report/model.ts | core/__tests__/status.test.ts |
@@ -379,6 +380,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 |---|---|---|
 | `copy-text.tsx` | components/sections/cases.tsx, components/sections/overview.tsx, components/views/orders-view.tsx |  |
 | `list-pagination.tsx` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/views/orders-view.tsx |  |
+| `search-select.tsx` | components/proto/order-filter-search.tsx |  |
 | `select-field.tsx` | components/proto/order-filter-search.tsx, components/ui-custom/list-pagination.tsx |  |
 | `solid-icons.tsx` | components/proto/primitives.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/overview.tsx, components/shell/app-shell.tsx, components/views/launcher.tsx |  |
 | `states.tsx` | components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |  |
