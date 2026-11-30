@@ -647,6 +647,7 @@ async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSea
 export const getFilterSearch = () => filterSearchCall()
 export const startFilterSearch = (filter: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
+export const resumeFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume' }) })
 export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 export async function getFilterCatalog(type: FilterSearch['courtType'], instance?: string, courtId?: string): Promise<ApiResult<FilterCatalog>> {
   try {

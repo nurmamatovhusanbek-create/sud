@@ -182,7 +182,7 @@
 
 /* ---------- 7. surfaces ---------- */
 [data-look='premium'] .p-card, [data-look='premium'] .kpis, [data-look='premium'] .ccards { box-shadow: var(--elev-1); }
-[data-look='premium'] .field, [data-look='premium'] .f-search { background: var(--surface); border: 1px solid var(--border-default); }
+[data-look='premium'] .field, [data-look='premium'] .f-search, [data-look='premium'] .ss-q { background: var(--surface); border: 1px solid var(--border-default); }
 [data-look='premium'] .datecard { background: var(--surface); border: 1px solid var(--border-subtle); box-shadow: var(--elev-1); }
 [data-look='premium'] .datecard.now { background: var(--warn-soft); border-color: var(--warn-line); box-shadow: inset 3px 0 0 var(--warn-solid); }
 [data-look='premium'] .card-h .ico { color: var(--text-3); }

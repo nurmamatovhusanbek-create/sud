@@ -10,12 +10,19 @@ export const runtime = 'nodejs'
  * «Filtr boʻyicha olish» (lib/public-orders/filter-job): the site's own filtered list (court, dates, instance), read page by page into the order records.
  *
  *   GET   → the search's state (phase, page, rows, how many were new)
- *   POST  { action: 'start', filter: { courtType, courtId?, startDate?, endDate?, instance?, movable? } } | { action: 'stop' } | { action: 'clear' }
+ *   POST  { action: 'start', filter: { courtType, courtId?, startDate?, endDate?, instance?, … } } | { action: 'stop' } (PAUSE: at once, the place is kept) | { action: 'resume' } (from the kept page) | { action: 'clear' } (forget it)
  *
  * Starting is a click (nothing starts by itself). The filter is validated: only values the site's list accepts reach its URL. The requests are paced like every other
  * call to the court-orders API, at most 60 pages (6 000 rows) per search.
  */
-export const GET = guard(async () => jsonOk(filterSearch().state()), { rateLimit: false })
+export const GET = guard(
+  async () => {
+    const job = filterSearch()
+    await job.ready() // a search paused before a restart is still there to continue
+    return jsonOk(job.state())
+  },
+  { rateLimit: false },
+)
 
 export const POST = guard(
   async (req) => {
@@ -26,6 +33,11 @@ export const POST = guard(
       /* falls through */
     }
     const job = filterSearch()
+    await job.ready()
+    if (body?.action === 'resume') {
+      const r = job.resume()
+      return r.ok ? jsonOk(job.state()) : jsonFail(r.error, 'bad_request', 409)
+    }
     if (body?.action === 'start') {
       const v = validateFilterSearch(body.filter)
       if (!v.ok) return jsonFail(v.error, 'bad_request', 400)
@@ -40,7 +52,7 @@ export const POST = guard(
       job.clear()
       return jsonOk(job.state())
     }
-    return jsonFail("action 'start' (filter bilan), 'stop' yoki 'clear' kerak", 'bad_request', 400)
+    return jsonFail("action 'start' (filter bilan), 'stop', 'resume' yoki 'clear' kerak", 'bad_request', 400)
   },
   { maxBodyBytes: 16 * 1024 },
 )

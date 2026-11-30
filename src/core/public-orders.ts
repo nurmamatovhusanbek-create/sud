@@ -740,6 +740,8 @@ export interface FilterSearchState {
   total: number | null
   /** why it ended early (a block, a failure, the page cap) */
   note: string
+  /** the page (0-based) a paused / failed / capped search would continue from; null when there is nothing to continue */
+  resumeFrom: number | null
   startedAt: number
   finishedAt: number
 }

@@ -28,7 +28,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/public-orders/download-job` | GET (no-rate-limit), POST | GET → the job's state (phase, progress, the orders that could not be saved and why) | `public-orders/download-job/route.ts` |
 | `/api/public-orders/fetch` | POST | POST /api/public-orders/fetch | `public-orders/fetch/route.ts` |
 | `/api/public-orders/file` | GET | GET /api/public-orders/file?id=<pdf id>[&name=…] → the order as a PDF. | `public-orders/file/route.ts` |
-| `/api/public-orders/filter-search` | GET (no-rate-limit), POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
+| `/api/public-orders/filter-search` | GET, POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
 | `/api/public-orders/filters` | GET, POST | GET ?type=ECONOMIC[&instance=FIRST] → courts, categories, document types · &court=<id> → that court's judges | `public-orders/filters/route.ts` |
 | `/api/public-orders/hidden` | POST | POST /api/public-orders/hidden { action: 'hide' / 'restore', ids: string[] } | `public-orders/hidden/route.ts` |
 | `/api/public-orders/import-har` | POST | POST /api/public-orders/import-har body: the .har file itself | `public-orders/import-har/route.ts` |
@@ -215,7 +215,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `pretenzia/render.ts` | api/pretenzia/generate/route, lib/pretenzia/fill.server.ts | lib/pretenzia/__tests__/script.test.ts |
 | `print.ts` | components/sections/bills.tsx, components/sections/cases.tsx, components/views/doc-editor.tsx, lib/report/doc.ts, lib/report/generate.ts, lib/report/render-ink.ts, lib/report/render.ts | lib/__tests__/print-look.test.ts, lib/report/__tests__/xss.test.ts |
 | `public-orders/company-job.ts` | api/presence/route, api/public-orders/fetch/route, api/public-orders/orders/route, api/public-orders/status/route | lib/public-orders/__tests__/company-job.test.ts |
-| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/filter-cache.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/pdf-store.ts, lib/public-orders/purged-store.ts, lib/public-orders/store.ts | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
+| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/filter-cache.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/pdf-store.ts, lib/public-orders/purged-store.ts, +1 | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
 | `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route |  |
 | `public-orders/download-job.ts` | api/public-orders/download-job/route, lib/public-orders/download-job-real.ts | lib/public-orders/__tests__/download-job.test.ts |
 | `public-orders/engine.ts` | api/public-orders/fetch/route, lib/public-orders/company-job.ts | lib/public-orders/__tests__/engine.test.ts |

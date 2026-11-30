@@ -1251,6 +1251,11 @@ button.ob2-stat:focus-visible { outline: 2px solid var(--text-1); outline-offset
 .ss-q { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--surface-inset); }
 .ss-q svg { width: 14px; height: 14px; flex: 0 0 auto; color: var(--text-3); }
 .ss-q input { flex: 1; min-width: 0; border: none; background: none; outline: none; font-size: 13px; color: var(--text-1); }
+/* like every search field (.f-search): the WRAPPER shows the focus, never the bare input (the global :focus-visible halo + radius made a pill around the text) */
+.ss-q input:focus-visible { box-shadow: none; border-radius: 0; }
+.ss-q:focus-within { box-shadow: 0 0 0 3px var(--accent-ring); }
+.ss-btn:focus-visible { border-radius: var(--radius-md); } /* the global focus rule would shrink the radius to the small one */
+.ss-opt:focus-visible { box-shadow: none; border-radius: 8px; background: var(--surface-hover); }
 .ss-list { max-height: 260px; overflow-y: auto; display: grid; gap: 1px; }
 .ss-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: none; border-radius: 8px; background: none; font-family: var(--font-sans); font-size: 13px; color: var(--text-1); text-align: left; cursor: pointer; }
 .ss-opt.on { background: var(--surface-hover); }

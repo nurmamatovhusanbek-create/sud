@@ -25,12 +25,12 @@ const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36',
 }
 
-async function fetchUpstream(path: string, opts: { timeoutMs: number; background: boolean }): Promise<Response> {
+async function fetchUpstream(path: string, opts: { timeoutMs: number; background: boolean; signal?: AbortSignal }): Promise<Response> {
   const url = BASE + path
   if (DIRECT_LIST) assertNotWafBlocked() // the firewall already refused us: do not make it worse
-  await ordersPace(opts.background ? 'background' : 'interactive') // one request every few seconds, however many are waiting
+  await ordersPace(opts.background ? 'background' : 'interactive', opts.signal) // one request every few seconds, however many are waiting (an aborted caller leaves the queue)
   if (DIRECT_LIST) assertNotWafBlocked() // …and it may have been refused while this one waited
-  if (DIRECT_LIST) return chainFetch(url, { headers: HEADERS, signal: AbortSignal.timeout(opts.timeoutMs) })
+  if (DIRECT_LIST) return chainFetch(url, { headers: HEADERS, signal: opts.signal ? AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), opts.signal]) : AbortSignal.timeout(opts.timeoutMs) })
   return fetchViaWorkers(url, {
     originKey: 'adolatapi1.sud.uz',
     headers: HEADERS,
@@ -101,8 +101,8 @@ export async function searchCase(caseNumber: string, courtType: PublicCourtType,
 }
 
 /** One page of the site's FILTERED list (court, dates, instance): the same anonymous call the site's own form makes, paced like every other request to this API. */
-export async function listFilteredPage(f: FilterSearch, page: number): Promise<ListPage> {
-  const res = await fetchUpstream(filterListPath(f, page), { timeoutMs: 150_000, background: true })
+export async function listFilteredPage(f: FilterSearch, page: number, signal?: AbortSignal): Promise<ListPage> {
+  const res = await fetchUpstream(filterListPath(f, page), { timeoutMs: 150_000, background: true, signal })
   if (!res.ok) await throwUpstreamFailure(res, 'public.sud.uz list', `${f.courtType} sahifa ${page + 1}`, DIRECT_LIST)
   const p = parseListPage(await res.json().catch(() => null))
   if (!p) throw new Error('public.sud.uz list: unexpected response shape')

@@ -7,12 +7,19 @@
  */
 
 import { useEffect, useState } from 'react'
-import { Loader2, Search, X } from 'lucide-react'
+import { Loader2, Pause, Play, Search } from 'lucide-react'
 import { SearchSelect } from '@/components/ui-custom/search-select'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { useFilterCatalog, useFilterProbe, useFilterSearch, useJudges } from '@/hooks/use-filter-search'
 import { FILTER_MAX_PAGES, type FilterSearch } from '@/core/public-orders'
+
+/** a saved search in a few words (what the person will recognise) */
+function describeFilter(f: FilterSearch): string {
+  const type = TYPES.find((t) => t.key === f.courtType)?.label ?? f.courtType
+  const bits = [type, f.instance ? (INSTANCES.find((i) => i.key === f.instance)?.label ?? f.instance) : '', f.startDate || f.endDate ? `${f.startDate ?? '…'} – ${f.endDate ?? '…'}` : '', f.courtId ? 'tanlangan sud' : '', f.categoryId ? 'kategoriya' : '', f.documentTypeId ? 'hujjat turi' : '', f.judgeId ? 'sudya' : '', f.movable ? 'koʻchar mulk' : '']
+  return bits.filter(Boolean).join(' · ')
+}
 
 const TYPES: Array<{ key: FilterSearch['courtType']; label: string }> = [
   { key: 'ECONOMIC', label: 'Iqtisodiy' },
@@ -64,14 +71,21 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   }
   const st = s.state
   const busy = !!s.running
+  // a paused, cut-off or capped search keeps its place on the server (even across a restart)
+  const resumable = !busy && !!st && st.resumeFrom !== null
+  const goOn = async () => {
+    const err = await s.resume()
+    if (err) toast.error(err)
+  }
 
   return (
     <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Saytdan filtr boʻyicha olish</summary>
       <div className="ofs-body">
       <p className="faint ofs-hint">
-        public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. Fayllar bu bosqichda yuklanmaydi: yangi
-        qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz. Sud, kategoriya, hujjat turi va sudyalar roʻyxati instansiyaga qarab oʻzgaradi: avval instansiyani tanlang.
+        public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, bir yurishda eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. «Pauza» darhol
+        toʻxtatadi, «Davom ettirish» toʻxtagan sahifadan davom etadi (dastur oʻchsa ham joy saqlanadi). Fayllar bu bosqichda yuklanmaydi: yangi qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz.
+        Sud, kategoriya, hujjat turi va sudyalar roʻyxati instansiyaga qarab oʻzgaradi: avval instansiyani tanlang.
       </p>
       <div className="ofs-grid">
         <label className="ofs-field">
@@ -145,15 +159,23 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
       )}
       <div className="ofs-actions">
         {busy ? (
-          <button className="btn btn-outline" onClick={() => void s.stop()} title="Hozirgi sahifadan keyin toʻxtaydi">
-            <X />
-            <span>Toʻxtatish</span>
+          <button className="btn btn-outline" onClick={() => void s.stop()} title="Darhol toʻxtaydi; oʻqilgani saqlanadi va keyin shu sahifadan davom ettirish mumkin">
+            <Pause />
+            <span>Pauza</span>
           </button>
         ) : (
-          <button className="btn btn-primary" onClick={() => void go()}>
-            <Search />
-            <span>Qidirish va qoʻshish</span>
-          </button>
+          <>
+            {resumable && (
+              <button className="btn btn-primary" onClick={() => void goOn()} title="Toʻxtagan joyidan davom etadi; oʻqilgan sahifalar qayta soʻralmaydi">
+                <Play />
+                <span>Davom ettirish ({(st?.resumeFrom ?? 0) + 1}-sahifadan)</span>
+              </button>
+            )}
+            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} onClick={() => void go()} title={resumable ? 'Yangi qidiruvni boshidan boshlaydi; saqlangan joy unutiladi' : undefined}>
+              <Search />
+              <span>{resumable ? 'Yangi qidiruv' : 'Qidirish va qoʻshish'}</span>
+            </button>
+          </>
         )}
         {cat && (Object.keys(cat.errors).length > 0 || cat.courts.length === 0) && (
           <button className="btn btn-ghost btn-xs" disabled={probe.busy} onClick={() => (probe.text ? probe.clear() : void probe.run(type, instance))} title="Saytning roʻyxatlari nega oʻqilmaganini koʻrsatadi (taxminan yarim daqiqa)">
@@ -166,14 +188,15 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
         <div className="ofs-status" role="status">
           {busy && <Loader2 className="spin" />}
           <span>
-            {busy ? 'Oʻqilmoqda' : st.phase === 'error' ? 'Toʻxtadi' : st.phase === 'stopped' ? 'Toʻxtatildi' : 'Tugadi'}: sahifa {st.page}
+            {busy ? 'Oʻqilmoqda' : st.phase === 'error' ? 'Xato' : st.phase === 'stopped' ? 'Pauzada' : resumable ? 'Toʻxtadi' : 'Tugadi'}: {st.page} sahifa oʻqildi
             {st.pages ? `/${st.pages}` : ''} · {st.rows}
             {st.total ? `/${st.total}` : ''} qator · <b>{st.added} ta yangi</b>
           </span>
+          {resumable && st.filter && <span className="faint">Saqlangan qidiruv: {describeFilter(st.filter)}</span>}
           {st.note && <span style={{ color: st.phase === 'error' ? 'var(--neg-text)' : undefined }}>{st.note}</span>}
           {!busy && (
             <button className="btn btn-outline btn-xs" style={{ marginLeft: 'auto' }} onClick={() => void s.clear()}>
-              Yopish
+              {resumable ? 'Unutish' : 'Yopish'}
             </button>
           )}
         </div>

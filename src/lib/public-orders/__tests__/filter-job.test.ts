@@ -1,7 +1,7 @@
 /** The filtered search job and the pure parts it stands on (no network). */
 import { describe, expect, test } from 'bun:test'
 import { courtsOf, dictionaryPaths, FILTER_MAX_PAGES, filterListPath, parseListPage, validateFilterSearch, type FilterSearch, type ListPage, type RawPublication, type StoredOrder } from '@/core/public-orders'
-import { createFilterSearch } from '../filter-job'
+import { createFilterSearch, type FilterResume } from '../filter-job'
 
 const COURT = '0bd0e2f9-7f04-4af4-ac10-c6fd9f6d0241'
 const row = (n: number): RawPublication => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, case_number: `4-1001-2401/${n}`, instance: 'FIRST', result: 'FULFILLED', pdf: { id: `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`, name: 'x', size: 10 } })
@@ -49,21 +49,30 @@ describe('the filter and its URL', () => {
   })
 })
 
-function rig(pages: Array<ListPage | Error>, known: string[] = []) {
+function rig(pages: Array<ListPage | Error>, known: string[] = [], saved: FilterResume | null = null) {
   const stored: StoredOrder[] = []
   const asked: number[] = []
+  const disk: { v: FilterResume | null } = { v: saved }
+  const gate: { hold: ((signal: AbortSignal) => Promise<void>) | null } = { hold: null }
   const job = createFilterSearch({
-    page: async (_f, p) => {
+    page: async (_f, p, signal) => {
       asked.push(p)
+      if (gate.hold) await gate.hold(signal)
       const r = pages[p] ?? page(0, 0)
       if (r instanceof Error) throw r
       return r
     },
     known: async () => new Set(known),
     store: async (o) => void stored.push(...o),
+    save: async (r) => void (disk.v = r),
+    load: async () => disk.v,
   })
-  return { job, stored, asked }
+  return { job, stored, asked, disk, gate }
 }
+
+/** a request that never answers until it is aborted (like a paced or slow one) */
+const hang = (signal: AbortSignal): Promise<void> =>
+  new Promise((_res, rej) => signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')), { once: true }))
 
 describe('the job', () => {
   test('pages until a short page, stores the new records once, counts what was new', async () => {
@@ -71,9 +80,10 @@ describe('the job', () => {
     r.job.start(F)
     await r.job.settled()
     expect(r.asked).toEqual([0, 1, 2])
-    expect(r.job.state()).toMatchObject({ phase: 'done', page: 3, rows: 230, added: 229 })
+    expect(r.job.state()).toMatchObject({ phase: 'done', page: 3, rows: 230, added: 229, resumeFrom: null })
     expect(r.stored).toHaveLength(229)
     expect(r.stored[0]).toMatchObject({ courtType: 'ECONOMIC', instance: 'FIRST' })
+    expect(r.disk.v).toBeNull() // reached the end: nothing to continue
   })
   test('the site’s own total decides the last page', async () => {
     const r = rig([page(0, 100, { totalElements: 200, totalPages: 2 }), page(100, 100, { totalElements: 200, totalPages: 2 }), page(200, 100)])
@@ -82,28 +92,89 @@ describe('the job', () => {
     expect(r.asked).toEqual([0, 1])
     expect(r.job.state()).toMatchObject({ total: 200, pages: 2, rows: 200 })
   })
-  test('never more than the page cap, and it says so', async () => {
-    const r = rig(Array.from({ length: FILTER_MAX_PAGES + 5 }, (_, i) => page(i * 100, 100)))
+  test('never more than the page cap per run: it stops, says so, and can be continued', async () => {
+    const r = rig(Array.from({ length: FILTER_MAX_PAGES * 2 + 5 }, (_, i) => page(i * 100, 100)))
     r.job.start(F)
     await r.job.settled()
     expect(r.asked).toHaveLength(FILTER_MAX_PAGES)
-    expect(r.job.state().note).toContain('toraytiring')
+    expect(r.job.state().note).toContain('Davom ettirish')
+    expect(r.job.state().resumeFrom).toBe(FILTER_MAX_PAGES)
+    expect(r.job.resume().ok).toBe(true)
+    await r.job.settled()
+    expect(r.asked).toHaveLength(FILTER_MAX_PAGES * 2) // 60 more, from where it left
+    expect(r.asked[FILTER_MAX_PAGES]).toBe(FILTER_MAX_PAGES)
   })
-  test('a failure ends it with the reason, and what was stored stays', async () => {
-    const r = rig([page(0, 100), new Error('public.sud.uz firewall blokladi')])
+  test('a failure ends it with the reason, what was stored stays, and the failed page is the one to retry', async () => {
+    const pages: Array<ListPage | Error> = [page(0, 100), new Error('public.sud.uz firewall blokladi'), page(200, 30)]
+    const r = rig(pages)
     r.job.start(F)
     await r.job.settled()
-    expect(r.job.state()).toMatchObject({ phase: 'error', note: 'public.sud.uz firewall blokladi', added: 100 })
+    expect(r.job.state()).toMatchObject({ phase: 'error', note: 'public.sud.uz firewall blokladi', added: 100, resumeFrom: 1 })
     expect(r.stored).toHaveLength(100)
+    pages[1] = page(100, 100)
+    expect(r.job.resume().ok).toBe(true)
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1, 1, 2])
+    expect(r.job.state()).toMatchObject({ phase: 'done', rows: 230, added: 230, resumeFrom: null })
   })
-  test('one at a time; stop ends it after the page in flight; clear resets', async () => {
+  test('one at a time; clear resets', async () => {
     const r = rig([page(0, 100), page(100, 100), page(200, 100)])
+    r.gate.hold = hang
     expect(r.job.start(F).ok).toBe(true)
     expect(r.job.start(F).ok).toBe(false)
+    expect(r.job.resume().ok).toBe(false)
     r.job.stop()
     await r.job.settled()
-    expect(r.job.state().phase).toBe('stopped')
     r.job.clear()
     expect(r.job.state().phase).toBe('idle')
+    expect(r.job.resume().ok).toBe(false)
+  })
+})
+
+describe('pause and continue', () => {
+  test('pause cancels the request in flight at once, keeps the place, and continuing finishes the job', async () => {
+    const r = rig([page(0, 100), page(100, 100), page(200, 30)])
+    r.job.start(F)
+    await r.job.settled().then(() => undefined, () => undefined)
+    // (the first run read everything: start another one that hangs on page 1)
+    const r2 = rig([page(0, 100), page(100, 100), page(200, 30)])
+    let calls = 0
+    r2.gate.hold = (signal) => (++calls === 2 ? hang(signal) : Promise.resolve())
+    r2.job.start(F)
+    while (calls < 2) await new Promise((res) => setTimeout(res, 1))
+    r2.job.stop()
+    await r2.job.settled()
+    expect(r2.job.state()).toMatchObject({ phase: 'stopped', rows: 100, added: 100, resumeFrom: 1, page: 1 })
+    expect(r2.disk.v).toMatchObject({ next: 1, rows: 100, added: 100 })
+    r2.gate.hold = null
+    expect(r2.job.resume().ok).toBe(true)
+    await r2.job.settled()
+    expect(r2.asked).toEqual([0, 1, 1, 2])
+    expect(r2.job.state()).toMatchObject({ phase: 'done', rows: 230, added: 230, resumeFrom: null })
+    expect(r2.disk.v).toBeNull()
+  })
+  test('already stored records are not stored twice when a page is read again', async () => {
+    const r = rig([page(0, 100), page(100, 30)], [row(0).id!, row(1).id!])
+    r.job.start(F)
+    await r.job.settled()
+    expect(r.stored).toHaveLength(128)
+  })
+  test('a search paused before a restart is found again and can be continued', async () => {
+    const saved: FilterResume = { filter: F, next: 2, rows: 200, added: 150, total: 230, pages: 3, startedAt: 5 }
+    const r = rig([page(0, 100), page(100, 100), page(200, 30)], [], saved)
+    await r.job.ready()
+    expect(r.job.state()).toMatchObject({ phase: 'stopped', resumeFrom: 2, rows: 200, added: 150, filter: F })
+    expect(r.job.resume().ok).toBe(true)
+    await r.job.settled()
+    expect(r.asked).toEqual([2])
+    expect(r.job.state()).toMatchObject({ phase: 'done', rows: 230, added: 180, resumeFrom: null })
+  })
+  test('a new search forgets the old place', async () => {
+    const r = rig([page(0, 30)], [], { filter: F, next: 7, rows: 700, added: 1, total: null, pages: null, startedAt: 1 })
+    await r.job.ready()
+    r.job.start({ courtType: 'CIVIL' })
+    await r.job.settled()
+    expect(r.asked).toEqual([0])
+    expect(r.job.state()).toMatchObject({ phase: 'done', rows: 30, resumeFrom: null })
   })
 })
