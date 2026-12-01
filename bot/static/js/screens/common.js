@@ -21,7 +21,7 @@ export const ALL_TABS = [
   { value: 'bills', label: 'Toʻlovlar', icon: 'bill', needs: 'bills', bar: false },
   { value: 'orders', label: 'Qarorlar', icon: 'order', needs: 'orders' },
   { value: 'companies', label: 'Kompaniya', title: 'Kompaniyalar', icon: 'company', needs: 'companies' },
-  { value: 'account', label: 'Boshqaruv', icon: 'gear', needs: '' },
+  { value: 'account', label: 'Boshqaruv', icon: 'gear', needs: '', bar: false },
 ]
 /** the tabs this person may open */
 export const tabsFor = () => ALL_TABS.filter((t) => t.bar !== false && (!t.needs || can(t.needs)))

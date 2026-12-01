@@ -23,7 +23,7 @@ function mountTabBar() {
   if (!bar) return
   onRoute((r) => {
     const tabs = tabsFor()
-    bar.replaceChildren(...TabBar(tabs, r.name === 'home' ? (tabs.some((t) => t.value === r.tab) ? r.tab : tabs[0].value) : null, (tab) => go({ name: 'home', tab })))
+    bar.replaceChildren(...TabBar(tabs, r.name === 'home' ? (tabs.some((t) => t.value === r.tab) ? r.tab : tabs[0].value) : null, (tab) => go({ name: 'home', tab }), { icon: 'search', label: 'Qidirish', onClick: () => go({ name: 'search', q: '' }) }))
   })
 }
 
@@ -39,7 +39,8 @@ export function mountShell(headEl) {
   watchScroll()
   const lead = h('span', { class: 'shell-lead' })
   const title = h('h1', { class: 'shell-title' }, '')
-  const searchBtn = h('button', { type: 'button', class: 'shell-search', 'aria-label': 'Qidirish', on: { click: () => go({ name: 'search', q: '' }) } }, icon('search', 20))
+  // the search is the bottom bar's main action now; the bar's right side is the settings («Boshqaruv») door
+  const acctBtn = h('button', { type: 'button', class: 'shell-search', 'aria-label': 'Boshqaruv', on: { click: () => go({ name: 'home', tab: 'account' }) } }, icon('gear', 20))
   // the fullscreen switch: only where the Telegram client can do it (Bot API 8.0+, phones); the icon follows the state the client reports
   const fs = telegram.can.fullscreen ? IconButton({ name: 'expand', label: 'Toʻliq ekran', onClick: () => telegram.toggleFullscreen() }) : null
   if (fs) {
@@ -55,9 +56,9 @@ export function mountShell(headEl) {
     lead.replaceChildren(home
       ? h('button', { type: 'button', class: 'brand', 'aria-label': 'Bosh sahifa', on: { click: () => go({ name: 'home', tab: tabs[0].value }) } }, logo(26))
       : h('button', { type: 'button', class: 'shell-back', 'aria-label': 'Orqaga', on: { click: back } }, icon('back', 20)))
-    searchBtn.classList.toggle('hidden', r.name === 'search')
+    acctBtn.classList.toggle('hidden', home && r.tab === 'account')
   })
-  headEl.append(h('div', { class: 'shell-bar' }, lead, title, searchBtn, fs))
+  headEl.append(h('div', { class: 'shell-bar' }, lead, title, acctBtn, fs))
   document.body.append(h('div', { class: 'loadbar', 'aria-hidden': 'true' }))
 }
 
