@@ -21,6 +21,8 @@ export interface ScheduleConfig {
   /** optional daily hours (`HH:MM`, this computer's clock) the schedule may start a run in; both empty = any time. `from > to` crosses midnight (22:00–07:00). */
   dailyFrom: string
   dailyTo: string
+  /** after the app is (re)started the schedule goes on by itself (true), or waits for a click («Hozir boshlash», «Yoqish», «Saqlash») before its first run (false, the default: opening the app never starts downloads) */
+  resumeOnLaunch: boolean
   /** optional: only this court type / instance (as in Qarorlar's filters) */
   courtType: '' | PublicCourtType
   instance: '' | 'FIRST' | 'APPEAL' | 'CASSATION' | 'INSPECTION'
@@ -32,7 +34,7 @@ export const TIME_UP_NOTE = 'Jadval vaqti tugadi'
 /** what one order takes: the captcha session (about 3-6 s), the download, the loader's 2 s gap and the 4 s rest after it; the job's own estimate uses the same sum */
 export const SECONDS_PER_ORDER = 12
 
-export const DEFAULT_SCHEDULE: ScheduleConfig = { enabled: false, perRun: 400, maxRunMinutes: 120, restMinutes: 30, dailyFrom: '', dailyTo: '', courtType: '', instance: '' }
+export const DEFAULT_SCHEDULE: ScheduleConfig = { enabled: false, perRun: 400, maxRunMinutes: 120, restMinutes: 30, dailyFrom: '', dailyTo: '', resumeOnLaunch: false, courtType: '', instance: '' }
 
 export const SCHEDULE_PRESETS: Array<{ key: string; label: string; hint: string; perRun: number; maxRunMinutes: number; restMinutes: number }> = [
   { key: 'careful', label: 'Ehtiyotkor', hint: 'sayt tez bloklasa', perRun: 250, maxRunMinutes: 90, restMinutes: 45 },
@@ -74,7 +76,7 @@ export function validateSchedule(raw: unknown): { ok: true; value: ScheduleConfi
   if (court !== '' && !(PUBLIC_COURT_TYPES as readonly string[]).includes(court)) return { ok: false, error: 'Sud turi notoʻgʻri' }
   const instance = typeof r.instance === 'string' ? r.instance : ''
   if (!INSTANCES.includes(instance)) return { ok: false, error: 'Instansiya notoʻgʻri' }
-  return { ok: true, value: { enabled: r.enabled === true, perRun, maxRunMinutes, restMinutes, dailyFrom: from, dailyTo: to, courtType: court as ScheduleConfig['courtType'], instance: instance as ScheduleConfig['instance'] } }
+  return { ok: true, value: { enabled: r.enabled === true, perRun, maxRunMinutes, restMinutes, dailyFrom: from, dailyTo: to, resumeOnLaunch: r.resumeOnLaunch === true, courtType: court as ScheduleConfig['courtType'], instance: instance as ScheduleConfig['instance'] } }
 }
 
 const minutesOf = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5))

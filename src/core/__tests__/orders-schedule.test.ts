@@ -9,6 +9,9 @@ describe('validateSchedule', () => {
   })
   test('numbers as text are read; out-of-range and odd hours are refused', () => {
     expect(validateSchedule({ ...DEFAULT_SCHEDULE, perRun: '300', restMinutes: '45' })).toMatchObject({ ok: true, value: { perRun: 300, restMinutes: 45 } })
+    expect(DEFAULT_SCHEDULE.resumeOnLaunch).toBe(false) // opening the app never starts downloads by itself
+    expect(validateSchedule({ ...DEFAULT_SCHEDULE, resumeOnLaunch: true })).toMatchObject({ ok: true, value: { resumeOnLaunch: true } })
+    expect(validateSchedule({ ...DEFAULT_SCHEDULE, resumeOnLaunch: 'yes' })).toMatchObject({ ok: true, value: { resumeOnLaunch: false } })
     for (const bad of [{ perRun: 5 }, { perRun: 99999 }, { maxRunMinutes: 1 }, { restMinutes: 0 }, { dailyFrom: '22:00' }, { dailyFrom: '25:00', dailyTo: '07:00' }, { dailyFrom: '08:00', dailyTo: '08:00' }, { courtType: 'X' }, { instance: 'Y' }]) {
       expect(validateSchedule({ ...DEFAULT_SCHEDULE, ...bad }).ok).toBe(false)
     }

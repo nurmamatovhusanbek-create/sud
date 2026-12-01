@@ -45,6 +45,8 @@ export function createSchedule(deps: ScheduleDeps) {
   let ownRun = false
   let ticking = false
   let lastCheck = 0
+  /** the app was just started: with `resumeOnLaunch` off, no run begins until a click releases it (opening the app never starts downloads by itself) */
+  let hold = true
 
   const ready: Promise<void> = deps
     .load()
@@ -125,6 +127,12 @@ export function createSchedule(deps: ScheduleDeps) {
         st.note = 'Qoʻlda yuklash ketmoqda: tugagach jadval davom etadi'
         return
       }
+      if (hold && !cfg.resumeOnLaunch) {
+        st.phase = 'waiting'
+        st.nextRunAt = 0
+        st.note = 'Ilova yangi ochildi: jadval yoqilgan, lekin oʻzi boshlamaydi. «Hozir boshlash» ni bosing (yoki «Ilova ochilganda ham davom etsin» ni belgilang)'
+        return
+      }
       if (t < st.restUntil) {
         st.phase = 'resting'
         const w = dailyWindow(cfg, dateOf(st.restUntil))
@@ -176,9 +184,12 @@ export function createSchedule(deps: ScheduleDeps) {
     tick,
     state: (): ScheduleState => ({ ...st, last: st.last ? { ...st.last } : null }),
     /** is the schedule keeping the app busy (on, and not finished or blocked)? */
-    active: (): boolean => st.phase === 'running' || st.phase === 'resting' || (st.phase === 'waiting' && deps.config().enabled),
+    active: (): boolean => st.phase === 'running' || st.phase === 'resting' || (st.phase === 'waiting' && deps.config().enabled && !(hold && !deps.config().resumeOnLaunch)),
+    /** a click (starting it, saving its settings) releases the launch hold */
+    release: (): void => void (hold = false),
     /** end the rest: the next run may start at the next tick */
     async runNow(): Promise<void> {
+      hold = false
       if (st.phase === 'resting' || st.phase === 'waiting' || st.phase === 'finished') {
         st.restUntil = 0
         lastCheck = 0
@@ -189,6 +200,7 @@ export function createSchedule(deps: ScheduleDeps) {
     /** after a block: forget the bad runs and the failed list, and start again */
     async reset(): Promise<void> {
       if (ownRun) return
+      hold = false // a click
       st.badRuns = 0
       st.restUntil = 0
       st.phase = deps.config().enabled ? 'waiting' : 'off'

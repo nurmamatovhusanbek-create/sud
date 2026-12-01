@@ -10,7 +10,7 @@ const jobState = (over: Partial<JobState> = {}): JobState => ({ phase: 'done', t
 
 function rig(cfg: Partial<ScheduleConfig> = {}, total = 1000) {
   let t = Date.UTC(2026, 0, 5, 12, 0, 0) // a Monday noon, UTC; tests that use the daily hours pass `date`
-  const config: ScheduleConfig = { ...DEFAULT_SCHEDULE, enabled: true, perRun: 5, maxRunMinutes: 60, restMinutes: 30, ...cfg }
+  const config: ScheduleConfig = { ...DEFAULT_SCHEDULE, enabled: true, resumeOnLaunch: true, perRun: 5, maxRunMinutes: 60, restMinutes: 30, ...cfg }
   const started: Array<{ ids: string[]; until: number }> = []
   const box = { running: false, st: jobState(), next: 0, total, saved: null as { state: ScheduleState; failed: Record<string, number> } | null }
   const job: ScheduleJob = {
@@ -186,7 +186,7 @@ describe('the schedule', () => {
 
   test('a restart keeps the rest and the counters; a run cannot have survived it', async () => {
     const saved: ScheduleState = { phase: 'running', note: '', runStartedAt: 5, runUntil: 9, restUntil: 0, nextRunAt: 0, runs: 3, okTotal: 120, badRuns: 1, last: null, pending: 40, skipped: 0 }
-    const cfg: ScheduleConfig = { ...DEFAULT_SCHEDULE, enabled: true, perRun: 2 }
+    const cfg: ScheduleConfig = { ...DEFAULT_SCHEDULE, enabled: true, resumeOnLaunch: true, perRun: 2 }
     const started: string[][] = []
     const s = createSchedule({
       config: () => cfg,
@@ -202,3 +202,38 @@ describe('the schedule', () => {
     expect(started).toHaveLength(1)
   })
 })
+
+describe('opening the app never starts downloads by itself', () => {
+  test('a schedule that was left switched on does not begin a run after a start until a click releases it', async () => {
+    const r = rig({ resumeOnLaunch: false })
+    await r.s.tick()
+    await r.s.tick()
+    expect(r.started).toHaveLength(0)
+    expect(r.s.state().phase).toBe('waiting')
+    expect(r.s.state().note).toContain('Ilova yangi ochildi')
+    expect(r.s.active()).toBe(false) // it does not keep the app alive while it waits for a click
+    await r.s.runNow() // «Hozir boshlash»
+    await r.s.tick()
+    expect(r.started).toHaveLength(1)
+    // …and the next runs after the rest need no click
+    r.endRun({ ok: 5 })
+    await r.s.tick()
+    r.at(31 * MIN)
+    await r.s.tick()
+    expect(r.started).toHaveLength(2)
+  })
+  test('saving the settings (switching it on) is a click: it releases the hold', async () => {
+    const r = rig({ resumeOnLaunch: false })
+    await r.s.tick()
+    expect(r.started).toHaveLength(0)
+    r.s.release()
+    await r.s.tick()
+    expect(r.started).toHaveLength(1)
+  })
+  test('with «continue on launch» ticked, a schedule left on goes on at once, as before', async () => {
+    const r = rig({ resumeOnLaunch: true })
+    await r.s.tick()
+    expect(r.started).toHaveLength(1)
+  })
+})
+

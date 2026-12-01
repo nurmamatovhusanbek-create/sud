@@ -70,6 +70,7 @@ export function schedule(): Sched {
 export async function saveScheduleConfig(config: ScheduleConfig): Promise<void> {
   slot().config = config
   const sch = schedule()
+  sch.release() // saving the settings is a click: switching it on starts it
   writeFile(config, sch.state(), readFile().failed)
   await sch.tick() // switching on / off takes effect now, not after the next tick
 }

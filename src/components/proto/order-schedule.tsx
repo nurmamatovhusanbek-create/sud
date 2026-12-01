@@ -104,6 +104,11 @@ export function OrderSchedule() {
           </label>
         </div>
 
+        <label className="faint ofs-hint" style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+          <input type="checkbox" checked={draft.resumeOnLaunch} onChange={(e) => set('resumeOnLaunch', e.target.checked)} />
+          Ilova ochilganda ham oʻzi davom etsin (belgilanmasa, ilova ochilgach jadval «Hozir boshlash» bosilguncha kutadi)
+        </label>
+
         <div className="faint ofs-hint">
           Taxmin ({'≈'}{SECONDS_PER_ORDER} soniya har bir qaror uchun): bir yurish {'≈'}{est.runMinutes} daqiqa ({est.perRunReal} ta), sutkasiga {'≈'}{est.perDay} ta
           {st?.pending ? ` · yuklanmagan ${st.pending} ta ≈ ${est.runs} yurish, ${hours(est.totalHours)}` : ''}.
