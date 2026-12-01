@@ -6,7 +6,7 @@
  *   --ramp-*        the neutral spine (light: ground blues; dark: the same names, slate). A step that the system has no colour for repeats its neighbour.
  *   --brand*        the accent: a FILL that white text sits on (--brand), the version for blue TEXT (--brand-ink), a soft tint and its line
  *   --hero*         the big blue field (the hero card, the first tile) and what is written on it
- *   --signal-*      green and red (done / paid, lost / overdue); there is no other hue
+ *   --signal-*      green, red and amber (done / paid, lost / overdue, in between); there is no other hue
  *   --tint-*        the two stronger tints (selected states, the back tile of the tilted icon pair)
  *   --glass-*, --shadow-*, --sheen, --edge-lit   depth: shadows carry the blue (never black in light), dark goes black because there is nothing to tint
  */
@@ -52,6 +52,10 @@
   --signal-negative-ink: #a51b23;
   --signal-negative-soft: #fde4e4;
   --signal-negative-line: rgba(196, 35, 44, 0.3);
+  --signal-warning: #d98a00; /* amber: a state that is neither done nor lost (partly satisfied, suspended, postponed) */
+  --signal-warning-ink: #8a5300;
+  --signal-warning-soft: #fff1d1;
+  --signal-warning-line: rgba(217, 138, 0, 0.4);
 
   --white: #ffffff;
   --line-1: var(--ramp-150);
@@ -122,6 +126,10 @@
   --signal-negative-ink: #ff9a9a;
   --signal-negative-soft: #3a2228;
   --signal-negative-line: rgba(255, 154, 154, 0.3);
+  --signal-warning: #d9930a;
+  --signal-warning-ink: #ffc766;
+  --signal-warning-soft: #3a2d12;
+  --signal-warning-line: rgba(255, 199, 102, 0.32);
 
   --line-1: var(--ramp-150);
   --line-2: var(--ramp-200);

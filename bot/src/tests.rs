@@ -1217,7 +1217,7 @@ mod orders {
         let sent = sh.outbox.captured();
         assert_eq!(sent.len(), 1);
         let t = &sent[0].text;
-        assert!(t.contains("<b>3</b> ta yuklangan") && t.contains("<b>Birinchi instansiya</b> · qanoatlantirildi") && t.contains("<b>Apellyatsiya 1</b> · rad etildi") && t.contains("<b>Apellyatsiya 2</b> · qanoatlantirildi"), "{t}");
+        assert!(t.contains("<b>3</b> ta yuklangan") && t.contains("<b>Birinchi instansiya</b> · Qanoatlantirildi") && t.contains("<b>Apellyatsiya 1</b> · Rad etildi") && t.contains("<b>Apellyatsiya 2</b> · Qanoatlantirildi"), "{t}");
         let kb = sent[0].markup.clone().unwrap();
         let ids: Vec<String> = kb["inline_keyboard"].as_array().unwrap().iter().map(|r| r[0]["callback_data"].as_str().unwrap().to_string()).collect();
         assert_eq!(ids, vec![format!("o:{PDF_FIRST}"), format!("o:{PDF_APPEAL}"), format!("o:{PDF_APPEAL2}")]);
@@ -1358,7 +1358,7 @@ mod orders {
         let sent = sh.outbox.captured();
         let t = &sent[0].text;
         assert!(t.contains("<b>2</b> ta qaror: 1 ta yuklangan, 1 ta yuklanmagan"), "{t}");
-        assert!(t.contains("<b>Birinchi instansiya</b> · qanoatlantirildi") && t.contains("<b>Apellyatsiya</b> · rad etildi") && t.contains("⏳ <i>PDF hali yuklanmagan</i>"), "{t}");
+        assert!(t.contains("<b>Birinchi instansiya</b> · Qanoatlantirildi") && t.contains("<b>Apellyatsiya</b> · Rad etildi") && t.contains("⏳ <i>PDF hali yuklanmagan</i>"), "{t}");
         assert_eq!(t.matches("yuklanmagan").count(), 2, "the header and the one order: {t}");
         // the saved one opens its PDF; the other asks the app to download it
         let kb = sent[0].markup.clone().unwrap().to_string();
@@ -1394,7 +1394,7 @@ mod orders {
         assert_eq!(st, StatusCode::OK);
         let rows = j["orders"]["rows"].as_array().unwrap();
         assert_eq!(rows.iter().map(|r| r["instanceWord"].as_str().unwrap()).collect::<Vec<_>>(), vec!["Birinchi instansiya", "Apellyatsiya", "Apellyatsiya"]);
-        assert_eq!(rows[0]["resultWord"], "qanoatlantirildi");
+        assert_eq!(rows[0]["resultWord"], "Qanoatlantirildi");
         assert!(rows.iter().all(|r| r["saved"] == true && r["pdfId"].as_str().unwrap().len() == 36 && r["name"].as_str().unwrap().ends_with(".pdf")));
         // a case checked with no order says when; a never-checked one says nothing
         let (_, c) = get(&sh, &format!("/api/orders?case={CHECKED_CASE}"), Some(&me)).await;

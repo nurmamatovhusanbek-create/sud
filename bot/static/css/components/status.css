@@ -3,6 +3,7 @@
 .status { --s-solid: var(--status-info-solid); --s-soft: var(--status-info-soft); --s-text: var(--status-info-text); --s-line: var(--status-info-line);
   display: inline-flex; align-items: center; gap: var(--space-2); padding: 3px var(--space-3); border: var(--border-width) solid var(--s-line); border-radius: var(--radius-pill); background: var(--s-soft); color: var(--s-text); font-size: var(--text-sm); }
 .status--done { --s-solid: var(--status-positive-solid); --s-soft: var(--status-positive-soft); --s-text: var(--status-positive-text); --s-line: var(--status-positive-line); }
+.status--hold { --s-solid: var(--status-warning-solid); --s-soft: var(--status-warning-soft); --s-text: var(--status-warning-text); --s-line: var(--status-warning-line); }
 .status--bad { --s-solid: var(--status-negative-solid); --s-soft: var(--status-negative-soft); --s-text: var(--status-negative-text); --s-line: var(--status-negative-line); }
 .status--void { --s-solid: var(--status-neutral-solid); --s-soft: var(--status-neutral-soft); --s-text: var(--status-neutral-text); --s-line: var(--status-neutral-line); }
 

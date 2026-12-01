@@ -217,16 +217,16 @@ pub struct Outcome {
 }
 
 pub const OUTCOMES: [Outcome; 10] = [
-    Outcome { key: "fulfilled", word: "qanoatlantirildi", tone: "done" },
-    Outcome { key: "partial", word: "qisman qanoatlantirildi", tone: "hold" },
-    Outcome { key: "rejected", word: "rad etildi", tone: "bad" },
-    Outcome { key: "unchanged", word: "oʻzgarishsiz qoldirildi", tone: "void" },
-    Outcome { key: "changed", word: "oʻzgartirildi", tone: "live" },
-    Outcome { key: "cancelled", word: "bekor qilindi", tone: "void" },
-    Outcome { key: "returned", word: "qaytarildi", tone: "void" },
-    Outcome { key: "unconsidered", word: "koʻrmasdan qoldirildi", tone: "void" },
-    Outcome { key: "joined", word: "birlashtirildi", tone: "void" },
-    Outcome { key: "ended", word: "tugatildi", tone: "void" },
+    Outcome { key: "fulfilled", word: "Qanoatlantirildi", tone: "done" },
+    Outcome { key: "partial", word: "Qisman qanoatlantirildi", tone: "hold" },
+    Outcome { key: "rejected", word: "Rad etildi", tone: "bad" },
+    Outcome { key: "unchanged", word: "Oʻzgarishsiz qoldirildi", tone: "void" },
+    Outcome { key: "changed", word: "Oʻzgartirildi", tone: "live" },
+    Outcome { key: "cancelled", word: "Bekor qilindi", tone: "void" },
+    Outcome { key: "returned", word: "Qaytarildi", tone: "void" },
+    Outcome { key: "unconsidered", word: "Koʻrmasdan qoldirildi", tone: "void" },
+    Outcome { key: "joined", word: "Birlashtirildi", tone: "void" },
+    Outcome { key: "ended", word: "Tugatildi", tone: "void" },
 ];
 
 /// The outcome a result stands for, from the site's enum (`FULFILLED`, `CASSATION_UNCHANGED`) or from the court's own words in either script («Даъво рад этилди»); None for a
@@ -306,7 +306,9 @@ pub fn result_word(r: &str) -> String {
                 }.to_string())
                 .filter(|w| !w.is_empty())
                 .collect();
-            words.join(" ")
+            let joined = words.join(" ");
+            let mut cs = joined.chars();
+            cs.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + cs.as_str())
         }
     }
 }
@@ -587,7 +589,7 @@ mod tests {
             }
         }
         // the word and the colour belong to the outcome, not to the spelling
-        assert_eq!(outcome("Даъво рад этилди").map(|o| (o.word, o.tone)), Some(("rad etildi", "bad")));
+        assert_eq!(outcome("Даъво рад этилди").map(|o| (o.word, o.tone)), Some(("Rad etildi", "bad")));
         assert_eq!(outcome("REFUSED"), outcome("рад этилди"));
     }
 
@@ -606,13 +608,13 @@ mod tests {
         assert_eq!(instance_word("FIRST"), "Birinchi instansiya");
         assert_eq!(instance_word("inspection"), "Taftish");
         assert_eq!(instance_word("???"), "Qaror");
-        assert_eq!(result_word("PARTIALLY_FULFILLED"), "qisman qanoatlantirildi");
-        assert_eq!(result_word("CASSATION_REJECTED"), "rad etildi", "the instance is shown on its own, not inside the outcome");
-        assert_eq!(result_word("REJECTED"), "rad etildi");
-        assert_eq!(result_word("SOMETHING_ODD"), "something odd", "an unknown word is left as it is");
-        assert_eq!(result_word("CASSATION_UNCHANGED"), "oʻzgarishsiz qoldirildi");
-        assert_eq!(result_word("JOINED_TO_OTHER_CASE"), "birlashtirildi");
-        assert_eq!(result_word("CASSATION_CANCELLED"), "bekor qilindi");
+        assert_eq!(result_word("PARTIALLY_FULFILLED"), "Qisman qanoatlantirildi");
+        assert_eq!(result_word("CASSATION_REJECTED"), "Rad etildi", "the instance is shown on its own, not inside the outcome");
+        assert_eq!(result_word("REJECTED"), "Rad etildi");
+        assert_eq!(result_word("SOMETHING_ODD"), "Something odd", "an unknown word is left as it is (first letter capital)");
+        assert_eq!(result_word("CASSATION_UNCHANGED"), "Oʻzgarishsiz qoldirildi");
+        assert_eq!(result_word("JOINED_TO_OTHER_CASE"), "Birlashtirildi");
+        assert_eq!(result_word("CASSATION_CANCELLED"), "Bekor qilindi");
         assert_eq!(result_word(""), "");
         assert_eq!(size_label(412 * 1024), "412 KB");
         assert_eq!(size_label(10), "1 KB");
@@ -624,7 +626,7 @@ mod tests {
         let v = sorted(vec![o("b", "2-1004-2603/8020", "APPEAL", "REFUSED"), o("a", "2-1004-2603/8020", "FIRST", "FULFILLED")]);
         assert_eq!(v[0].instance, "FIRST", "first instance first");
         let t = list_text("<code>2-1004-2603/8020</code>", &v, false, 10);
-        assert!(t.contains("<b>2</b> ta yuklangan") && t.contains("<b>Birinchi instansiya</b> · qanoatlantirildi") && t.contains("<b>Apellyatsiya</b> · rad etildi") && t.contains("Andijon iqtisodiy sudi · J. J."), "{t}");
+        assert!(t.contains("<b>2</b> ta yuklangan") && t.contains("<b>Birinchi instansiya</b> · Qanoatlantirildi") && t.contains("<b>Apellyatsiya</b> · Rad etildi") && t.contains("Andijon iqtisodiy sudi · J. J."), "{t}");
         let k = keyboard(&v, 10).to_string();
         assert!(k.contains("o:pdf-a") && k.contains("o:pdf-b") && k.contains("412 KB"), "{k}");
         for r in keyboard(&v, 10)["inline_keyboard"].as_array().unwrap() {
@@ -660,7 +662,7 @@ mod tests {
         let both = keyboard(&v, 10).to_string();
         assert!(both.contains("2-1004-2603/8021 · Birinchi instansiya") && both.contains("2-1004-2603/8020 · Apellyatsiya 2"), "{both}");
         let t = list_text("x", &mine, false, 10);
-        assert!(t.contains("<b>Apellyatsiya 1</b> · rad etildi") && t.contains("<b>Apellyatsiya 2</b> · qanoatlantirildi"), "{t}");
+        assert!(t.contains("<b>Apellyatsiya 1</b> · Rad etildi") && t.contains("<b>Apellyatsiya 2</b> · Qanoatlantirildi"), "{t}");
     }
 
     #[test]

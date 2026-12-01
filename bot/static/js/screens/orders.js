@@ -17,10 +17,8 @@ export const partiesText = (o) => (o.parties || []).slice(0, 2).map((p) => `${p.
 /** one order as a list row; `withCase` puts the case number first (lists across cases), otherwise the instance is the title (inside one case) */
 export function orderRow(o, { withCase = true } = {}) {
   // downloaded or not is a small round mark on the icon (a tick / a down arrow), not a word or a pill: a pill takes a third of a narrow phone's row and wraps everything else
-  // the result is ONE word per outcome with its colour as a small dot (every spelling of «rad etildi» is the same dot and the same word)
-  const result = o.resultWord ? [h('span', { class: `odot status--${o.resultTone || 'void'}`, 'aria-hidden': 'true' }, h('span', { class: `dot dot--${o.resultTone || 'void'}` })), o.resultWord] : null
-  const bits = [withCase ? o.instanceWord : '', result, o.saved ? o.sizeLabel : ''].filter(Boolean)
-  const sub = bits.flatMap((b, i) => (i ? [' · ', b] : [b]))
+  // the result is ONE word per outcome («Rad etildi» whatever the spelling) in plain text: the colour is for the order's own screen, not for the list
+  const sub = [withCase ? o.instanceWord : '', o.resultWord, o.saved ? o.sizeLabel : ''].filter(Boolean).join(' · ')
   return Row({
     icon: 'order', plain: !withCase, badge: o.saved ? { icon: 'check', tone: 'good', label: 'Yuklangan' } : { icon: 'download', tone: 'mute', label: 'Yuklanmagan' }, title: withCase ? o.caseNumber : o.instanceWord,
     sub, sub2: partiesText(o) || d(o.court) || undefined,

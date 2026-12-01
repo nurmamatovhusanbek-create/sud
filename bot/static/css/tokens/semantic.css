@@ -7,7 +7,7 @@
  *   text       --text-1 (body) · --text-2 (secondary) · --text-3 (hint) · --text-inverse (on --accent)
  *   lines      --border-subtle · --border-default · --border-strong · --border-focus
  *   action     --brand (links, focus, the current tab) · --accent / --accent-contrast (the high-emphasis fill: primary button, chosen chip)
- *   status     --status-{positive|negative|info|neutral}-{solid|soft|text|line}
+ *   status     --status-{positive|negative|warning|info|neutral}-{solid|soft|text|line}
  */
 :root {
   --bg-canvas: var(--canvas);
@@ -44,6 +44,10 @@
   --status-negative-soft: var(--signal-negative-soft);
   --status-negative-text: var(--signal-negative-ink);
   --status-negative-line: var(--signal-negative-line);
+  --status-warning-solid: var(--signal-warning);
+  --status-warning-soft: var(--signal-warning-soft);
+  --status-warning-text: var(--signal-warning-ink);
+  --status-warning-line: var(--signal-warning-line);
   --status-info-solid: var(--brand);
   --status-info-soft: var(--brand-soft);
   --status-info-text: var(--brand-ink);

@@ -16,7 +16,7 @@ describe('every spelling of a result is one outcome', () => {
     })
   }
   test('the word and the colour belong to the outcome', () => {
-    expect(outcomeOf('Даъво рад этилди')).toEqual({ key: 'rejected', word: 'rad etildi', tone: 'bad' })
+    expect(outcomeOf('Даъво рад этилди')).toEqual({ key: 'rejected', word: 'Rad etildi', tone: 'bad' })
     expect(outcomeOf('REFUSED')).toBe(outcomeOf('рад этилди'))
     expect(Object.values(OUTCOMES).every((o) => ['done', 'hold', 'bad', 'live', 'void'].includes(o.tone))).toBe(true)
   })
