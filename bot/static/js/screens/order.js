@@ -8,6 +8,7 @@ import { can } from '../core/me.js'
 import { dmy } from '../core/format.js'
 import { d } from '../core/text.js'
 import { courtName, TopBar } from './common.js'
+import { OutcomePill } from '../ui/status.js'
 import { orderRow } from './orders.js'
 
 /**
@@ -57,9 +58,9 @@ export async function orderScreen(route, { signal }) {
     : (!can('ask') ? h('p', { class: 'muted small hint' }, 'Sud saytidan yuklashni soʻrash sizga ochilmagan.') : Action({ label: 'Yuklash', busy: 'Soʻralmoqda…', run: async () => { const r = await api.ordersDownload(o.pdfId, { signal }); if (r.status === 'queued' || r.status === 'joined' || r.status === 'recent') watchDownload(o, signal); return { message: r.message, again: r.status === 'saved' || r.status === 'full' || r.status === 'too_many' || r.status === 'not_linked' } } }))
   return h('div', { class: 'screen stack' },
     TopBar(Button({ label: 'Ish ›', size: 'small', onClick: () => go({ name: 'case', key: o.caseNumber }) })),
-    Hero({ caption: `${o.instanceWord} · ${courtName(o.courtType)} ish`, id: o.caseNumber, line: o.resultWord || 'Natija maʼlum emas' }),
+    Hero({ caption: `${o.instanceWord} · ${courtName(o.courtType)} ish`, id: o.caseNumber }, h('div', { class: 'screen__status' }, o.resultWord ? OutcomePill(o.resultTone, o.resultWord) : h('span', { class: 'hero__line' }, 'Natija maʼlum emas'))),
     Card({ title: o.saved ? 'Qaror fayli' : 'Qaror topilgan, fayl yuklanmagan' },
-      Kv('Sud', d(o.court)), Kv('Sudya', d(o.judge)), Kv('Turkum', d(o.category)), Kv('Natija', o.resultWord),
+      Kv('Sud', d(o.court)), Kv('Sudya', d(o.judge)), Kv('Turkum', d(o.category)),
       o.saved && Kv('Hajmi', o.sizeLabel, { raw: true }), o.saved && o.savedAt > 1e11 && Kv('Yuklangan', dmy(o.savedAt), { raw: true }),
       action),
     o.parties?.length > 0 && Card({ title: 'Tomonlar' }, ...o.parties.map((p) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, p.roleWord),

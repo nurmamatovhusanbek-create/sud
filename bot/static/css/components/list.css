@@ -50,3 +50,6 @@
   .pager__btn { width: 34px; }
   .pager__size { padding: 0 var(--space-6) 0 var(--space-2); }
 }
+
+/* the outcome of an order in a list line: a small dot in the outcome's colour before its word (the dot shape repeats the meaning, like a status) */
+.odot { display: inline-flex; vertical-align: middle; margin-right: 5px; }

@@ -1410,7 +1410,8 @@ mod orders {
         assert_eq!(all["orders"]["years"], json!([{ "value": 25, "count": 8 }]));
         assert_eq!(all["orders"]["courts"], json!({ "economic": 8 }));
         let chips = all["orders"]["results"].as_array().unwrap();
-        assert!(chips.iter().all(|c| c["value"].as_str().unwrap().chars().all(|ch| ch.is_ascii_uppercase() || ch == '_') && !c["word"].as_str().unwrap().is_empty()));
+        // a chip is an OUTCOME (every spelling of one result is one chip), with its word and its colour; the filter takes its key
+        assert!(chips.iter().all(|c| c["value"].as_str().unwrap().chars().all(|ch| ch.is_ascii_lowercase() || ch == '_') && !c["word"].as_str().unwrap().is_empty() && !c["tone"].as_str().unwrap().is_empty()), "{chips:?}");
         assert_eq!(chips.iter().map(|c| c["count"].as_i64().unwrap()).sum::<i64>(), 8 - all["orders"]["rows"].as_array().unwrap().iter().filter(|r| r["result"] == "").count() as i64 - 0, "every order with a result is counted once");
         // the facets of the filter selects: instances (stored enum, the word in Uzbek) and companies (each with how many orders its cases have)
         let inst = all["orders"]["instances"].as_array().unwrap();

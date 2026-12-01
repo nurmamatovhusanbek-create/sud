@@ -426,7 +426,7 @@ impl Shared {
         let q_judge = without(&|c| c.judge.clear());
         let q_party = without(&|c| c.party.clear());
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
-        let mut results: BTreeMap<String, usize> = BTreeMap::new();
+        let mut results: BTreeMap<String, usize> = BTreeMap::new(); // by OUTCOME key (every spelling of «rad etildi» is one), else by the raw value
         let mut instances: BTreeMap<String, usize> = BTreeMap::new();
         let mut years: BTreeMap<u32, usize> = BTreeMap::new();
         let (mut saved, mut unsaved) = (0usize, 0usize);
@@ -435,7 +435,7 @@ impl Shared {
                 *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
             }
             if q_result.matches(o) && !o.result.is_empty() {
-                *results.entry(o.result.to_uppercase()).or_default() += 1;
+                *results.entry(orders::outcome(&o.result).map_or_else(|| o.result.to_uppercase(), |g| g.key.to_string())).or_default() += 1;
             }
             if q_inst.matches(o) && !o.instance.is_empty() {
                 *instances.entry(o.instance.to_lowercase()).or_default() += 1;
@@ -467,11 +467,16 @@ impl Shared {
         let rows: Vec<&Order> = all.iter().filter(|o| q.matches(o)).collect();
         let mut years: Vec<(u32, usize)> = years.into_iter().collect();
         years.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        let results_json: Vec<serde_json::Value> = {
+            let mut v: Vec<_> = results.into_iter().collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            v.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::result_word(&k), "tone": orders::outcome(&k).map_or("void", |g| g.tone), "count": n })).collect()
+        };
         Ok(serde_json::json!({
             "total": rows.len(), "saved": saved, "unsaved": unsaved, "allCompanies": all_companies,
             "years": years.into_iter().map(|(y, n)| serde_json::json!({ "value": y, "count": n })).collect::<Vec<_>>(),
             "courts": courts,
-            "results": results.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::result_word(&k), "count": n })).collect::<Vec<_>>(),
+            "results": results_json,
             "instances": instances.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::instance_word(&k), "count": n })).collect::<Vec<_>>(),
             "courtNames": values(court_names), "categories": values(categories), "judges": values(judges), "parties": party_list,
             "companies": by_company,

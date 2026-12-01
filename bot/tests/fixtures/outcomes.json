@@ -1,0 +1,13 @@
+{
+  "rejected": ["REFUSED", "CASSATION_REFUSED", "APPEAL_REJECTED", "REJECTED", "DISMISSED", "rad etildi", "Rad etildi", "Даъво рад этилди", "рад этилди", "Daʼvo rad etildi", "Даъво қаноатлантирилмади", "Daʼvo qanoatlantirilmadi", "NOT_SATISFIED"],
+  "fulfilled": ["FULFILLED", "qanoatlantirildi", "Даъво қаноатлантирилди", "Daʼvo qanoatlantirildi", "SATISFIED"],
+  "partial": ["PARTIALLY_FULFILLED", "qisman qanoatlantirildi", "Даъво қисман қаноатлантирилди"],
+  "unchanged": ["CASSATION_UNCHANGED", "APPEAL_UNCHANGED", "ўзгаришсиз қолдирилди", "oʻzgarishsiz qoldirildi"],
+  "changed": ["CASSATION_CHANGED", "ўзгартирилди"],
+  "cancelled": ["CASSATION_CANCELLED", "CANCELED", "бекор қилинди", "bekor qilindi"],
+  "returned": ["RETURNED", "қайтарилди", "qaytarildi"],
+  "unconsidered": ["UNCONSIDERED", "кўрмасдан қолдирилди", "koʻrmasdan qoldirildi"],
+  "joined": ["JOINED_TO_OTHER_CASE", "бирлаштирилди", "birlashtirildi"],
+  "ended": ["CASE_ENDED", "ТУГАТИЛДИ", "tugatildi"],
+  "none": ["", "SOMETHING_ODD", "1234"]
+}

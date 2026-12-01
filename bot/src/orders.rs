@@ -206,8 +206,68 @@ pub fn instance_rank(i: &str) -> u8 {
     }
 }
 
-/// the court's decision, in words; an unknown value is put together word by word (never shown in English)
+/// ONE outcome of an order, whatever the spelling it came in: `REFUSED`, `CASSATION_REFUSED`, «Даъво рад этилди» and «rad etildi» are all «rad etildi». The word is shown, the tone
+/// colours it (the Mini App's status kinds: `done` green, `bad` rose, `hold` half-filled blue, `live` blue ring, `void` grey), and the key is what the Qarorlar filter sends back.
+/// The instance (kassatsiya, apellyatsiya) is NOT part of the outcome: the order shows it on its own.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Outcome {
+    pub key: &'static str,
+    pub word: &'static str,
+    pub tone: &'static str,
+}
+
+pub const OUTCOMES: [Outcome; 10] = [
+    Outcome { key: "fulfilled", word: "qanoatlantirildi", tone: "done" },
+    Outcome { key: "partial", word: "qisman qanoatlantirildi", tone: "hold" },
+    Outcome { key: "rejected", word: "rad etildi", tone: "bad" },
+    Outcome { key: "unchanged", word: "oʻzgarishsiz qoldirildi", tone: "void" },
+    Outcome { key: "changed", word: "oʻzgartirildi", tone: "live" },
+    Outcome { key: "cancelled", word: "bekor qilindi", tone: "void" },
+    Outcome { key: "returned", word: "qaytarildi", tone: "void" },
+    Outcome { key: "unconsidered", word: "koʻrmasdan qoldirildi", tone: "void" },
+    Outcome { key: "joined", word: "birlashtirildi", tone: "void" },
+    Outcome { key: "ended", word: "tugatildi", tone: "void" },
+];
+
+/// The outcome a result stands for, from the site's enum (`FULFILLED`, `CASSATION_UNCHANGED`) or from the court's own words in either script («Даъво рад этилди»); None for a
+/// value nobody has taught us (it is then shown as it is). The same rules, in the same order, as the Mini App's `core/outcome.js` (both are tested against one table).
+pub fn outcome(r: &str) -> Option<&'static Outcome> {
+    let t = crate::translit::to_latin(r).to_lowercase().replace('_', " ");
+    if t.trim().is_empty() {
+        return None;
+    }
+    let has = |s: &str| t.contains(s);
+    let key = if has("qisman") || has("partial") {
+        "partial"
+    } else if has("qanoatlantirilma") || has("not satisf") || has("not fulfil") || has("rad et") || has("rad qil") || has("refus") || has("reject") || has("dismiss") {
+        "rejected"
+    } else if has("qanoatlantir") || has("fulfil") || has("satisf") {
+        "fulfilled"
+    } else if has("zgarishsiz") || has("unchanged") {
+        "unchanged"
+    } else if has("zgartir") || has("changed") {
+        "changed"
+    } else if has("bekor") || has("cancel") {
+        "cancelled"
+    } else if has("qaytar") || has("return") {
+        "returned"
+    } else if has("rmasdan") || has("unconsidered") {
+        "unconsidered"
+    } else if has("birlashtir") || has("joined") {
+        "joined"
+    } else if has("tugat") || has("ended") || has("terminat") || has("stopped") {
+        "ended"
+    } else {
+        return None;
+    };
+    OUTCOMES.iter().find(|o| o.key == key)
+}
+
+/// the court's decision, in words: the outcome's one word when it is a known outcome; an unknown value is put together word by word (never shown in English)
 pub fn result_word(r: &str) -> String {
+    if let Some(o) = outcome(r) {
+        return o.word.to_string();
+    }
     match r.to_uppercase().as_str() {
         "FULFILLED" => "qanoatlantirildi".into(),
         "PARTIALLY_FULFILLED" => "qisman qanoatlantirildi".into(),
@@ -254,7 +314,7 @@ pub fn result_word(r: &str) -> String {
 /// an order as the Mini App reads it (camelCase, the words already in Uzbek)
 pub fn to_json(o: &Order) -> Value {
     json!({
-        "id": o.id, "caseNumber": o.case, "instance": o.instance, "instanceWord": instance_word(&o.instance), "result": o.result, "resultWord": result_word(&o.result),
+        "id": o.id, "caseNumber": o.case, "instance": o.instance, "instanceWord": instance_word(&o.instance), "result": o.result, "resultWord": result_word(&o.result), "resultKey": outcome(&o.result).map_or("", |g| g.key), "resultTone": outcome(&o.result).map_or("void", |g| g.tone),
         "court": o.court, "judge": o.judge, "category": o.category, "courtType": o.court_type.to_lowercase(), "pdfId": o.pdf_id, "name": file_name(o),
         "size": o.size, "sizeLabel": size_label(o.size), "saved": o.saved, "savedAt": o.saved_at,
         "parties": o.parties.iter().map(|p| json!({ "role": p.role, "roleWord": role_word(&p.role), "name": p.name, "tin": p.tin, "conf": p.conf, "kind": p.kind })).collect::<Vec<_>>(),
@@ -268,7 +328,7 @@ pub struct Query {
     pub q: String,
     /// economic | civil | administrative | criminal
     pub court: String,
-    /// qanoatlantirildi … : the result enum (`FULFILLED`) as stored, case-insensitive
+    /// an outcome key (`rejected`, `fulfilled` …: `outcome`), or the result as stored (`REFUSED`), case-insensitive
     pub result: String,
     /// Some(true) = downloaded only, Some(false) = not downloaded only
     pub saved: Option<bool>,
@@ -314,7 +374,8 @@ impl Query {
         if !self.court.is_empty() && !o.court_type.eq_ignore_ascii_case(&self.court) {
             return false;
         }
-        if !self.result.is_empty() && !o.result.eq_ignore_ascii_case(&self.result) {
+        // the filter sends an outcome key («rejected»: every spelling of «rad etildi»); a raw value as stored still works (an old link)
+        if !self.result.is_empty() && !(outcome(&o.result).is_some_and(|g| g.key.eq_ignore_ascii_case(&self.result)) || o.result.eq_ignore_ascii_case(&self.result)) {
             return false;
         }
         if !self.instance.is_empty() && !o.instance.eq_ignore_ascii_case(&self.instance) {
@@ -513,18 +574,45 @@ mod tests {
         assert_eq!(norm(" 2-1004-2603 / 8020 "), "2-1004-2603/8020");
     }
 
+    /// ONE table of spellings and the outcome each is, shared with the Mini App (`bot/static/js/core/outcome.js`, tested in `src/lib/__tests__/bot-miniapp-outcome.test.ts`)
+    pub const OUTCOME_TABLE: &str = include_str!("../tests/fixtures/outcomes.json");
+
+    #[test]
+    fn every_spelling_of_a_result_is_one_outcome() {
+        let table: serde_json::Value = serde_json::from_str(OUTCOME_TABLE).unwrap();
+        for (key, spellings) in table.as_object().unwrap() {
+            for s in spellings.as_array().unwrap() {
+                let s = s.as_str().unwrap();
+                assert_eq!(outcome(s).map(|o| o.key), if key == "none" { None } else { Some(key.as_str()) }, "{s:?} should be {key}");
+            }
+        }
+        // the word and the colour belong to the outcome, not to the spelling
+        assert_eq!(outcome("Даъво рад этилди").map(|o| (o.word, o.tone)), Some(("rad etildi", "bad")));
+        assert_eq!(outcome("REFUSED"), outcome("рад этилди"));
+    }
+
+    #[test]
+    fn the_filter_takes_an_outcome_key_and_still_an_old_raw_value() {
+        let a = o("1", "2-1-25/1", "FIRST", "REFUSED");
+        let b = o("2", "2-1-25/2", "FIRST", "Даъво рад этилди");
+        let c = o("3", "2-1-25/3", "APPEAL", "FULFILLED");
+        let q = |r: &str| Query { result: r.into(), ..Default::default() };
+        assert!(q("rejected").matches(&a) && q("rejected").matches(&b) && !q("rejected").matches(&c));
+        assert!(q("REFUSED").matches(&a) && !q("REFUSED").matches(&b), "a raw value as stored still works");
+    }
+
     #[test]
     fn words_and_sizes() {
         assert_eq!(instance_word("FIRST"), "Birinchi instansiya");
         assert_eq!(instance_word("inspection"), "Taftish");
         assert_eq!(instance_word("???"), "Qaror");
         assert_eq!(result_word("PARTIALLY_FULFILLED"), "qisman qanoatlantirildi");
-        assert_eq!(result_word("CASSATION_REJECTED"), "kassatsiya rad etildi");
+        assert_eq!(result_word("CASSATION_REJECTED"), "rad etildi", "the instance is shown on its own, not inside the outcome");
         assert_eq!(result_word("REJECTED"), "rad etildi");
         assert_eq!(result_word("SOMETHING_ODD"), "something odd", "an unknown word is left as it is");
-        assert_eq!(result_word("CASSATION_UNCHANGED"), "kassatsiya: oʻzgarishsiz qoldirildi");
-        assert_eq!(result_word("JOINED_TO_OTHER_CASE"), "boshqa ish bilan birlashtirildi");
-        assert_eq!(result_word("CASSATION_CANCELLED"), "kassatsiya bekor qilindi");
+        assert_eq!(result_word("CASSATION_UNCHANGED"), "oʻzgarishsiz qoldirildi");
+        assert_eq!(result_word("JOINED_TO_OTHER_CASE"), "birlashtirildi");
+        assert_eq!(result_word("CASSATION_CANCELLED"), "bekor qilindi");
         assert_eq!(result_word(""), "");
         assert_eq!(size_label(412 * 1024), "412 KB");
         assert_eq!(size_label(10), "1 KB");

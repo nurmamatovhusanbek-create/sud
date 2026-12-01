@@ -1,7 +1,8 @@
 import { h } from '../ui/h.js'
 import { icon } from '../ui/icons.js'
 import { Button, Callout, Card, Hero, Kv, List, Parties, Row, SectionLabel, Tabs, Timeline } from '../ui/components.js'
-import { BillStatus, billWord, CourtStatus } from '../ui/status.js'
+import { BillStatus, billWord, CourtStatus, courtStatusOf, OutcomePill } from '../ui/status.js'
+import { outcomeOf } from '../core/outcome.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
 import { dmy, dmyKey, has, money, todayKey } from '../core/format.js'
@@ -21,6 +22,13 @@ function hearing(x) {
     has(x.courtroom) && h('div', { class: 'muted small' }, 'Zal: ', d(x.courtroom))]
 }
 
+/** «Natija»: a known outcome is ONE word with its colour (every spelling of «rad etildi» alike); an unknown text stays as the court wrote it */
+function outcomeKv(text) {
+  if (!has(text)) return null
+  const o = outcomeOf(text)
+  return o ? h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, 'Natija'), h('span', { class: 'kv__v' }, OutcomePill(o.tone, o.word))) : Kv('Natija', text)
+}
+
 function instance(title, ins) {
   if (!ins || typeof ins !== 'object') return null
   const dec = ins.decision && typeof ins.decision === 'object' ? ins.decision : null
@@ -29,7 +37,7 @@ function instance(title, ins) {
     Kv('Sud', ins.court), Kv('Sudya', ins.judge), Kv('Shikoyat qiluvchi', ins.appellant),
     (ins.hearings || []).length > 0 && Timeline(ins.hearings.map(hearing)),
     dec && h('div', { class: 'stack' }, h('div', { class: 'section-label' }, 'Qaror'),
-      Kv('Sana', dec.date), Kv('Natija', dec.text || dec.type), Kv('Undirilgan summa', dec.awardedAmount), Kv('Davlat boji', dec.stateDutyRecovered), Kv('Ijro sanasi', dec.enforcedDate), Kv('Apellyatsiya muddati', dec.appealDeadline)),
+      Kv('Sana', dec.date), outcomeKv(dec.text || dec.type), Kv('Undirilgan summa', dec.awardedAmount), Kv('Davlat boji', dec.stateDutyRecovered), Kv('Ijro sanasi', dec.enforcedDate), Kv('Apellyatsiya muddati', dec.appealDeadline)),
     docs.length > 0 && h('div', {}, h('div', { class: 'section-label' }, `Hujjatlar (${docs.length})`), ...docs.slice(0, 20).map((x) => Kv(x.date || x.type || '', x.name || x.title || x.type || ''))))
 }
 
@@ -87,8 +95,8 @@ export async function caseScreen(route, { signal }) {
     next && Callout('Navbatdagi majlis', [next.date, next.time].filter(has).join(' '), next.instance),
     c.role && h('p', { class: 'sideline' }, h('b', {}, `${companyTitle({ name: c.companyName, tin: c.tin })} — ${ROLE[c.role]}`), ` · qarshi tomon: ${d(c.counterparty)}`),
     side && Parties({ role: 'Daʼvogar', name: d(side.plaintiff) || '—', tin: g?.plaintiffTin, mine: c.role === 'plaintiff' }, { role: 'Javobgar', name: d(side.defendant) || '—', tin: g?.defendantTin, mine: c.role === 'defendant' }),
-    g ? Card({ title: 'Umumiy' }, Kv('Turi', g.caseType), Kv('Daʼvo predmeti', g.claimSubject), Kv('Daʼvo summasi', g.claimAmount), Kv('Davlat boji', g.stateDuty), Kv('Sud', g.court), Kv('Hudud', g.region), Kv('Sudya', g.judge), Kv('Kotib', g.secretary), Kv('Joriy instansiya', INSTANCE[g.currentInstance] || g.currentInstance), Kv('Ariza sanasi', g.applicationDate), Kv('Ish qoʻzgatilgan', g.initiatedDate), Kv('Muddat', g.deadlineDate), Kv('Uchinchi shaxs', g.thirdParty), Kv('Vakil', g.representative), Kv('Prokuror', g.prosecutor))
-      : row ? Card({ title: 'Umumiy (sud roʻyxatidan)' }, Kv('Turi', row.caseType), Kv('Daʼvo summasi', row.claimAmount), Kv('Sud', row.courtName), Kv('Sudya', row.judge), Kv('Ariza sanasi', row.dateFiled), Kv('Natija', row.result))
+    g ? Card({ title: 'Umumiy' }, status && !courtStatusOf(status).known ? null : status && d(status) !== courtStatusOf(status).word ? Kv('Holat', status) : null, Kv('Turi', g.caseType), Kv('Daʼvo predmeti', g.claimSubject), Kv('Daʼvo summasi', g.claimAmount), Kv('Davlat boji', g.stateDuty), Kv('Sud', g.court), Kv('Hudud', g.region), Kv('Sudya', g.judge), Kv('Kotib', g.secretary), Kv('Joriy instansiya', INSTANCE[g.currentInstance] || g.currentInstance), Kv('Ariza sanasi', g.applicationDate), Kv('Ish qoʻzgatilgan', g.initiatedDate), Kv('Muddat', g.deadlineDate), Kv('Uchinchi shaxs', g.thirdParty), Kv('Vakil', g.representative), Kv('Prokuror', g.prosecutor))
+      : row ? Card({ title: 'Umumiy (sud roʻyxatidan)' }, Kv('Turi', row.caseType), Kv('Daʼvo summasi', row.claimAmount), Kv('Sud', row.courtName), Kv('Sudya', row.judge), Kv('Ariza sanasi', row.dateFiled), outcomeKv(row.result))
         : Card({}, h('p', { class: 'muted small' }, 'Batafsil maʼlumot zaxirada yoʻq: bu ish faqat kvitansiyalar orqali maʼlum. Ilovada kompaniya ishlari yangilanganda zaxiraga tushadi.')),
     instances.length > 0 && [
       instTabs, instPane],
