@@ -35,7 +35,7 @@ export function search(route, { signal }) {
         const xs = j.hits.filter((x) => x.kind === kind)
         if (!xs.length) continue
         out.append(SectionLabel(`${label} (${xs.length}${xs.length >= 30 ? '+' : ''})`),
-          List(...xs.map((x) => Row({ icon: ic, title: x.kind === 'company' && x.name ? d(x.name) : x.key, sub: subOf(x), onOpen: () => go(kind === 'company' ? { name: 'company', key: x.tin } : { name: kind, key: x.key }) }))))
+          List(...xs.map((x) => Row({ icon: ic, plain: x.kind === 'company' && !!x.name, title: x.kind === 'company' && x.name ? d(x.name) : x.key, sub: subOf(x), onOpen: () => go(kind === 'company' ? { name: 'company', key: x.tin } : { name: kind, key: x.key }) }))))
       }
     } catch (e) {
       if (e?.name === 'AbortError' || mine !== asked) return

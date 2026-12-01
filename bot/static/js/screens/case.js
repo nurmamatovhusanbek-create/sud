@@ -8,6 +8,9 @@ import { d } from '../core/text.js'
 import { companyTitle, courtName, ROLE, TopBar } from './common.js'
 import { orderRow } from './orders.js'
 
+/** the company's own name on the button that opens it (cut short), else its STIR */
+const shortName = (c) => { const n = d(c.companyName); return n ? (n.length > 26 ? `${n.slice(0, 25).trimEnd()}…` : n) : `STIR ${c.tin}` }
+
 const INSTANCE = { first: '1-instansiya', appellate: 'Apellyatsiya', cassation: 'Kassatsiya', inspection: 'Taftish' }
 
 function hearing(x) {
@@ -58,7 +61,7 @@ export async function caseScreen(route, { signal }) {
   const tab = instances.includes(route.tab) ? route.tab : instances.at(-1)
 
   return h('div', { class: 'screen stack' },
-    TopBar(Button({ label: `STIR ${c.tin} ›`, size: 'small', onClick: () => go({ name: 'company', key: c.tin }) })),
+    TopBar(Button({ label: `${shortName(c)} ›`, size: 'small', onClick: () => go({ name: 'company', key: c.tin }) })),
     Hero({ caption: `${courtName(c.court)} ish`, id: c.num, line: `20${c.year} yilda roʻyxatga olingan`, aside: copy }, status && h('div', { class: 'screen__status' }, CourtStatus(status))),
     next && Callout('Navbatdagi majlis', [next.date, next.time].filter(has).join(' '), next.instance),
     c.role && h('p', { class: 'sideline' }, h('b', {}, `${companyTitle({ name: c.companyName, tin: c.tin })} — ${ROLE[c.role]}`), ` · qarshi tomon: ${d(c.counterparty)}`),

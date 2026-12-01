@@ -6,8 +6,8 @@ export const num = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3
 /** tiyin → soʻm */
 export const money = (tiyin) => `${num((Number(tiyin) || 0) / 100)}${NBSP}soʻm`
 export function dmy(ms) {
-  if (!ms) return '-'
-  const d = new Date(ms + TASHKENT_MS)
+  if (!ms || !Number.isFinite(Number(ms))) return '-' // never «NaN.NaN.NaN» on a screen
+  const d = new Date(Number(ms) + TASHKENT_MS)
   const p = (x) => String(x).padStart(2, '0')
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`
 }
