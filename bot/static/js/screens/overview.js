@@ -37,7 +37,7 @@ export async function overviewTab(route, { signal }) {
     tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[1] ?? 0), label: 'Majlis bugun', onOpen: () => go({ name: 'home', tab: 'hearings', days: 1 }) }))
     tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[7] ?? 0), label: 'Majlis 7 kun ichida', onOpen: () => go({ name: 'home', tab: 'hearings', days: 7 }) }))
   }
-  if (ord) tiles.push(kpi({ ic: 'order', tone: ord.unsaved > 0 ? 'bad' : 'good', num: num(ord.unsaved), label: 'Yuklanmagan qarorlar', sub: `jami ${num(ord.total)} · yuklangan ${num(ord.saved)}`, onOpen: () => go({ name: 'home', tab: 'orders', saved: '0' }) }))
+  if (ord) tiles.push(kpi({ ic: 'order', tone: ord.unsaved > 0 ? 'bad' : 'good', num: num(ord.unsaved), label: 'Yuklanmagan qarorlar', sub: `jami ${num(ord.total)}`, onOpen: () => go({ name: 'home', tab: 'orders', saved: '0' }) }))
   if (can('bills') && cs.length) tiles.push(kpi({ ic: 'bill', num: num(cs.reduce((a, c) => a + (c.bills || 0), 0)), label: 'Toʻlovlar', sub: 'kvitansiyalar', onOpen: () => go({ name: 'home', tab: 'bills' }) }))
   if (can('companies') && cs.length) tiles.push(kpi({ ic: 'company', num: num(cs.length), label: 'Kompaniyalar', sub: `${num(cs.reduce((a, c) => a + (c.found || 0) + (c.listed || 0), 0))} ish`, onOpen: () => go({ name: 'home', tab: 'companies' }) }))
 

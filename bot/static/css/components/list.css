@@ -30,10 +30,17 @@
   .pager__sizebox > span { display: none; }
   .pager__range { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pager__nav .pager__btn:first-child, .pager__nav .pager__btn:last-child { display: none; }
-  .pager__page { min-width: 52px; }
+  .pager__page { min-width: 44px; }
+  .pager__range, .pager__page { font-size: var(--text-xs); }
 }
 
 /* a 320 px phone: a case number (17 mono characters) must stay on one line, so the row title steps down a size */
 @media (max-width: 340px) {
   .row__title { font-size: var(--text-sm); }
+}
+
+/* a 320 px phone: the page buttons give up a little width so the range («1–30 / 4 210») is not cut */
+@media (max-width: 340px) {
+  .pager__btn { width: 34px; }
+  .pager__sizebox .pager__size { padding: 0 var(--space-1); }
 }

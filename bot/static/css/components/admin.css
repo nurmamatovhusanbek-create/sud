@@ -10,7 +10,7 @@
 
 .profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: var(--border-width) solid var(--border-subtle); box-shadow: var(--elevation-1); border-radius: var(--radius-3); margin-bottom: var(--space-3); }
 .profile__main { flex: 1; min-width: 0; }
-.profile__name { font-size: var(--text-lg); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile__name { font-size: var(--text-lg); font-weight: var(--weight-medium); overflow-wrap: anywhere; line-height: var(--leading-tight); } /* a long name goes to a second line, never «Aziza Kari…» */
 .profile__id { font-size: var(--text-xs); color: var(--text-2); }
 .rolebadge { flex: none; padding: 2px var(--space-3); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-pill); font-size: var(--text-xs); color: var(--text-2); background: var(--surface-inset); }
 .rolebadge--admin { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
@@ -26,7 +26,7 @@
 .perm--on { color: var(--text-1); border-color: var(--border-default); background: var(--surface-inset); }
 .perm__mark { flex: none; display: inline-flex; }
 .perm--on .perm__mark { color: var(--status-positive-solid); }
-.perm__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perm__label { min-width: 0; overflow-wrap: anywhere; line-height: var(--leading-tight); }
 
 .reqcard { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); background: var(--surface); box-shadow: var(--elevation-1); }
 .reqcard__head { display: flex; align-items: center; gap: var(--space-3); }
