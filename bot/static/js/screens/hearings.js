@@ -45,7 +45,7 @@ export function hearingsTab(route, { signal }, opts = {}) {
   /** the filters (not the page) changed: the range chips and the company bar are drawn again */
   const drawFacets = (r) => {
     lastFacets = r
-    chipsHost.replaceChildren(Chips(RANGES.map(([days, label]) => ({ value: days, label: `${label} · ${num(r.ranges[days] ?? 0)}` })), st.days, (v) => { st.days = v; page = 1; keep(); load(true) }, { scroll: true }))
+    chipsHost.replaceChildren(Chips(RANGES.map(([days, label]) => ({ value: days, label: `${label} · ${num(r.ranges[days] ?? 0)}` })), st.days, (v) => { st.days = v; page = 1; keep(); load(true) }, { fill: true }))
     const total = r.companies.reduce((a, c) => a + c.count, 0)
     cardsHost.replaceChildren(!opts.tin && (r.companies.length > 1 || st.tin)
       ? Picker({ label: 'Kompaniya', value: st.tin, onPick: (v) => { st.tin = v; page = 1; keep(); load(true) },

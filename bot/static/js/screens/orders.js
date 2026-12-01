@@ -86,7 +86,7 @@ export function ordersTab(route, { signal }, opts = {}) {
       const pages = Math.max(1, Math.ceil(r.total / size))
       if (page > pages) { page = pages; keep(); return load(facets) } // the list got shorter than the page asked for
       if (facets || !selectsHost.firstChild) drawFacets(r)
-      fileHost.replaceChildren(Chips([{ value: '', label: "Hammasi" }, { value: '1', label: `Yuklangan · ${num(r.saved)}` }, { value: '0', label: `Yuklanmagan · ${num(r.unsaved)}` }], st.saved, (v) => pick('saved', v), { scroll: true }))
+      fileHost.replaceChildren(Chips([{ value: '', label: "Hammasi" }, { value: '1', label: `Yuklangan · ${num(r.saved)}` }, { value: '0', label: `Yuklanmagan · ${num(r.unsaved)}` }], st.saved, (v) => pick('saved', v), { fill: true }))
       results.replaceChildren()
       if (!r.rows.length) { results.append(Empty(any() ? 'Bu filtr boʻyicha qaror yoʻq.' : 'Zaxirada qarorlar yoʻq. Ilovada ishning «Qarorlar» tugmasini bosib tekshiring, soʻng zaxira oling.')); return }
       const turn = (n) => { page = n; keep(); load(false); results.scrollIntoView({ block: 'start' }) }

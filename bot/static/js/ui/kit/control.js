@@ -9,8 +9,9 @@ export const Button = ({ label, onClick, variant, size, block }) =>
 export const IconButton = ({ name, label, onClick }) =>
   h('button', { type: 'button', class: 'iconbtn', 'aria-label': label, on: { click: onClick } }, icon(name, 20))
 
-export function Chips(options, value, onPick, { scroll = false } = {}) {
-  return h('div', { class: scroll ? 'chips chips--scroll' : 'chips' }, ...options.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o.value === value), on: { click: () => onPick(o.value) } }, o.label)))
+/** `fill`: the chips share each row's width equally (a short row of filters reads as a tidy strip, not ragged pills) */
+export function Chips(options, value, onPick, { fill = false } = {}) {
+  return h('div', { class: fill ? 'chips chips--fill' : 'chips' }, ...options.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o.value === value), on: { click: () => onPick(o.value) } }, o.label)))
 }
 
 export function Tabs(options, value, onPick) {
