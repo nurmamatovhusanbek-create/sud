@@ -208,6 +208,23 @@ describe('pdfFromUpload (a file the person saved from public.sud.uz)', () => {
   })
 })
 
+describe('an envelope inside an envelope (some published files are the multipart dump itself)', () => {
+  test('is unwrapped layer by layer, and the file name is the innermost one', () => {
+    const inner = Buffer.concat([
+      Buffer.from('--5bus5qPnXQ7i3R\r\nContent-Disposition: form-data; name="file"; filename="Ижро варақаси 734.pdf"\r\nContent-Type: application/pdf\r\n\r\n'),
+      Buffer.from(PDF),
+      Buffer.from('\r\n--5bus5qPnXQ7i3R--\r\n'),
+    ])
+    const r = pdfFromUpload(wrap(inner, 'outer.bin'))
+    expect(Buffer.from(r.bytes).toString()).toBe('%PDF-1.4 hello')
+    expect(r.filename).toBe('Ижро варақаси 734.pdf')
+    // three layers is the limit; a plain PDF and a single envelope behave as before
+    expect(pdfFromUpload(wrap(wrap(wrap(PDF)))).bytes).toEqual(new Uint8Array(PDF))
+    expect(() => pdfFromUpload(wrap(wrap(wrap(wrap(PDF)))))).toThrow(NotPdfError)
+    expect(Buffer.from(pdfFromUpload(PDF).bytes).toString()).toBe('%PDF-1.4 hello')
+  })
+})
+
 describe('an answer that could not be opened is kept, and opened later without a new download', () => {
   const U = '11111111-2222-3333-4444-555555555555'
   const unreadable = Buffer.from('--B\r\nContent-Disposition: form-data; name="file"; filename="Ижро.pdf"\r\n\r\nGARBAGE, not a pdf at all', 'utf8')

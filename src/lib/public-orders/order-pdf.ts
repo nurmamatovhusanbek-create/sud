@@ -104,15 +104,26 @@ const isPdf = (b: Uint8Array): boolean => Buffer.from(b.subarray(0, 5)).toString
 
 /** A file the person downloaded by hand: either the plain PDF or the site's multipart envelope. Anything else is refused. */
 export function pdfFromUpload(raw: Uint8Array): { bytes: Uint8Array; filename: string | null } {
-  const part = parseMultipartFile(raw)
-  const bytes = part?.bytes ?? raw
-  if (!part && inspectEnvelope(raw)) {
+  // The site's envelope can hold ANOTHER envelope: some published files were stored as the multipart dump itself (seen in the field: the part's 124 823 bytes start with
+  // «--5bus5q… Content-Disposition: form-data; filename="Ижро в…»), so the first unwrapping gave «a file that is not a PDF» which was an envelope. Unwrap until a PDF
+  // comes out (at most three layers); the file name is the innermost one the site gave.
+  let bytes = raw
+  let filename: string | null = null
+  for (let depth = 0; depth < 3; depth++) {
+    if (depth > 0 && isPdf(bytes)) break
+    const part = parseMultipartFile(bytes)
+    if (!part) break
+    bytes = part.bytes
+    if (part.filename && part.filename !== 'order.pdf') filename = part.filename
+    if (isPdf(bytes)) break
+  }
+  if (!isPdf(bytes) && inspectEnvelope(bytes)) {
     // say what the answer looked like: the next report then tells what is wrong instead of «matn, 124823 bayt»
-    const tail = Buffer.from(raw.subarray(Math.max(0, raw.length - 80))).toString('latin1').replace(/[^\x20-\x7e]/g, '.')
-    console.error(`[orders-file] multipart konvert ochilmadi: ${raw.length} bayt, boshi ${JSON.stringify(Buffer.from(raw.subarray(0, 260)).toString('latin1').replace(/[^\x20-\x7e\r\n]/g, '.'))}, oxiri ${JSON.stringify(tail)}`)
+    const tail = Buffer.from(bytes.subarray(Math.max(0, bytes.length - 80))).toString('latin1').replace(/[^\x20-\x7e]/g, '.')
+    console.error(`[orders-file] multipart konvert ochilmadi: ${bytes.length} bayt, boshi ${JSON.stringify(Buffer.from(bytes.subarray(0, 260)).toString('latin1').replace(/[^\x20-\x7e\r\n]/g, '.'))}, oxiri ${JSON.stringify(tail)}`)
   }
   if (!isPdf(bytes)) throw new NotPdfError(bytes)
-  return { bytes, filename: part?.filename ?? null }
+  return { bytes, filename }
 }
 
 export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPauseMs = 30 * 60_000) {

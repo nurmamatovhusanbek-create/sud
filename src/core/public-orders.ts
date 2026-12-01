@@ -164,7 +164,8 @@ export function parseMultipartFile(buf: Uint8Array): { filename: string; bytes: 
   // a stray blank line or an extra header line before the file: the PDF starts where its own marker is (close to the head, never further than a kilobyte)
   if (b.toString('latin1', start, start + 5) !== '%PDF-' && !/Content-Transfer-Encoding:\s*base64/i.test(headText)) {
     const at = b.indexOf('%PDF-', start)
-    if (at >= 0 && at - start <= 1024) start = at
+    // only blank space between the head and the marker (anything else, such as the head of an INNER envelope, is not skipped: the caller unwraps it as its own layer)
+    if (at >= 0 && at - start <= 1024 && /^[\r\n\t ]*$/.test(b.toString('latin1', start, at))) start = at
   }
   // where the file ends: the part's own Content-Length when it fits, else the closing boundary (with ANY line ending before it, or none: the site's envelopes were seen
   // with CRLF in the head and a bare LF, or nothing, before the closing line), else a PDF that ends with its own end marker
