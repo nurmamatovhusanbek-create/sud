@@ -27,8 +27,16 @@ function mountTabBar() {
   })
 }
 
+/** the pinned title bar turns to glass once the page has scrolled (css/components/nav.css); one listener for the life of the page */
+function watchScroll() {
+  const mark = () => { const on = window.scrollY > 8; if (on !== (document.documentElement.dataset.scrolled === '1')) { if (on) document.documentElement.dataset.scrolled = '1'; else delete document.documentElement.dataset.scrolled } }
+  window.addEventListener('scroll', mark, { passive: true })
+  mark()
+}
+
 export function mountShell(headEl) {
   mountTabBar()
+  watchScroll()
   const lead = h('span', { class: 'shell-lead' })
   const title = h('h1', { class: 'shell-title' }, '')
   const searchBtn = h('button', { type: 'button', class: 'shell-search', 'aria-label': 'Qidirish', on: { click: () => go({ name: 'search', q: '' }) } }, icon('search', 20))

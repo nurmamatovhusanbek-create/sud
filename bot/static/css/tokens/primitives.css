@@ -11,6 +11,7 @@
   --space-4: 16px;
   --space-5: 20px;
   --space-6: 24px;
+  --space-7: 22px; /* the gap between the blocks of a screen */
   --space-8: 32px;
 
   --radius-1: 12px;     /* icon tiles, small chips, small buttons */

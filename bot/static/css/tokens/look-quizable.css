@@ -34,6 +34,8 @@
   --hero: #0c87f5;
   --hero-ink: #ffffff;
   --hero-pattern: 0.16;
+  --on-hero-soft: rgba(255, 255, 255, 0.16);
+  --on-hero-edge: inset 0 1px 0 rgba(255, 255, 255, 0.24);
   --brand-tile-from: #0c87f5;
   --brand-tile-to: #0c87f5;
   --tint-deep: #bfdffd;
@@ -102,6 +104,8 @@
   --hero: #172b42;
   --hero-ink: #eaf0f7;
   --hero-pattern: 0.2;
+  --on-hero-soft: rgba(255, 255, 255, 0.1);
+  --on-hero-edge: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --brand-tile-from: #1b4f87;
   --brand-tile-to: #1b4f87;
   --tint-deep: #24496f;

@@ -105,3 +105,11 @@
 .kpi:nth-child(2) { background: var(--tile-soft-bg); box-shadow: inset 0 0 0 1.5px var(--tile-soft-line); }
 .kpi:nth-child(2) .chipico { background: var(--hero); color: var(--hero-ink); }
 .kpi:nth-child(2) .chipico::before { background: var(--tint-deep); }
+
+/* a hero that is the FIRST thing on a screen touches the top and the sides (the bar above it is the same blue: nav.css › FLUSH) */
+@media (max-width: 759px) {
+  .screen > .hero:first-child, .screen > .stack > .welcome:first-child { margin: calc(-1 * var(--space-1)) calc(-1 * (var(--space-5) + var(--inset-right))) var(--space-3) calc(-1 * (var(--space-5) + var(--inset-left))); padding: var(--space-3) calc(var(--space-5) + var(--inset-right)) var(--space-7) calc(var(--space-5) + var(--inset-left)); border-radius: 0 0 var(--radius-hero) var(--radius-hero); }
+}
+/* the blocks of a screen are 22 apart; titles break evenly */
+.screen > .stack > * + *, .screen.stack > * + * { margin-top: var(--space-7); }
+.pagehead__title, .sechead__title, .hero__id, .welcome__hi, .card__title, .shell-title { text-wrap: balance; }
