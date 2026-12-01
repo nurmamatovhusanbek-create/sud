@@ -6,7 +6,7 @@
  * when its name is the court's name (`samePartyName`) and only one company matches; anything else is stored WITHOUT a STIR and marked, never guessed. A person (three
  * words, no legal form) has no STIR and is never sent to orginfo. All pure here; the fetching is `lib/public-orders/party-job`.
  */
-import { distinctiveName, samePartyName } from './classify'
+import { distinctiveName, partyTokens, samePartyName } from './classify'
 import { uzCyrToLat } from './translit'
 import type { FullCaseData } from '@/lib/court-case-types'
 
@@ -16,10 +16,11 @@ export type PartyKind = 'company' | 'person' | 'other'
 /** how the STIR was got: the court's page, a scraped company of ours with the same name, orginfo; '' = none */
 export type TinSource = 'case' | 'known' | 'orginfo' | ''
 /**
- * `exact`: the same name · `partial`: the court's name is part of the registered one (or the reverse) · `liquidated`: the only registration with this name is a LIQUIDATED one (the STIR is
+ * `exact`: the same name · `partial`: the court's name is part of the registered one (or the reverse) · `brand`: only the brand word matched, and ONE working company has it (a court's «КАПИТАЛБАНК АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ»
+ * is a branch of the bank: its parent's STIR, a weaker claim) · `liquidated`: the only registration with this name is a LIQUIDATED one (the STIR is
  * kept, but it is a weaker claim than an active company's) · `ambiguous`: several companies fit, none chosen · `none`: orginfo knows none · `given`/`known`: not looked up
  */
-export type PartyConf = 'exact' | 'partial' | 'liquidated' | 'ambiguous' | 'none' | 'given' | 'known' | ''
+export type PartyConf = 'exact' | 'partial' | 'brand' | 'liquidated' | 'ambiguous' | 'none' | 'given' | 'known' | ''
 
 /** a party as the Qarorlar list shows it */
 export interface PartyView {
@@ -116,7 +117,7 @@ export function searchTerms(name: string): string[] {
 }
 
 export type NameMatch =
-  | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'liquidated'; orgName: string }
+  | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'brand' | 'liquidated'; orgName: string }
   | { kind: 'ambiguous'; candidates: string[] }
   | { kind: 'none' }
 
@@ -150,6 +151,36 @@ export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const alive = (list: OrgHit[]) => list.filter((h) => h.active !== false)
   const dead = (list: OrgHit[]) => list.filter((h) => h.active === false)
   return tier(alive(exact), 'exact') ?? tier(alive(same), 'partial') ?? tier(dead(exact), 'liquidated') ?? tier(dead(same), 'liquidated') ?? { kind: 'none' }
+}
+
+const BRANCHY = /(filial|bo'?lim|boshqarma|vakolatxona|otd|mintaqaviy|hududiy)/
+
+/**
+ * When the full name found NOTHING on orginfo (extra words such as «АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ» make its AND-search empty), the BRAND word alone is searched. A name's brand is its
+ * first distinctive word, six letters at least (so «TOSHKENT» is never one) and only when the name has more words after it.
+ */
+export function brandTerm(name: string): string | null {
+  const first = name
+    .replace(/["«»“”„]/g, ' ')
+    .split(/\s+/)
+    .find((w) => w.length > 0 && distinctiveName(w).length >= 6)
+  // the name must have more than one WORD (a hyphenated «ASKA-TRUST» is one: its brand would be the whole name, the search already done)
+  const spoken = name.replace(/["«»“”„]/g, ' ').split(/\s+/).filter((w) => w && distinctiveName(w))
+  return first && spoken.length >= 2 ? first.replace(/[^\p{L}\p{N}-]/gu, '') : null
+}
+
+/**
+ * The brand-word results: ONE working company, not a branch or a department, whose first distinctive word is the court name's: its STIR with `brand` (weaker than a name match).
+ * A page full of hits (ten: cut off) is a common word, not a brand: never decided.
+ */
+export function matchBrand(name: string, hits: readonly OrgHit[]): NameMatch {
+  if (hits.length >= 10) return { kind: 'none' }
+  const first = partyTokens(name)[0]
+  if (!first || distinctiveName(name).split(' ')[0]!.length < 6) return { kind: 'none' }
+  const alive = hits.filter((h) => isTin(h.tin) && h.active !== false && partyTokens(h.name)[0] === first && !BRANCHY.test(lat(h.name)))
+  const tins = [...new Set(alive.map((h) => h.tin))]
+  if (tins.length === 1) return { kind: 'found', tin: tins[0]!, conf: 'brand', orgName: alive[0]!.name }
+  return tins.length ? { kind: 'ambiguous', candidates: alive.slice(0, 5).map((h) => `${h.tin} ${h.name}`.slice(0, 90)) } : { kind: 'none' }
 }
 
 /** how many seconds between two case pages, and between two orginfo searches (the sites are not asked in bursts) */

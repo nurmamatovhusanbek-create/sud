@@ -1,6 +1,6 @@
 import 'server-only'
 import { distinctiveName, samePartyName } from '@/core/classify'
-import { courtOfOrder, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, searchTerms, type NameMatch } from '@/core/order-parties'
+import { brandTerm, courtOfOrder, matchBrand, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, searchTerms, type NameMatch } from '@/core/order-parties'
 import { companyNameOf } from '../db-buckets'
 import { readDetail, writeDetail } from '../case-store'
 import { getCaseLean } from '../court-case'
@@ -33,7 +33,7 @@ function knownCompanies(): Array<{ tin: string; name: string }> {
 }
 
 const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
-  a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'liquidated') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
+  a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'brand' || a.conf === 'liquidated') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
 
 async function lookupName(name: string): Promise<LookupResult> {
   const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
@@ -42,13 +42,24 @@ async function lookupName(name: string): Promise<LookupResult> {
   if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS)) return { match: fromAnswer(cached), cached: true }
   try {
     let match: NameMatch = { kind: 'none' }
+    let found = false // some search returned companies (none had this name)
     const terms = searchTerms(name)
     for (const [i, term] of terms.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
       const hits = (await searchOrganizations(term)).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchOrginfo(name, hits)
       // another spelling of the query is tried only when orginfo found NOTHING at all: it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
-      if (hits.length > 0) break
+      if (hits.length > 0) {
+        found = true
+        break
+      }
+    }
+    // nothing at all for the full name (and for its other spelling): the brand word alone, decided only by `matchBrand` (one working company, never a branch)
+    const brand = match.kind === 'none' && !found ? brandTerm(name) : null
+    if (brand) {
+      await new Promise((r) => setTimeout(r, 2_000))
+      const hits = (await searchOrganizations(brand)).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
+      match = matchBrand(name, hits)
     }
     writeName(fold, {
       name,

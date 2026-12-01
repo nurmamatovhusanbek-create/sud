@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { classifyParty, matchOrginfo, partiesOfDetail, searchTerms, splitParties } from '../order-parties'
+import { brandTerm, classifyParty, matchBrand, matchOrginfo, partiesOfDetail, searchTerms, splitParties } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -98,5 +98,33 @@ describe('a name with several registrations: the active company first', () => {
     if (r.kind === 'ambiguous') expect(r.candidates.join(' ')).not.toContain('tugatilgan')
     const all = matchOrginfo('ANOR BANK AJ', [{ ...old, tin: '200000001' }, { ...old, tin: '200000002' }])
     if (all.kind === 'ambiguous') expect(all.candidates.join(' ')).toContain('tugatilgan')
+  })
+})
+
+describe('the brand word, when the full name finds nothing on orginfo', () => {
+  // what orginfo answered for «КАПИТАЛБАНК» (read live, Dec 2026): the bank itself and two liquidated branches
+  const live = [
+    { name: '"KAPITALBANK" aksiyadorlik tijorat banki', tin: '207127843', active: true },
+    { name: 'KAPITALBANK KAPITAL 24 CHAKANA BIZNES FILIALI', tin: '207275139', active: false },
+    { name: 'ТОШКЕНТ Ш., "КАПИТАЛБАНК" АТ БАНКИНИНГ МИРЗО УЛУГБЕК ФИЛИАЛИ', tin: '205549984', active: false },
+  ]
+  test('the brand of a name is its first real word, and only a name with more words has one', () => {
+    expect(brandTerm('КАПИТАЛБАНК АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ')).toBe('КАПИТАЛБАНК')
+    expect(brandTerm('«КАПИТАЛБАНК» АТ БАНКИ')).toBe('КАПИТАЛБАНК')
+    expect(brandTerm('ASKA-TRUST')).toBeNull() // one word: nothing shorter to try
+    expect(brandTerm('«ОМАД» МЧЖ')).toBeNull()
+    expect(brandTerm('ТОШ ШАХАР ҚУРИЛИШ')).not.toBe('ТОШ') // too short to be a brand
+  })
+  test('a branch of the bank gets the working bank\'s STIR as «brand»; the liquidated branches are not candidates', () => {
+    expect(matchBrand('КАПИТАЛБАНК АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ', live)).toMatchObject({ kind: 'found', tin: '207127843', conf: 'brand' })
+  })
+  test('a common word is never a brand: a page of ten is cut off, so nothing is decided', () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ name: `TOSHKENT STROY ${i} MCHJ`, tin: `30000000${i}`, active: true }))
+    expect(matchBrand('TOSHKENT STROY QURILISH', many)).toEqual({ kind: 'none' })
+  })
+  test('two working companies with the same brand word: ambiguous; a different brand: none', () => {
+    const two = [{ name: 'KAPITALBANK ALFA MCHJ', tin: '300000001', active: true }, { name: 'KAPITALBANK BETA MCHJ', tin: '300000002', active: true }]
+    expect(matchBrand('КАПИТАЛБАНК АТ БАНКИ', two).kind).toBe('ambiguous')
+    expect(matchBrand('ЗАРБДОР ТРЕЙД', live)).toEqual({ kind: 'none' })
   })
 })
