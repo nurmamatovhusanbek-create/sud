@@ -1,4 +1,4 @@
-import { compactPublication, filterKey, FILTER_HARD_MAX_PAGES, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type SavedPlace, type StoredOrder } from '@/core/public-orders'
+import { compactPublication, filterKey, FILTER_HARD_MAX_PAGES, FILTER_MAX_PAGES, FILTER_RETRY_WAITS, isTransientUpstream, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type SavedPlace, type StoredOrder } from '@/core/public-orders'
 
 /**
  * «Filtr boʻyicha olish» as a SERVER job: the site's own filtered list (court, dates, instance) read page by page (100 rows each) at the safe pace of the court-orders
@@ -31,13 +31,27 @@ export interface FilterDeps {
   save: (places: FilterResume[]) => Promise<void>
   load: () => Promise<FilterResume[]>
   now?: () => number
+  /** a rest that ends early when `signal` aborts (tests pass a quick one) */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
 const fresh = (): FilterSearchState => ({ phase: 'idle', filter: null, page: 0, pages: null, rows: 0, added: 0, total: null, note: '', resumeFrom: null, startedAt: 0, finishedAt: 0, saved: [] })
+const restFor = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const t = setTimeout(done, ms)
+    function done() {
+      clearTimeout(t)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    signal.addEventListener('abort', done)
+  })
 const isAbort = (e: unknown): boolean => !!e && typeof e === 'object' && (e as { name?: unknown }).name === 'AbortError'
 
 export function createFilterSearch(deps: FilterDeps) {
   const now = deps.now ?? Date.now
+  const rest = deps.sleep ?? restFor
   let st: FilterSearchState = fresh()
   let ctl: AbortController | null = null
   let running: Promise<void> | null = null
@@ -68,6 +82,28 @@ export function createFilterSearch(deps: FilterDeps) {
     await persist()
   }
 
+  /**
+   * One page. When the SITE fails it for a moment (HTTP 5xx, a timeout, a dropped connection: «terminating connection due to administrator command» was the database restarting) it is asked
+   * again after a rest of 30 s, 1, 2 and 4 minutes, with the reason and the countdown in the note; every ask is paced like any other request. A firewall refusal, a 4xx or anything
+   * unexpected ends the run at once (as does the last failed try). Returns null when the person paused during a rest.
+   */
+  async function pageWithRetries(f: FilterSearch, page: number, c: AbortController): Promise<ListPage | null> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const p = await deps.page(f, page, c.signal)
+        if (attempt > 0) st.note = ''
+        return p
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        const wait = FILTER_RETRY_WAITS[attempt]
+        if (c.signal.aborted || isAbort(e) || wait === undefined || !isTransientUpstream(msg)) throw e
+        st.note = `Sayt ${page + 1}-sahifada xato berdi (${msg.replace(/^.*?(HTTP \d+).*$/, '$1').slice(0, 60)}). ${wait} soniyadan keyin qayta uriniladi (${attempt + 1}/${FILTER_RETRY_WAITS.length})`
+        await rest(wait * 1000, c.signal)
+        if (c.signal.aborted) return null
+      }
+    }
+  }
+
   async function run(f: FilterSearch, from: number, c: AbortController, maxPages: number): Promise<void> {
     let next = from
     try {
@@ -75,7 +111,8 @@ export function createFilterSearch(deps: FilterDeps) {
       for (let i = 0; i < maxPages; i++) {
         if (c.signal.aborted) break
         const page = from + i
-        const p = await deps.page(f, page, c.signal)
+        const p = await pageWithRetries(f, page, c)
+        if (!p) break // paused while it rested
         next = page + 1
         st.page = next
         if (p.totalElements !== null) st.total = p.totalElements

@@ -17,6 +17,7 @@ import {
   splitDecisions,
   type CaseCheck,
   type StoredOrder,
+  isTransientUpstream,
 } from '../public-orders'
 
 // a real list row (public, anonymised) from the probe — trimmed
@@ -280,5 +281,19 @@ describe('batchRange: a download list cut into parts like pages', () => {
   })
   test('an empty list is one empty part', () => {
     expect(batchRange(0, 500, 1)).toMatchObject({ parts: 1, part: 1, count: 0 })
+  })
+})
+
+describe('isTransientUpstream: is asking the same page again later sensible?', () => {
+  test('a failing site or road: yes', () => {
+    expect(isTransientUpstream('public.sud.uz list: HTTP 500 — terminating connection due to administrator command')).toBe(true)
+    expect(isTransientUpstream('public.sud.uz list: HTTP 502 — Bad Gateway')).toBe(true)
+    expect(isTransientUpstream('javob kelmadi (vaqt tugadi)')).toBe(true)
+    expect(isTransientUpstream('fetch failed')).toBe(true)
+  })
+  test('the firewall, a refusal of ours, a changed answer: no', () => {
+    expect(isTransientUpstream('public.sud.uz himoya tizimi (WAF) soʻrovni blokladi (attack_ID 1). Bu server xatosi emas')).toBe(false)
+    expect(isTransientUpstream('public.sud.uz list: HTTP 403 — Forbidden')).toBe(false)
+    expect(isTransientUpstream('public.sud.uz list: unexpected response shape')).toBe(false)
   })
 })

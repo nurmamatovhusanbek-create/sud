@@ -86,8 +86,13 @@ function rig(pages: Array<ListPage | Error>, known: string[] = [], saved: Filter
   const stored: StoredOrder[] = []
   const asked: number[] = []
   const disk: { v: FilterResume[] } = { v: saved }
-  const gate: { hold: ((signal: AbortSignal) => Promise<void>) | null } = { hold: null }
+  const gate: { hold: ((signal: AbortSignal) => Promise<void>) | null; rest: ((signal: AbortSignal) => Promise<void>) | null } = { hold: null, rest: null }
+  const slept: number[] = []
   const job = createFilterSearch({
+    sleep: async (ms, signal) => {
+      slept.push(ms)
+      if (gate.rest) await gate.rest(signal)
+    },
     page: async (_f, p, signal) => {
       asked.push(p)
       if (gate.hold) await gate.hold(signal)
@@ -100,7 +105,7 @@ function rig(pages: Array<ListPage | Error>, known: string[] = [], saved: Filter
     save: async (r) => void (disk.v = r),
     load: async () => disk.v,
   })
-  return { job, stored, asked, disk, gate }
+  return { job, stored, asked, disk, gate, slept }
 }
 
 const place = (f: FilterSearch, next: number, over: Partial<FilterResume> = {}): FilterResume => ({ key: filterKey(f), filter: f, next, rows: next * 100, added: next * 100, total: null, pages: null, startedAt: 1, savedAt: 1, ...over })
@@ -174,6 +179,50 @@ describe('the job', () => {
     await r.job.settled()
     expect(r.asked).toHaveLength(total)
     expect(r.job.state().resumeFrom).toBeNull()
+  })
+  describe('the site fails for a moment (a restarting database answers HTTP 500)', () => {
+    const DB500 = 'public.sud.uz list: HTTP 500 \u2014 {"statusCode":500,"message":"terminating connection due to administrator command"}'
+    test('the same page is asked again after a rest, and the search goes on as if nothing happened', async () => {
+      const pages: Array<ListPage | Error> = [page(0, 100), new Error(DB500), page(200, 100)]
+      const r = rig(pages)
+      let fails = 2 // page 2 fails twice, then answers
+      const orig = pages[1]
+      Object.defineProperty(pages, 1, { get: () => (fails-- > 0 ? orig : page(100, 100)) })
+      r.job.start(F)
+      await r.job.settled()
+      expect(r.slept).toEqual([30_000, 60_000])
+      expect(r.asked.slice(0, 5)).toEqual([0, 1, 1, 1, 2])
+      expect(r.job.state().phase).not.toBe('error')
+      expect(r.job.state().note).toBe('')
+    })
+    test('after the last try it stops as before: the reason is shown and the failed page is the one to continue from', async () => {
+      const r = rig([page(0, 100), new Error(DB500)])
+      r.job.start(F)
+      await r.job.settled()
+      expect(r.slept).toEqual([30_000, 60_000, 120_000, 240_000])
+      expect(r.asked.filter((p) => p === 1)).toHaveLength(5) // the first try and four more
+      expect(r.job.state()).toMatchObject({ phase: 'error', resumeFrom: 1 })
+      expect(r.job.state().note).toContain('HTTP 500')
+    })
+    test('a firewall refusal is never retried (waiting does not lift it, each request lengthens it)', async () => {
+      const r = rig([page(0, 100), new Error('public.sud.uz himoya tizimi (WAF) soʻrovni blokladi')])
+      r.job.start(F)
+      await r.job.settled()
+      expect(r.slept).toEqual([])
+      expect(r.asked.filter((p) => p === 1)).toHaveLength(1)
+      expect(r.job.state().phase).toBe('error')
+    })
+    test('a pause during the rest ends it at once and keeps the place', async () => {
+      const r = rig([page(0, 100), new Error(DB500)])
+      r.gate.rest = (signal) => new Promise((res) => signal.addEventListener('abort', () => res()))
+      r.job.start(F)
+      await new Promise((res) => setTimeout(res, 20)) // it is resting now
+      expect(r.job.state().note).toContain('qayta uriniladi (1/4)')
+      r.job.stop()
+      await r.job.settled()
+      expect(r.job.state()).toMatchObject({ phase: 'stopped', resumeFrom: 1 })
+      expect(r.asked.filter((p) => p === 1)).toHaveLength(1)
+    })
   })
   test('a failure ends it with the reason, what was stored stays, and the failed page is the one to retry', async () => {
     const pages: Array<ListPage | Error> = [page(0, 100), new Error('public.sud.uz firewall blokladi'), page(200, 30)]

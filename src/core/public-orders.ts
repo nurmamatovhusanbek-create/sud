@@ -631,6 +631,16 @@ export interface FilterSearch {
 const DICT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 
 export const FILTER_PAGE_SIZE = 100
+/**
+ * Waits before trying a page again when the SITE failed it (a restarting database answers «HTTP 500 terminating connection due to administrator command», a gateway times out):
+ * four tries, each a longer rest, then the search stops with its place kept as before. Seconds.
+ */
+export const FILTER_RETRY_WAITS = [30, 60, 120, 240] as const
+/** Did the site (or the road to it) fail for a moment, so that asking the same page again later is sensible? A refusal by the firewall is NOT (waiting does not lift it and each request lengthens the block). */
+export function isTransientUpstream(message: string): boolean {
+  if (/WAF|firewall|himoya tizimi/i.test(message)) return false
+  return /HTTP 5\d\d|timeout|timed out|vaqt tugadi|fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|terminated|network/i.test(message)
+}
 /** the most pages one search takes (100 rows each): a search is a narrow question, not a copy of the library (docs/public-sud-api.md › «Do not bulk-harvest») */
 export const FILTER_MAX_PAGES = 60
 /** with «Oxirigacha» (the person asked for the whole list in one go) the cap is this: still the same pace, one page per 10 s, the place saved after every page */
