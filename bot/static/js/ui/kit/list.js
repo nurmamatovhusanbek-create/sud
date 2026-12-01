@@ -27,7 +27,7 @@ export function Pager({ page, size, total, onPage, onSize, end = false }) {
     ...SIZES.map((n) => h('option', { value: String(n), selected: n === size }, String(n))))
   if (total <= SIZES[0]) return end ? document.createDocumentFragment() : h('div', { class: 'pager pager--min' }, h('span', { class: 'pager__range muted small' }, `${num(from)}–${num(to)} / ${num(total)}`))
   return h('div', { class: 'pager' },
-    h('label', { class: 'pager__sizebox' }, h('span', { class: 'muted small' }, 'Sahifada'), sel),
+    h('label', { class: 'pager__sizebox' }, h('span', { class: 'muted small' }, 'Sahifada'), h('span', { class: 'pager__selbox' }, sel, icon('chevron', 16))),
     h('span', { class: 'pager__range muted small' }, `${num(from)}–${num(to)} / ${num(total)}`),
     h('span', { class: 'pager__nav' },
       go(1, 'Birinchi sahifa', icon('first', 18), page <= 1),

@@ -16,7 +16,9 @@
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
 .pager--min { justify-content: flex-start; }
 .pager__sizebox { display: inline-flex; align-items: center; gap: var(--space-2); }
-.pager__size { min-height: var(--size-control-sm); padding: 0 var(--space-2); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-1); background: var(--surface); color: var(--text-1); font-size: var(--text-sm); }
+.pager__selbox { position: relative; display: inline-flex; } /* the app's own chevron, like every other drop-down: the browser's arrow sat tight against the edge */
+.pager__size { appearance: none; -webkit-appearance: none; min-height: var(--size-control-sm); padding: 0 var(--space-6) 0 var(--space-3); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-1); background: var(--surface); color: var(--text-1); font-size: var(--text-sm); }
+.pager__selbox svg { position: absolute; right: var(--space-2); top: 50%; margin-top: -8px; width: 16px; height: 16px; color: var(--text-3); pointer-events: none; transform: rotate(90deg); }
 .pager__range { flex: 1; min-width: 0; text-align: center; }
 .pager__nav { display: inline-flex; align-items: center; gap: var(--space-1); }
 .pager__btn { display: inline-flex; align-items: center; justify-content: center; width: var(--size-control); height: var(--size-control-sm); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-1); background: var(--surface); color: var(--text-1); }
@@ -27,7 +29,7 @@
 /* on a phone the pager is ONE line: the size, the range and «‹ 1 / 4 ›» (the first/last jumps and the «Sahifada» word are for wider screens) */
 @media (max-width: 519px) {
   .pager { flex-wrap: nowrap; gap: var(--space-2); }
-  .pager__sizebox > span { display: none; }
+  .pager__sizebox > .muted { display: none; }
   .pager__range { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pager__nav .pager__btn:first-child, .pager__nav .pager__btn:last-child { display: none; }
   .pager__page { min-width: 44px; }
@@ -42,5 +44,5 @@
 /* a 320 px phone: the page buttons give up a little width so the range («1–30 / 4 210») is not cut */
 @media (max-width: 340px) {
   .pager__btn { width: 34px; }
-  .pager__sizebox .pager__size { padding: 0 var(--space-1); }
+  .pager__size { padding: 0 var(--space-6) 0 var(--space-2); }
 }

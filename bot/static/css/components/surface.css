@@ -13,7 +13,7 @@
 
 /* the headline of a screen: a small caption, the identifier (a number in mono, a name in sans), a line under it */
 .hero { position: relative; overflow: hidden; margin: 0 0 var(--space-3); padding: var(--space-6) var(--space-5); border-radius: var(--radius-hero); background: var(--hero); color: var(--hero-ink); }
-.hero::before { content: ""; position: absolute; inset: 0; background: url("../../img/pattern.svg") left top / 390px auto repeat; opacity: var(--hero-pattern); pointer-events: none; }
+.hero::before { content: ""; position: absolute; inset: 0; background: url("../../img/pattern.svg") left top / 56px 56px repeat; opacity: var(--hero-pattern); -webkit-mask-image: var(--pattern-fade); mask-image: var(--pattern-fade); pointer-events: none; }
 .hero > * { position: relative; }
 .hero__caption { font-size: var(--text-xs); color: var(--hero-ink); opacity: 0.85; font-weight: var(--weight-strong); letter-spacing: 0.08em; text-transform: uppercase; }
 .hero__id { margin: var(--space-2) 0 0; font-size: var(--text-hero); font-weight: var(--weight-strong); letter-spacing: var(--tracking-title); line-height: var(--leading-tight); word-break: break-all; }
@@ -78,7 +78,7 @@
 
 /* the welcome block at the top of the home screen */
 .welcome { position: relative; overflow: hidden; padding: var(--space-6) var(--space-5); border-radius: var(--radius-hero); background: var(--hero); color: var(--hero-ink); }
-.welcome::before { content: ""; position: absolute; inset: 0; background: url("../../img/pattern.svg") left top / 390px auto repeat; opacity: var(--hero-pattern); pointer-events: none; }
+.welcome::before { content: ""; position: absolute; inset: 0; background: url("../../img/pattern.svg") left top / 56px 56px repeat; opacity: var(--hero-pattern); -webkit-mask-image: var(--pattern-fade); mask-image: var(--pattern-fade); pointer-events: none; }
 .welcome > * { position: relative; }
 .welcome__hi { margin: 0; font-size: var(--text-hero); font-weight: var(--weight-heavy); line-height: var(--leading-tight); letter-spacing: var(--tracking-title); }
 .welcome__date { margin: var(--space-1) 0 0; color: var(--hero-ink); opacity: 0.92; font-size: var(--text-lg); font-weight: var(--weight-medium); }
