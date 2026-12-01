@@ -11,6 +11,14 @@ export const versionOf = (hash) => parseFloat(new URLSearchParams(hash.replace(/
 
 const PREF = 'sud.fullscreen'
 
+/** the page's ground colour as `#rrggbb`, or null when the stylesheet says something else */
+function canvasColour(win, doc) {
+  try {
+    const v = win.getComputedStyle(doc.documentElement).getPropertyValue('--bg-canvas').trim()
+    return /^#[0-9a-f]{6}$/i.test(v) ? v : null
+  } catch { return null }
+}
+
 export function createTelegram({ win, hash, storage, doc }) {
   const params = new URLSearchParams(hash.replace(/^#/, ''))
   const version = versionOf(hash)
@@ -131,7 +139,11 @@ export function createTelegram({ win, hash, storage, doc }) {
       started = true
       post('web_app_ready')
       post('web_app_expand')
-      post('web_app_set_header_color', { color_key: 'bg_color' })
+      // the header, the page background and the bottom bar take the page's own ground colour (the palette's `--canvas`, read from the CSS: the one place a colour is decided);
+      // without one (an unusual value) Telegram's own background is used for the header
+      const ground = canvasColour(win, doc)
+      post('web_app_set_header_color', ground ? { color: ground } : { color_key: 'bg_color' })
+      if (ground) { post('web_app_set_background_color', { color: ground }); post('web_app_set_bottom_bar_color', { color: ground }) }
       if (can.safeArea) { post('web_app_request_safe_area'); post('web_app_request_content_safe_area') }
       if (can.fullscreen && wanted()) { requested = true; post('web_app_request_fullscreen') }
       if (typeof win.setTimeout === 'function') win.setTimeout(guess, 1500)

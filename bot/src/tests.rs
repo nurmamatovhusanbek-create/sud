@@ -1040,9 +1040,9 @@ mod assets {
 
     #[test]
     fn colours_are_written_in_the_look_and_nowhere_else() {
-        // a hex colour or rgb()/hsl() belongs in css/tokens/look-navy.css (the palette); everything else reads a token
+        // a hex colour or rgb()/hsl() belongs in css/tokens/look-quizable.css (the palette); everything else reads a token
         for (p, t) in css() {
-            if p.ends_with("tokens/look-navy.css") || p.ends_with("fonts.css") {
+            if p.ends_with("tokens/look-quizable.css") || p.ends_with("fonts.css") {
                 continue;
             }
             let has_hex = t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '#')).any(|w| w.len() >= 4 && w.starts_with('#') && w[1..].chars().all(|c| c.is_ascii_hexdigit()) && matches!(w.len() - 1, 3 | 4 | 6 | 8));
@@ -1096,7 +1096,7 @@ mod assets {
         }
         // the palette is imported before the roles that read it, and the roles before anything that uses them
         let pos = |s: &str| main.find(s).unwrap_or_else(|| panic!("{s}"));
-        assert!(pos("tokens/primitives.css") < pos("tokens/look-navy.css") && pos("tokens/look-navy.css") < pos("tokens/semantic.css") && pos("tokens/semantic.css") < pos("base.css") && pos("base.css") < pos("components/surface.css"));
+        assert!(pos("tokens/primitives.css") < pos("tokens/look-quizable.css") && pos("tokens/look-quizable.css") < pos("tokens/semantic.css") && pos("tokens/semantic.css") < pos("base.css") && pos("base.css") < pos("components/surface.css"));
     }
 
     #[test]

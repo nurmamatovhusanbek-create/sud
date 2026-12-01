@@ -1,0 +1,146 @@
+/*
+ * TIER 1 OF THE LOOK: the Quizable palette (the design system the owner gave the bot, Dec 2026): ONE blue family (hue 207-215), tinted neutrals (never a pure grey),
+ * green and red only for «done» and «lost / overdue», and a hero blue for whole-screen moments. This is the ONLY file that knows a hex value or an rgba(); everything
+ * else reads a token. `semantic.css` turns these into roles.
+ *
+ *   --ramp-*        the neutral spine (light: ground blues; dark: the same names, slate). A step that the system has no colour for repeats its neighbour.
+ *   --brand*        the accent: a FILL that white text sits on (--brand), the version for blue TEXT (--brand-ink), a soft tint and its line
+ *   --hero*         the big blue field (the hero card, the first tile) and what is written on it
+ *   --signal-*      green and red (done / paid, lost / overdue); there is no other hue
+ *   --tint-*        the two stronger tints (selected states, the back tile of the tilted icon pair)
+ *   --glass-*, --shadow-*, --sheen, --edge-lit   depth: shadows carry the blue (never black in light), dark goes black because there is nothing to tint
+ */
+:root {
+  --ramp-0: #ffffff;
+  --ramp-25: #ffffff;
+  --ramp-50: #e1f0ff;
+  --ramp-100: #d6e9fc;
+  --ramp-150: #dce8f4;
+  --ramp-200: #c9dff5;
+  --ramp-300: #bfdffd;
+  --ramp-400: #7cc4ff;
+  --ramp-500: #8fb8e0;
+  --ramp-600: #51657d;
+  --ramp-700: #0b1f38;
+  --ramp-800: #0b1f38;
+  --ramp-900: #0b1f38;
+  --ramp-1000: #0b1f38;
+
+  --brand: #0070e0;
+  --brand-ink: #0062c7;
+  --brand-soft: #e1f0ff;
+  --brand-line: #bfdffd;
+
+  --hero: #0c87f5;
+  --hero-ink: #ffffff;
+  --hero-pattern: 0.16;
+  --brand-tile-from: #0c87f5;
+  --brand-tile-to: #0c87f5;
+  --tint-deep: #bfdffd;
+  --tint-bright: #7cc4ff;
+  --tile-soft-bg: #cfe7ff;
+  --tile-soft-line: #a9d2fa;
+
+  --signal-positive: #16a34a;
+  --signal-positive-ink: #15803d;
+  --signal-positive-soft: rgba(22, 163, 74, 0.12);
+  --signal-positive-line: rgba(22, 163, 74, 0.32);
+  --signal-negative: #c4232c;
+  --signal-negative-ink: #a51b23;
+  --signal-negative-soft: #fde4e4;
+  --signal-negative-line: rgba(196, 35, 44, 0.3);
+
+  --white: #ffffff;
+  --line-1: var(--ramp-150);
+  --line-2: var(--ramp-200);
+  --line-3: var(--ramp-300);
+  --canvas: #edf5fd;
+  --scrim: rgba(11, 31, 56, 0.45);
+  --hover: rgba(11, 31, 56, 0.04);
+  --press: rgba(11, 31, 56, 0.08);
+  --focus-ring: rgba(0, 112, 224, 0.28);
+  --shadow-1: 0 10px 30px rgba(16, 70, 140, 0.1), 0 1px 3px rgba(16, 70, 140, 0.07);
+  --shadow-2: 0 10px 30px rgba(16, 70, 140, 0.12);
+  --shadow-button: 0 8px 18px rgba(0, 98, 199, 0.24);
+  --sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.05));
+  --edge-lit: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+
+  --glass-tint: rgba(255, 255, 255, 0.55); /* the system says .38; raised so a label stays readable when text scrolls under the bar */
+  --glass-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.3));
+  --glass-blur: blur(24px) saturate(1.9) brightness(1.05);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+  --glass-drop: 0 10px 30px rgba(16, 70, 140, 0.12);
+
+  --logo-0: #ffffff;
+  --logo-1: #0b1f38;
+  --logo-2: #bfdffd;
+  --logo-3: #7cc4ff;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --ramp-0: #0f151d;
+  --ramp-25: #19212c;
+  --ramp-50: #243040;
+  --ramp-100: #243040;
+  --ramp-150: #2b3747;
+  --ramp-200: #34455a;
+  --ramp-300: #34455a;
+  --ramp-400: #5a6b80;
+  --ramp-500: #5a6b80;
+  --ramp-600: #9aa8b9;
+  --ramp-700: #eaf0f7;
+  --ramp-800: #eaf0f7;
+  --ramp-900: #eaf0f7;
+  --ramp-1000: #eaf0f7;
+
+  --brand: #1f7ae0;
+  --brand-ink: #62aeff;
+  --brand-soft: #243040;
+  --brand-line: #24496f;
+
+  --hero: #172b42;
+  --hero-ink: #eaf0f7;
+  --hero-pattern: 0.2;
+  --brand-tile-from: #1b4f87;
+  --brand-tile-to: #1b4f87;
+  --tint-deep: #24496f;
+  --tint-bright: #1f4f80;
+  --tile-soft-bg: #1a2a3d;
+  --tile-soft-line: #26384c;
+
+  --signal-positive: #1c8f49;
+  --signal-positive-ink: #5bd08a;
+  --signal-positive-soft: rgba(91, 208, 138, 0.14);
+  --signal-positive-line: rgba(91, 208, 138, 0.35);
+  --signal-negative: #c23a43;
+  --signal-negative-ink: #ff9a9a;
+  --signal-negative-soft: #3a2228;
+  --signal-negative-line: rgba(255, 154, 154, 0.3);
+
+  --line-1: var(--ramp-150);
+  --line-2: var(--ramp-200);
+  --line-3: var(--ramp-300);
+  --canvas: #0f151d;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --hover: rgba(255, 255, 255, 0.04);
+  --press: rgba(255, 255, 255, 0.08);
+  --focus-ring: rgba(31, 122, 224, 0.45);
+  --shadow-1: 0 12px 28px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 8px 20px rgba(0, 0, 0, 0.35);
+  --shadow-button: 0 8px 20px rgba(0, 0, 0, 0.35);
+  --sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.08));
+  --edge-lit: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --glass-tint: rgba(25, 33, 44, 0.74);
+  --glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0));
+  --glass-blur: blur(24px) saturate(1.4);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --glass-drop: 0 6px 18px rgba(0, 0, 0, 0.22);
+
+  --logo-0: #eaf0f7;
+  --logo-1: #0f151d;
+  --logo-2: #9aa8b9;
+  --logo-3: #5a6b80;
+  color-scheme: dark;
+}

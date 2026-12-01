@@ -17,12 +17,13 @@ body {
   font: var(--weight-regular) var(--text-md) / var(--leading-body) var(--font-sans);
   background: var(--bg-canvas);
   color: var(--text-1);
-  padding-bottom: calc(var(--size-tabbar) + var(--space-6) + var(--inset-bottom));
+  padding-bottom: calc(var(--size-tabbar) + var(--space-8) + var(--inset-bottom));
   font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
 }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-:focus-visible { outline: var(--border-width-strong) solid var(--border-focus); outline-offset: 2px; }
+:focus-visible { outline: var(--border-width-focus) solid var(--brand-ink); outline-offset: 3px; }
 
 /* helpers: one job each */
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

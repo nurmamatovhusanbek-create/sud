@@ -30,8 +30,8 @@
   --border-focus: var(--brand);
   --ring: var(--focus-ring);
 
-  --accent: var(--ramp-1000);
-  --accent-contrast: var(--ramp-0);
+  --accent: var(--brand);
+  --accent-contrast: var(--white);
   --accent-soft: var(--brand-soft);
   --brand-tile: linear-gradient(135deg, var(--brand-tile-from), var(--brand-tile-to));
   --on-brand-tile: var(--white);
@@ -55,7 +55,7 @@
 }
 
 :root[data-theme="dark"] {
-  /* the only roles that are not the same ramp step in both themes: a card sits one step above the page in dark, and text on the accent is the page colour */
+  /* the only roles that are not the same ramp step in both themes: a card sits one step above the page in dark (lightness shows depth there, shadows barely do) */
   --surface: var(--ramp-25);
   --text-inverse: var(--canvas);
 }

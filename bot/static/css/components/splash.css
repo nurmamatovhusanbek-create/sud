@@ -3,8 +3,8 @@
    header while a screen loads (`.loadbar`), and the row-shaped skeletons. */
 .splash { position: fixed; inset: 0; z-index: calc(var(--z-bar) + 10); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-6); background: var(--bg-canvas); text-align: center; transition: opacity var(--duration-base) var(--ease-out); }
 .splash--leave { opacity: 0; pointer-events: none; }
-.splash__tile { width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-3); background: var(--brand-tile); }
-.splash__name { font-size: var(--text-xl); font-weight: var(--weight-strong); letter-spacing: -0.01em; }
+.splash__tile { width: 88px; height: 88px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-tile); background: var(--brand-tile); box-shadow: var(--edge-lit), var(--shadow-button); }
+.splash__name { font-size: var(--text-xl); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-title); }
 .splash__track { position: relative; width: 168px; height: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--border-default); }
 .splash__bar { position: absolute; top: 0; bottom: 0; left: 0; width: 45%; border-radius: var(--radius-pill); background: var(--brand); animation: splash-slide 1.3s var(--ease-out) infinite; }
 @keyframes splash-slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }

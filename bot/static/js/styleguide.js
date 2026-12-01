@@ -7,15 +7,16 @@ import { icon, logo } from './ui/icons.js'
 const RAMP = [0, 25, 50, 100, 150, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map((n) => `--ramp-${n}`)
 const GROUPS = [
   ['Look: neutral ramp (the spine; the dark theme reverses it under the same names)', RAMP],
-  ['Look: brand and signals', ['--brand', '--brand-ink', '--brand-soft', '--brand-line', '--brand-tile-from', '--brand-tile-to', '--signal-positive', '--signal-positive-ink', '--signal-positive-soft', '--signal-positive-line', '--signal-negative', '--signal-negative-ink', '--signal-negative-soft', '--signal-negative-line', '--white', '--line-1', '--line-2', '--line-3', '--canvas', '--scrim', '--hover', '--press', '--focus-ring', '--shadow-1', '--shadow-2', '--logo-0', '--logo-1', '--logo-2', '--logo-3']],
+  ['Look: brand and signals', ['--brand', '--brand-ink', '--brand-soft', '--brand-line', '--brand-tile-from', '--brand-tile-to', '--hero', '--hero-ink', '--hero-pattern', '--tint-deep', '--tint-bright', '--tile-soft-bg', '--tile-soft-line', '--signal-positive', '--signal-positive-ink', '--signal-positive-soft', '--signal-positive-line', '--signal-negative', '--signal-negative-ink', '--signal-negative-soft', '--signal-negative-line', '--white', '--line-1', '--line-2', '--line-3', '--canvas', '--scrim', '--hover', '--press', '--focus-ring', '--shadow-1', '--shadow-2', '--logo-0', '--logo-1', '--logo-2', '--logo-3']],
+  ['Look: depth (shadows carry the blue; dark goes black) and glass', ['--shadow-button', '--sheen', '--edge-lit', '--glass-tint', '--glass-sheen', '--glass-blur', '--glass-edge', '--glass-drop']],
   ['Roles: surfaces and text', ['--bg-canvas', '--surface', '--surface-inset', '--surface-hover', '--surface-active', '--scrim-overlay', '--elevation-1', '--elevation-2', '--text-1', '--text-2', '--text-3', '--text-inverse']],
   ['Roles: lines, focus, action', ['--border-subtle', '--border-default', '--border-strong', '--border-focus', '--ring', '--accent', '--accent-contrast', '--accent-soft', '--brand-tile', '--on-brand-tile']],
   ['Roles: status', ['--status-positive-solid', '--status-positive-soft', '--status-positive-text', '--status-positive-line', '--status-negative-solid', '--status-negative-soft', '--status-negative-text', '--status-negative-line', '--status-info-solid', '--status-info-soft', '--status-info-text', '--status-info-line', '--status-neutral-solid', '--status-neutral-soft', '--status-neutral-text', '--status-neutral-line']],
 ]
 const SPACE = ['--space-1', '--space-2', '--space-3', '--space-4', '--space-5', '--space-6', '--space-8']
-const RADIUS = ['--radius-1', '--radius-2', '--radius-3', '--radius-4', '--radius-pill']
-const TYPE = ['--text-xs', '--text-sm', '--text-md', '--text-lg', '--text-xl', '--text-hero']
-const OTHER = ['--border-width', '--border-width-strong', '--font-sans', '--font-mono', '--leading-tight', '--leading-body', '--weight-regular', '--weight-medium', '--weight-strong', '--duration-fast', '--duration-base', '--ease-out', '--size-tap', '--size-control', '--size-control-sm', '--size-tabbar', '--size-header', '--size-content', '--size-dot', '--z-sticky', '--z-bar']
+const RADIUS = ['--radius-1', '--radius-2', '--radius-3', '--radius-tile', '--radius-4', '--radius-hero', '--radius-pill']
+const TYPE = ['--text-xs', '--text-sm', '--text-md', '--text-lg', '--text-xl', '--text-title', '--text-hero']
+const OTHER = ['--border-width', '--border-width-strong', '--border-width-focus', '--tracking-title', '--weight-heavy', '--duration-enter', '--duration-press', '--ease-spring', '--press-scale', '--size-button', '--font-sans', '--font-mono', '--leading-tight', '--leading-body', '--weight-regular', '--weight-medium', '--weight-strong', '--duration-fast', '--duration-base', '--ease-out', '--size-tap', '--size-control', '--size-control-sm', '--size-tabbar', '--size-header', '--size-content', '--size-dot', '--z-sticky', '--z-bar']
 
 const value = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 
@@ -36,7 +37,7 @@ function build() {
   const toggle = Button({ label: 'Qorongʻi / yorugʻ', size: 'small', onClick: () => { theme.dataset.theme = theme.dataset.theme === 'dark' ? 'light' : 'dark'; build() } })
   root.replaceChildren(
     h('div', { class: 'sg__bar' }, h('h1', {}, 'Sud tizimi: dizayn tizimi'), h('span', { class: 'cluster' }, logo(32), toggle)),
-    h('p', { class: 'muted small' }, 'Uch bosqich: primitivlar (oʻlchamlar) → look (navy palitra, bitta fayl) → rollar (nima uchun). Komponentlar faqat rollarni oʻqiydi.'),
+    h('p', { class: 'muted small' }, 'Uch bosqich: primitivlar (oʻlchamlar) → look (Quizable palitrasi, bitta fayl) → rollar (nima uchun). Komponentlar faqat rollarni oʻqiydi.'),
     ...GROUPS.map(([title, names]) => section(title, h('div', { class: 'sg__grid' }, ...names.map(swatch)))),
     section('Space', h('div', { class: 'stack' }, ...SPACE.map((n) => { const bar = h('div', { class: 'sg__bar-space' }); bar.style.width = `var(${n})`; return h('div', { class: 'cluster' }, bar, h('span', { class: 'sg__name' }, n), h('span', { class: 'sg__val' }, value(n))) }))),
     section('Radius', h('div', { class: 'cluster' }, ...RADIUS.map((n) => { const b = h('div', { class: 'sg__radius' }); b.style.borderRadius = `var(${n})`; return h('div', {}, b, h('div', { class: 'sg__name' }, n), h('div', { class: 'sg__val' }, value(n))) }))),

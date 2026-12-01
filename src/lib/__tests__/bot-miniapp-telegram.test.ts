@@ -62,6 +62,23 @@ describe('what the page tells the client at start', () => {
     expect(t.tg.can).toEqual({ fullscreen: true, safeArea: true, swipe: true })
   })
 
+  test('the header, the page and the bottom bar take the page\'s own ground colour when the stylesheet gives one', () => {
+    const t = setup({ hash: H('8.0', 'ios') })
+    ;(t.win as Record<string, unknown>).getComputedStyle = () => ({ getPropertyValue: (n: string) => (n === '--bg-canvas' ? ' #edf5fd ' : '') })
+    t.tg.start()
+    expect(types(t.sent).slice(0, 5)).toEqual(['web_app_ready', 'web_app_expand', 'web_app_set_header_color', 'web_app_set_background_color', 'web_app_set_bottom_bar_color'])
+    expect(t.sent[2]!.data).toEqual({ color: '#edf5fd' })
+    expect(t.sent[3]!.data).toEqual({ color: '#edf5fd' })
+    expect(t.sent[4]!.data).toEqual({ color: '#edf5fd' })
+  })
+  test('a ground that is not a plain #rrggbb falls back to Telegram\'s own background for the header, and sets nothing else', () => {
+    const t = setup({ hash: H('8.0', 'ios') })
+    ;(t.win as Record<string, unknown>).getComputedStyle = () => ({ getPropertyValue: () => 'rgb(1, 2, 3)' })
+    t.tg.start()
+    expect(t.sent[2]!.data).toEqual({ color_key: 'bg_color' })
+    expect(types(t.sent)).not.toContain('web_app_set_background_color')
+  })
+
   test('on a desktop client there is no fullscreen at all: no request, no toggle, even if they chose it before', () => {
     const d = setup({ hash: H('8.0', 'tdesktop') })
     d.tg.start()

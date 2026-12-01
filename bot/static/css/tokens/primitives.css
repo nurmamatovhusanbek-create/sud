@@ -1,6 +1,6 @@
 /*
  * TIER 1: PRIMITIVES. Raw, theme-independent scales: the only place a size, a radius, a weight or a duration is decided. No colour here (colours are
- * tier 1 of the LOOK, `look-navy.css`) and no meaning (meaning is tier 2, `semantic.css`). Components never write a literal; they read a token.
+ * tier 1 of the LOOK, `look-quizable.css`) and no meaning (meaning is tier 2, `semantic.css`). Components never write a literal; they read a token.
  *
  * Naming: `--space-N` steps of 4px, `--radius-N`, `--text-SIZE`, `--weight-NAME`, `--duration-NAME`, `--size-NAME` for fixed UI sizes, `--z-NAME`.
  */
@@ -13,36 +13,47 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --radius-1: 10px;
-  --radius-2: 14px;
-  --radius-3: 20px;
-  --radius-4: 28px;
+  --radius-1: 12px;     /* icon tiles, small chips, small buttons */
+  --radius-2: 18px;     /* buttons, fields, picker, segmented */
+  --radius-3: 24px;     /* cards, lists */
+  --radius-tile: 22px;  /* the bold tiles and the callout */
+  --radius-4: 27px;     /* the floating bottom bar */
+  --radius-hero: 34px;  /* the blue hero field */
   --radius-pill: 999px;
   --border-width: 1px;
   --border-width-strong: 2px;
+  --border-width-focus: 3px;
 
-  --font-sans: "IBM Plex Sans", "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-sans: "Onest", "Segoe UI", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", "Onest", ui-monospace, Menlo, Consolas, monospace; /* Onest next: it has the Uzbek ʻ that JetBrains Mono lacks */
   --text-xs: 12px;
-  --text-sm: 13px;
+  --text-sm: 14px;
   --text-md: 15px;
-  --text-lg: 17px;
+  --text-lg: 18px;
   --text-xl: 20px;
-  --text-hero: 26px;
-  --leading-tight: 1.25;
+  --text-title: 24px;
+  --text-hero: 30px;
+  --leading-tight: 1.2;
   --leading-body: 1.45;
+  --tracking-title: -0.025em; /* titles at weight 800 */
   --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-strong: 600;
+  --weight-medium: 600;  /* labels, links, names */
+  --weight-strong: 700;  /* buttons, card titles */
+  --weight-heavy: 800;   /* titles and big figures */
 
-  --duration-fast: 120ms;
-  --duration-base: 200ms;
-  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 150ms;
+  --duration-base: 240ms;
+  --duration-enter: 280ms; /* a screen coming in */
+  --duration-press: 420ms; /* the spring after a press */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* a press swells and springs back; nothing sinks in */
+  --press-scale: 1.04;
 
   --size-tap: 44px;        /* the smallest thing a thumb is asked to hit */
-  --size-control: 40px;    /* a button / tab / filter field */
-  --size-control-sm: 32px; /* a small button / chip */
-  --size-tabbar: 64px;
+  --size-control: 44px;    /* a button / tab / filter field */
+  --size-control-sm: 36px; /* a small button / chip */
+  --size-button: 54px;     /* the main button of a screen */
+  --size-tabbar: 66px;     /* the floating bottom bar */
   --size-header: 56px;     /* the slim top bar: back or logo, the page title, search */
   --size-content: 720px;   /* the widest the content grows on a tablet */
   --size-dot: 9px;

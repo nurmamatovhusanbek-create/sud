@@ -1,6 +1,6 @@
 /* CHARTS: plain DOM. A value arrives as --v (0..1), set through the CSSOM (the CSP forbids style attributes); the fill is a transform only. */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
-.stat { background: var(--surface); border: var(--border-width) solid var(--border-default); border-radius: var(--radius-2); padding: var(--space-3); }
+.stat { background: var(--surface); border: 0; box-shadow: var(--elevation-1); border-radius: var(--radius-2); padding: var(--space-3); }
 .stat__value { display: block; font-size: var(--text-xl); font-weight: var(--weight-strong); font-family: var(--font-mono); }
 .stat__label { color: var(--text-2); font-size: var(--text-xs); }
 
