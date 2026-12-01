@@ -6,20 +6,26 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePoll } from './use-poll'
 import { clearFilterSearch, getFilterCatalog, getFilterSearch, probeFilterCatalog, resumeFilterSearch, forgetFilterPlace, startFilterSearch, stopFilterSearch } from '@/lib/api-client'
 import type { FilterCatalog, FilterOption, FilterSearch, FilterSearchState } from '@/core/public-orders'
 
-const POLL_MS = 2000
+const POLL_MS = 4000
 
 export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
   const [state, setState] = useState<FilterSearchState | null>(null)
   const was = useRef<string>('idle')
+  const last = useRef('')
   const cb = useRef(onFinished)
   cb.current = onFinished
 
   const apply = useCallback((s: FilterSearchState) => {
     if (was.current === 'running' && s.phase !== 'running') cb.current?.(s)
     was.current = s.phase
+    // an answer that says nothing new changes nothing: no re-render of the whole panel
+    const j = JSON.stringify(s)
+    if (j === last.current) return
+    last.current = j
     setState(s)
   }, [])
   const refresh = useCallback(async () => {
@@ -31,16 +37,13 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
   }, [refresh])
 
   const running = state?.phase === 'running'
-  useEffect(() => {
-    if (!running) return
-    const t = setInterval(() => void refresh(), POLL_MS)
-    return () => clearInterval(t)
-  }, [running, refresh])
+  usePoll(running, POLL_MS, () => void refresh())
 
   const start = useCallback(async (f: FilterSearch): Promise<string | null> => {
     const r = await startFilterSearch(f)
     if (!r.ok) return r.error
     was.current = 'running'
+    last.current = JSON.stringify(r.data)
     setState(r.data)
     return null
   }, [])
@@ -52,6 +55,7 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
     const r = await resumeFilterSearch(filter)
     if (!r.ok) return r.error
     was.current = 'running'
+    last.current = JSON.stringify(r.data)
     setState(r.data)
     return null
   }, [])

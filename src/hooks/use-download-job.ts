@@ -6,14 +6,16 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { usePoll } from './use-poll'
 import { clearDownloadJob, getDownloadJob, startDownloadJob, stopDownloadJob } from '@/lib/api-client'
 import type { DownloadJobState } from '@/core/public-orders'
 
-const POLL_MS = 2000
+const POLL_MS = 3000
 
 export function useDownloadJob(onFinished?: (s: DownloadJobState) => void) {
   const [job, setJob] = useState<DownloadJobState | null>(null)
   const was = useRef<string>('idle')
+  const last = useRef('')
   const cb = useRef(onFinished)
   cb.current = onFinished
 
@@ -21,6 +23,10 @@ export function useDownloadJob(onFinished?: (s: DownloadJobState) => void) {
     // the job this page watched running has ended: say so once (a report found on arrival is shown, not announced again)
     if (was.current === 'running' && s.phase !== 'running') cb.current?.(s)
     was.current = s.phase
+    // an answer that says nothing new changes nothing: no re-render of the whole panel
+    const j = JSON.stringify(s)
+    if (j === last.current) return
+    last.current = j
     setJob(s)
   }, [])
 
@@ -34,16 +40,13 @@ export function useDownloadJob(onFinished?: (s: DownloadJobState) => void) {
   }, [refresh])
 
   const running = job?.phase === 'running'
-  useEffect(() => {
-    if (!running) return
-    const t = setInterval(() => void refresh(), POLL_MS)
-    return () => clearInterval(t)
-  }, [running, refresh])
+  usePoll(running, POLL_MS, () => void refresh())
 
   const start = useCallback(async (ids: string[]): Promise<string | null> => {
     const r = await startDownloadJob(ids)
     if (!r.ok) return r.error
     was.current = 'running'
+    last.current = JSON.stringify(r.data)
     setJob(r.data)
     return null
   }, [])

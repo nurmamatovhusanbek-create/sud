@@ -76,6 +76,8 @@ const nextConfig: NextConfig & { agentRules?: boolean } = {
   // adds request de-duplication / in-flight coalescing (blueprint P4), so strict
   // mode's double-invoke doesn't double real upstream scrapes. Tracked, not forgotten.
   reactStrictMode: false,
+  // the page asks these every few seconds to watch a running job or to show that it is open: one line each, all day, buried the lines that matter in the log
+  logging: { incomingRequests: { ignore: [/^\/api\/(public-orders\/(filter-search|download-job|download-schedule)|presence|settings\/health)(\?|$)/] } },
   // Dev-only: the Next.js dev indicator defaults to bottom-left, directly on top
   // of the sidebar theme-toggle button (.side-foot), which makes that button
   // unclickable while running `bun run dev`. Move it out of the way. No effect on

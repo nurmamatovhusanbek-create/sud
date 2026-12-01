@@ -301,6 +301,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `use-filter-search.ts` | components/proto/order-filter-search.tsx |  |
 | `use-found-cases.ts` | components/sections/found-cases.tsx |  |
 | `use-pending-backup.ts` | components/views/telegram-settings.tsx |  |
+| `use-poll.ts` | hooks/use-download-job.ts, hooks/use-filter-search.ts |  |
 | `use-resource.ts` | components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |  |
 | `use-stored-bills.ts` | components/sections/bills.tsx |  |
 | `use-telegram.ts` | components/views/telegram-settings.tsx |  |
