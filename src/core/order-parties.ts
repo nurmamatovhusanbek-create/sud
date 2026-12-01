@@ -1,0 +1,198 @@
+/**
+ * PARTIES OF AN ORDER: who the plaintiff and the defendant of an order's case are, and which company (STIR) each one is.
+ *
+ * The flow (docs/orders.md › «Tomonlar»): order → its case number → the court's case page (names, as the court wrote them, usually Cyrillic; the page gives no STIR,
+ * except rarely) → each name is looked up on orginfo.uz (script-insensitive: verified, a Cyrillic and a Latin spelling return the same list) → a result is ACCEPTED only
+ * when its name is the court's name (`samePartyName`) and only one company matches; anything else is stored WITHOUT a STIR and marked, never guessed. A person (three
+ * words, no legal form) has no STIR and is never sent to orginfo. All pure here; the fetching is `lib/public-orders/party-job`.
+ */
+import { distinctiveName, samePartyName } from './classify'
+import { uzCyrToLat } from './translit'
+import type { FullCaseData } from '@/lib/court-case-types'
+
+export type PartyRoleKey = 'plaintiff' | 'defendant' | 'third'
+/** `company`: has a legal form or quotes · `person`: a personal name · `other`: a state body, a bank, a branch (no legal form, but not a person) */
+export type PartyKind = 'company' | 'person' | 'other'
+/** how the STIR was got: the court's page, a scraped company of ours with the same name, orginfo; '' = none */
+export type TinSource = 'case' | 'known' | 'orginfo' | ''
+/** `exact`: the same name · `partial`: the court's name is part of the registered one (or the reverse) · `ambiguous`: several companies fit, none chosen · `none`: orginfo knows none · `given`/`known`: not looked up */
+export type PartyConf = 'exact' | 'partial' | 'ambiguous' | 'none' | 'given' | 'known' | ''
+
+/** a party as the Qarorlar list shows it */
+export interface PartyView {
+  role: PartyRoleKey
+  name: string
+  kind: PartyKind
+  tin: string
+  conf: PartyConf
+}
+
+export interface PartyInput {
+  role: PartyRoleKey
+  name: string
+  /** the STIR the court's page gave for this party, when it gave one for a single party */
+  tin: string
+}
+
+export interface ResolvedParty extends PartyInput {
+  idx: number
+  fold: string
+  kind: PartyKind
+  tinSrc: TinSource
+  conf: PartyConf
+  /** the name orginfo registered it under (when looked up) */
+  orgName: string
+}
+
+const TIN = /^\d{9}$/
+export const isTin = (s: unknown): s is string => typeof s === 'string' && TIN.test(s)
+
+/** a party field may list several parties: separated by «;» or a new line, or a comma that starts another name */
+const PARTS = /[;\n]+|,(?=\s*["«“”A-ZА-ЯЎҚҒҲa-zа-яўқғҳ0-9])/
+
+const FORM = /(^|[^a-z])(mchj|aj|ooo|oao|ao|xk|uk|fx|yatt|ok|chp|mas'?uliyati cheklangan|cheklangan javobgarlik|aksiyadorlik|aktsiyadorlik|jamiyat|kooperativ|korxona|qo'?shma|xususiy)([^a-z]|$)/
+const ENTITY = /(inspeksiya|boshqarma|hokimlik|hokimiyat|vazirlik|qo'?mita|agentlik|markaz|bank|prokuratura|departament|bo'?lim|davlat|filial|muassasa|uyushma|assotsiatsiya|fond|kengash|xizmat|sud\b|idora)/
+
+const lat = (s: string): string => uzCyrToLat(s || '').toLowerCase().replace(/[ʻʼ’‘`´]/g, "'")
+
+export function classifyParty(name: string): PartyKind {
+  const l = lat(name)
+  if (/["«»“”„]/.test(name) || FORM.test(l)) return 'company'
+  if (ENTITY.test(l)) return 'other'
+  const words = l.split(/\s+/).filter((w) => w.replace(/[.']/g, '').length > 0)
+  if (words.length >= 2 && words.length <= 4 && words.every((w) => /^[a-z'.\-]+$/.test(w))) return 'person'
+  return 'other'
+}
+
+/** the parties of one field («Daʼvogar» text), cleaned: empty and «-» dropped, every name once */
+export function splitParties(text: unknown): string[] {
+  if (typeof text !== 'string') return []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of text.split(PARTS)) {
+    const p = raw.replace(/\s+/g, ' ').trim()
+    if (!p || p === '-' || p === '—' || seen.has(p)) continue
+    seen.add(p)
+    out.push(p)
+  }
+  return out
+}
+
+/** the parties of a case's page: the first page that names them (general, then the instances) */
+export function partiesOfDetail(data: FullCaseData | null): PartyInput[] {
+  const g = data?.general
+  if (!g) return []
+  const out: PartyInput[] = []
+  const add = (role: PartyRoleKey, text: unknown, tin: unknown) => {
+    const names = splitParties(text)
+    for (const name of names) out.push({ role, name, tin: names.length === 1 && isTin(tin) ? tin : '' })
+  }
+  add('plaintiff', g.plaintiff, g.plaintiffTin)
+  add('defendant', g.defendant, g.defendantTin)
+  add('third', g.thirdParty, '')
+  return out
+}
+
+/**
+ * What to type into orginfo's search for a name: the name without quotes and legal-form words in the court's own spelling first (a Cyrillic query works), then the
+ * Latin skeleton (spelling differences between the courts and the register: «prokab» / «процаб») as the second try. Short ones (under 3 letters) are not searched.
+ */
+export function searchTerms(name: string): string[] {
+  const own = name
+    .replace(/["«»“”„]/g, ' ')
+    .replace(/(?<![\p{L}\p{N}])(mchj|aj|ooo|oao|xk|uk|fx|yatt|мчж|аж|ооо|оао|хк|ук)(?![\p{L}\p{N}])/giu, ' ')
+    .replace(/(mas'?uliyati cheklangan jamiyat\w*|aksiyadorlik jamiyat\w*|aktsiyadorlik jamiyat\w*|масъулияти чекланган жамият\w*|акциядорлик жамият\w*)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const fold = distinctiveName(name)
+  return [...new Set([own, fold].filter((t) => t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3))]
+}
+
+export type NameMatch =
+  | { kind: 'found'; tin: string; conf: 'exact' | 'partial'; orgName: string }
+  | { kind: 'ambiguous'; candidates: string[] }
+  | { kind: 'none' }
+
+export interface OrgHit {
+  name: string
+  tin: string
+}
+
+/** Pick the company for a court's name out of orginfo's results, or say honestly that none or several fit. */
+export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
+  const valid = hits.filter((h) => isTin(h.tin))
+  const want = distinctiveName(name)
+  // the same distinctive name is the same company even when it is short (samePartyName refuses a one-syllable skeleton on purpose: «os» would match anything)
+  const exact = want.length >= 3 ? valid.filter((h) => distinctiveName(h.name) === want) : []
+  const same = valid.filter((h) => samePartyName(name, h.name))
+  const tins = (list: OrgHit[]) => [...new Set(list.map((h) => h.tin))]
+  const label = (h: OrgHit) => `${h.tin} ${h.name}`.slice(0, 80)
+  if (exact.length) {
+    const t = tins(exact)
+    return t.length === 1 ? { kind: 'found', tin: t[0]!, conf: 'exact', orgName: exact[0]!.name } : { kind: 'ambiguous', candidates: exact.slice(0, 5).map(label) }
+  }
+  if (same.length) {
+    const t = tins(same)
+    return t.length === 1 ? { kind: 'found', tin: t[0]!, conf: 'partial', orgName: same[0]!.name } : { kind: 'ambiguous', candidates: same.slice(0, 5).map(label) }
+  }
+  return { kind: 'none' }
+}
+
+/** how many seconds between two case pages, and between two orginfo searches (the sites are not asked in bursts) */
+export const PARTY_CASE_GAP_MS = 2_600
+export const PARTY_ORGINFO_GAP_MS = 4_000
+/** a case the court has no page for is asked again after this long; one that failed (a site error) after this */
+export const PARTY_ABSENT_RETRY_MS = 7 * 86_400_000
+export const PARTY_ERROR_RETRY_MS = 12 * 3_600_000
+/** a name orginfo did not know (or could not choose) is asked again after this long */
+export const PARTY_NAME_RETRY_MS = 14 * 86_400_000
+
+export interface PartiesJobState {
+  phase: 'idle' | 'running' | 'stopped' | 'done' | 'error'
+  scope: 'downloaded' | 'all'
+  /** cases to do when the run started, and how far it is */
+  total: number
+  done: number
+  /** of the done cases: the court had a page / had none / the call failed */
+  found: number
+  absent: number
+  failed: number
+  /** parties written, and how their STIR came out */
+  parties: number
+  withTin: number
+  unconfirmed: number
+  note: string
+  startedAt: number
+  finishedAt: number
+}
+
+/** what the database holds (the card under Qarorlar shows it) */
+export interface PartiesStats {
+  cases: number
+  absent: number
+  failed: number
+  parties: number
+  withTin: number
+  unconfirmed: number
+  names: number
+}
+
+export interface PartiesView {
+  state: PartiesJobState
+  stats: PartiesStats
+}
+
+export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', startedAt: 0, finishedAt: 0 }
+
+/** the court type a stored order's case is asked in (`PublicCourtType` → the case services' own) */
+export const courtOfOrder = (t: string): 'economic' | 'civil' | 'administrative' | 'criminal' | null =>
+  t === 'ECONOMIC' ? 'economic' : t === 'CIVIL' ? 'civil' : t === 'ADMINISTRATIVE' ? 'administrative' : t === 'CRIMINAL' ? 'criminal' : null
+
+export const PARTY_ROLE_LABEL: Record<PartyRoleKey, string> = { plaintiff: 'Daʼvogar', defendant: 'Javobgar', third: 'Uchinchi shaxs' }
+
+/** the one line a list row shows: «Daʼvogar: X (STIR 207275139) · Javobgar: Y». A name whose STIR could not be chosen carries «?» (never a guessed STIR). */
+export function partyLine(parties: readonly PartyView[], max = 3): string {
+  const short = (s: string): string => (s.length > 56 ? `${s.slice(0, 55)}…` : s)
+  const bits = parties.slice(0, max).map((p) => `${PARTY_ROLE_LABEL[p.role]}: ${short(p.name)}${p.tin ? ` (STIR ${p.tin})` : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? ' ?' : ''}`)
+  return parties.length > max ? `${bits.join(' · ')} · +${parties.length - max}` : bits.join(' · ')
+}

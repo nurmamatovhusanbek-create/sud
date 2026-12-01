@@ -22,6 +22,8 @@ import { EmptyBlock, Seg, SkRows } from '@/components/proto/primitives'
 import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-handover'
 import { OrderFilterSearch } from '@/components/proto/order-filter-search'
 import { OrderSchedule } from '@/components/proto/order-schedule'
+import { OrderParties } from '@/components/proto/order-parties'
+import { partyLine } from '@/core/order-parties'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
@@ -418,6 +420,8 @@ export function OrdersView() {
 
       <OrderSchedule />
 
+      <OrderParties onChanged={() => setTick((t) => t + 1)} />
+
       <div className="p-card rise-c">
         <div className="filterbar">
           <div className="f-search" style={{ flex: '1 1 380px', minWidth: 260 }}>
@@ -608,6 +612,7 @@ export function OrdersView() {
                       {[PUBLIC_INSTANCE_LABEL[o.instance] || o.instance, o.court, o.judge].filter(Boolean).join(' · ') || '-'}
                       {o.category ? ` · ${o.category}` : ''}
                     </div>
+                    {o.parties?.length ? <div className="sub">{partyLine(o.parties)}</div> : null}
                   </div>
                   {o.result ? <span className="badge b-neu">{PUBLIC_RESULT_LABEL[o.result] || o.result}</span> : null}
                   {o.state === 'saved' && o.hidden ? <span className="badge b-neu" title="Roʻyxatdan olib tashlangan; yozuvi va PDF fayli saqlangan">Tozalangan</span> : null}

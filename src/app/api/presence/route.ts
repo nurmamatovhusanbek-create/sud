@@ -11,6 +11,7 @@
 
 import { z } from 'zod'
 import { billJobRunning } from '@/lib/bill-cases'
+import { partyJobRunning } from '@/lib/public-orders/party-job-real'
 import { backupBusy } from '@/lib/backup'
 import { caseJobStatus } from '@/lib/public-orders/company-job'
 import { downloadJobRunning } from '@/lib/public-orders/download-job-real'
@@ -38,5 +39,5 @@ export const POST = guard(
 )
 
 export const GET = guard(async () => {
-  return jsonOk({ ...presenceSnapshot(), busy: caseJobStatus().state === 'running' || billJobRunning() || backupBusy() || downloadJobRunning() || filterSearchRunning() || downloadScheduleActive(), autoExit: autoExit() })
+  return jsonOk({ ...presenceSnapshot(), busy: caseJobStatus().state === 'running' || billJobRunning() || backupBusy() || downloadJobRunning() || filterSearchRunning() || partyJobRunning() || downloadScheduleActive(), autoExit: autoExit() })
 })

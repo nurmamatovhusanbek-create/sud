@@ -1,0 +1,77 @@
+import { describe, expect, test } from 'bun:test'
+import { classifyParty, matchOrginfo, partiesOfDetail, searchTerms, splitParties } from '../order-parties'
+import type { FullCaseData } from '@/lib/court-case-types'
+
+const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
+
+describe('what kind of party a name is', () => {
+  test('a legal form or quotes: a company, in either script', () => {
+    expect(classifyParty('«ПРОКАБ» МЧЖ')).toBe('company')
+    expect(classifyParty('ULTRA MAX MCHJ')).toBe('company')
+    expect(classifyParty('"Anor" aksiyadorlik jamiyati')).toBe('company')
+    expect(classifyParty('Ипотека банк АЖ')).toBe('company')
+  })
+  test('a state body or a branch: other (looked up, but strictly)', () => {
+    expect(classifyParty('Toshkent shahar Soliq boshqarmasi')).toBe('other')
+    expect(classifyParty('Davlat soliq inspeksiyasi')).toBe('other')
+  })
+  test('a personal name: a person (never sent to orginfo)', () => {
+    expect(classifyParty('KARIMOV A.')).toBe('person')
+    expect(classifyParty('Каримов Азиз Рустамович')).toBe('person')
+  })
+})
+
+describe('the parties of a case page', () => {
+  test('a field may list several parties; «-» and empty are none; the STIR attaches only to a single party', () => {
+    expect(splitParties('A MCHJ; B MCHJ\nC AJ')).toEqual(['A MCHJ', 'B MCHJ', 'C AJ'])
+    expect(splitParties('-')).toEqual([])
+    expect(splitParties(undefined)).toEqual([])
+    const p = partiesOfDetail(detail({ plaintiff: 'ANOR BANK AJ', plaintiffTin: '207275139', defendant: 'A MCHJ; B MCHJ', defendantTin: '111111111' }))
+    expect(p).toEqual([
+      { role: 'plaintiff', name: 'ANOR BANK AJ', tin: '207275139' },
+      { role: 'defendant', name: 'A MCHJ', tin: '' },
+      { role: 'defendant', name: 'B MCHJ', tin: '' },
+    ])
+  })
+  test('no page, no parties', () => {
+    expect(partiesOfDetail(null)).toEqual([])
+    expect(partiesOfDetail({ general: null, firstInstance: null, appellate: null, cassation: null, inspection: null })).toEqual([])
+  })
+})
+
+describe('what is typed into orginfo', () => {
+  test('the name without quotes and legal-form words, in the court\'s own spelling first, then the Latin skeleton', () => {
+    const t = searchTerms('«ПРОКАБ» МЧЖ')
+    expect(t[0]).toBe('ПРОКАБ')
+    expect(t.length).toBeGreaterThanOrEqual(1)
+    expect(searchTerms('ULTRA MAX MCHJ')[0]).toBe('ULTRA MAX')
+  })
+  test('a name too short to search is not searched', () => {
+    expect(searchTerms('«А» МЧЖ')).toEqual([])
+  })
+})
+
+describe('choosing the company in orginfo\'s answer', () => {
+  const hits = [
+    { name: 'PROKAB MCHJ', tin: '300000001' },
+    { name: 'PROKAB TRADE MCHJ', tin: '300000002' },
+    { name: 'ANOR BANK AJ', tin: '207275139' },
+  ]
+  test('the same name wins, even in another script and spelling', () => {
+    expect(matchOrginfo('«ПРОКАБ» МЧЖ', hits)).toMatchObject({ kind: 'found', tin: '300000001', conf: 'exact' })
+    expect(matchOrginfo('ANOR BANK AKSIYADORLIK JAMIYATI', hits)).toMatchObject({ kind: 'found', tin: '207275139', conf: 'exact' })
+  })
+  test('only a part of the name in common but one company: accepted as partial; a different company: none', () => {
+    expect(matchOrginfo('PROKAB TRADE', [{ name: 'PROKAB TRADE GROUP MCHJ', tin: '300000009' }])).toMatchObject({ kind: 'found', tin: '300000009', conf: 'partial' })
+    expect(matchOrginfo('ORIENT TRADE MCHJ', hits)).toEqual({ kind: 'none' })
+  })
+  test('two companies with the same name: none is chosen, both are named', () => {
+    const r = matchOrginfo('ALFA MCHJ', [{ name: 'ALFA MCHJ', tin: '300000011' }, { name: 'ALFA MCHJ', tin: '300000012' }])
+    expect(r.kind).toBe('ambiguous')
+    if (r.kind === 'ambiguous') expect(r.candidates).toHaveLength(2)
+  })
+  test('a result without a real STIR is never chosen; the first result is NOT taken just because it is first', () => {
+    expect(matchOrginfo('ALFA MCHJ', [{ name: 'ALFA MCHJ', tin: '—' }])).toEqual({ kind: 'none' })
+    expect(matchOrginfo('ZETA MCHJ', hits)).toEqual({ kind: 'none' })
+  })
+})

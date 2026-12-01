@@ -8,6 +8,7 @@
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
+import type { PartiesView } from '@/core/order-parties'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
@@ -645,6 +646,22 @@ async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSea
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
   }
 }
+/** «Tomonlar»: the parties of the orders' cases and their STIRs (a SERVER job: lib/public-orders/party-job). */
+async function partiesCall(init?: RequestInit): Promise<ApiResult<PartiesView>> {
+  try {
+    const res = await fetch('/api/public-orders/parties-job', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && json.data?.state && typeof json.data.state.phase === 'string' && json.data.stats && typeof json.data.stats.cases === 'number') return { ok: true, data: json.data as PartiesView }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export const getPartiesJob = () => partiesCall()
+export const startPartiesJob = (scope: 'downloaded' | 'all') => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'start', scope }) })
+export const stopPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
+export const clearPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
+
 export const getFilterSearch = () => filterSearchCall()
 export const startFilterSearch = (filter: FilterSearch, untilEnd = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter, untilEnd }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })

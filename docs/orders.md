@@ -133,3 +133,19 @@ The page asks `GET /api/public-orders/library` on every page turn, search and af
 ### When the site fails a page (Dec 2026)
 
 `HTTP 500 … terminating connection due to administrator command` is the site's own database being restarted, not our request: it passes in seconds to minutes. A filter search now asks the same page again after 30 s, 1, 2 and 4 minutes (`FILTER_RETRY_WAITS`, `isTransientUpstream`; each ask is paced like any other; the note says «qayta uriniladi (n/4)»; «Pauza» ends a rest at once) and only then stops with its place kept as before. A firewall refusal (WAF), a 4xx and an unexpected answer are never retried. Tests: `filter-job.test.ts`.
+
+## Tomonlar: the parties of an order and their STIR (Dec 2026)
+
+**Why.** An order record has a case number, a court, a judge and a category, but no parties, and the library holds the orders of whole courts, not only of the scraped companies. The parties job gives every order's case its plaintiff and defendant and, for companies, a STIR, so the library can be searched by company and a company's real outcomes can be counted.
+
+**The flow** (`core/order-parties`, `lib/public-orders/party-job` + `-real` + `party-store`, route `api/public-orders/parties-job`, card `proto/order-parties`, hook `use-parties-job`):
+1. the cases of the stored orders, DOWNLOADED ones first (scope «Yuklangan qarorlar» = only those, «Hamma qarorlar» = then the rest);
+2. each case's parties from the court's case page: the page stored in `case_details` when the app has it (free), else `getCaseLean` (new system first, then the old one; one case page per 2.6 s). The page gives names as the court wrote them (mostly Cyrillic) and almost never a STIR;
+3. each party: a STIR the page gave is kept (`case`); a scraped company of ours with the same name (`samePartyName`) is taken (`known`); a PERSON (`classifyParty`: no legal form and no quotes, two to four words) is never searched; the rest go to orginfo (`searchTerms`: the name without quotes and legal forms in the court's own spelling, then its Latin skeleton; one search per 4 s), cached in `party_names` by folded name (a found company for good, a miss for 14 days);
+4. a result is ACCEPTED only by `matchOrginfo`: the same distinctive name (`exact`), or the court's name inside the registered one (`partial`), and only when ONE company fits. Several fit → `ambiguous`, none → `none`: stored WITHOUT a STIR, shown with «?», never the first result «because it is first» (the older `lookupTinByName` does that; this does not). Verified live: orginfo's search returns the same list for a Cyrillic and a Latin spelling, so the court's name is sent as it is.
+
+**Failures.** A case the court has no page for is `absent` (asked again after 7 days); a failed call (the court's site, orginfo) saves the case as `error` (again after 12 h), NEVER `done` (a done case is never looked at again); five failures in a row stop the run with the reason. A pause is at once; starting again goes on from the next case, because a case looked at is not looked at again.
+
+**Where it shows.** Qarorlar › card «Tomonlar» (start, pause, progress, what the database holds); the search box also matches parties (`casesOfParty`: a nine-digit STIR exactly, or the words of a name, script- and legal-form-insensitive, in SQL); each row of a case that was looked at shows «Daʼvogar: X (STIR …) · Javobgar: Y ?» (`partyLine`). Tables: `order_parties`, `party_names`, `order_party_cases` (migration 10). Nothing starts by itself; the job keeps the app alive while it runs (`/api/presence` busy).
+
+**Not done yet:** the parties in the Telegram backup and the bot (filter, counterparty view), win/loss per company from orders, «add this company» suggestions, Kuzatuv alerts, a screen to correct a match by hand.

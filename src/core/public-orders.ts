@@ -8,6 +8,7 @@
  * can be looked up instantly instead of asking the slow search endpoint.
  */
 
+import type { PartyView } from './order-parties'
 import { caseStatusInfo } from './case-status'
 import { classifyOutcome, type Classification, type PartyRole } from './classify'
 import { uzCyrToLat } from './translit'
@@ -391,6 +392,8 @@ export interface LibraryItem extends StoredOrder {
   /** the person cleared it from the lists («Tozalash» / «Oʻchirish»): out of the lists and counts, but its record is kept and a search still finds it.
    *  A downloaded order can be cleared too: only its row goes; the PDF stays on disk and opens in one click from the «Tozalangan» view. */
   hidden: boolean
+  /** the parties of the case (plaintiff, defendant, third), once the parties job has looked at it: only on the page's window, filled by the route */
+  parties?: PartyView[]
 }
 
 export type LibraryStatus = 'all' | LibraryState | 'hidden'
@@ -403,6 +406,8 @@ export interface LibraryQuery {
   instance?: string
   /** pdf ids (lower case) the person cleared */
   hidden?: ReadonlySet<string>
+  /** the case numbers where a PARTY matches the query (a name or a STIR typed in the search box): they match like a case number does */
+  partyCases?: ReadonlySet<string>
   offset: number
   limit: number
 }
@@ -438,7 +443,7 @@ export function searchLibrary(
   for (const o of orders) {
     if (opts.courtType && o.courtType !== opts.courtType) continue
     if (opts.instance && o.instance !== opts.instance) continue
-    if (qn && !o.caseNumber.includes(qn) && !(ql && haystack(o).includes(ql))) continue
+    if (qn && !o.caseNumber.includes(qn) && !(ql && haystack(o).includes(ql)) && !opts.partyCases?.has(o.caseNumber)) continue
     const key = o.pdfId.toLowerCase()
     const f = o.pdfId ? saved.get(key) : undefined
     const h = o.pdfId && !f ? history.get(key) : undefined

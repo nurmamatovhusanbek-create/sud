@@ -4,6 +4,7 @@ import { PUBLIC_COURT_TYPES, searchLibrary, type LibraryStatus, type PublicCourt
 import { allOrders } from '@/lib/public-orders/store'
 import { listPdfs, syncDownloads } from '@/lib/public-orders/pdf-store'
 import { readHidden } from '@/lib/public-orders/hidden-store'
+import { casesOfParty, partiesOfCases } from '@/lib/public-orders/party-store'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -35,17 +36,25 @@ export const GET = guard(async (req) => {
   const t1 = performance.now()
   const history = await syncDownloads(saved) // the log of what was ever saved (+ files found on disk that it did not know)
   const t2 = performance.now()
+  const q = (sp.get('q') ?? '').slice(0, 80)
   const r = searchLibrary(orders, saved, history, {
-    q: (sp.get('q') ?? '').slice(0, 80),
+    q,
     status,
     courtType: (PUBLIC_COURT_TYPES as string[]).includes(court) ? (court as PublicCourtType) : '',
     instance: INSTANCES.includes(instance) ? instance : '',
     hidden,
+    partyCases: q ? casesOfParty(q) : undefined, // a name or a STIR typed in the box finds the orders whose case has that party
     offset: (page - 1) * size,
     limit: size,
   })
   const total = performance.now() - t0
   // a slow answer says where the time went (so a slow disk is told apart from a slow search)
   if (total > 400) console.log(`[orders-library] ${total.toFixed(0)} ms: qarorlar ${lap.orders.toFixed(0)} · PDF roʻyxati ${lap.files.toFixed(0)} · yuklash jurnali ${(t2 - t1).toFixed(0)} · qidiruv ${(performance.now() - t2).toFixed(0)} (${orders.length} qaror, ${saved.size} PDF)`)
-  return jsonOk({ ...r, page, size, savedPdfs: saved.size, stored: orders.length })
+  // the parties of the cases on this page, when the parties job has looked at them
+  const byCase = partiesOfCases(r.items.map((i) => i.caseNumber))
+  const items = r.items.map((i) => {
+    const ps = byCase.get(i.caseNumber)
+    return ps ? { ...i, parties: ps.map((x) => ({ role: x.role, name: x.name, kind: x.kind, tin: x.tin, conf: x.conf })) } : i
+  })
+  return jsonOk({ ...r, items, page, size, savedPdfs: saved.size, stored: orders.length })
 }, { rateLimit: false })

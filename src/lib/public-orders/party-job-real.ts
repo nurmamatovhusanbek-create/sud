@@ -1,0 +1,105 @@
+import 'server-only'
+import { distinctiveName, samePartyName } from '@/core/classify'
+import { courtOfOrder, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, searchTerms, type NameMatch } from '@/core/order-parties'
+import { companyNameOf } from '../db-buckets'
+import { readDetail, writeDetail } from '../case-store'
+import { getCaseLean } from '../court-case'
+import { searchCompanies } from '../orginfo'
+import { knownTins } from '../watch-store'
+import { listPdfs } from './pdf-store'
+import { createPartyJob, type CaseRef, type LookupResult } from './party-job'
+import { caseState, readName, saveCase, writeName } from './party-store'
+import { allOrders } from './store'
+
+/** The one parties job of this server (on `globalThis`: a route bundle and the presence route must see the same one). */
+type Job = ReturnType<typeof createPartyJob>
+const g = globalThis as unknown as { __sudPartyJob?: Job; __sudPartyKnown?: { at: number; list: Array<{ tin: string; name: string }> } }
+
+/** our scraped companies and their names (a minute's memory: the job asks for every party) */
+function knownCompanies(): Array<{ tin: string; name: string }> {
+  const m = g.__sudPartyKnown
+  if (m && Date.now() - m.at < 60_000) return m.list
+  const list: Array<{ tin: string; name: string }> = []
+  try {
+    for (const tin of knownTins()) {
+      const name = companyNameOf(tin)
+      if (name) list.push({ tin, name })
+    }
+  } catch {
+    /* no database yet: none known */
+  }
+  g.__sudPartyKnown = { at: Date.now(), list }
+  return list
+}
+
+const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
+  a.tin && (a.conf === 'exact' || a.conf === 'partial') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
+
+async function lookupName(name: string): Promise<LookupResult> {
+  const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
+  const cached = readName(fold)
+  // a company found once is found for good; a name that gave nothing is asked again after two weeks
+  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS)) return { match: fromAnswer(cached), cached: true }
+  try {
+    let match: NameMatch = { kind: 'none' }
+    const terms = searchTerms(name)
+    for (const [i, term] of terms.entries()) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
+      const hits = (await searchCompanies(term)).map((h) => ({ name: h.name, tin: h.tin }))
+      match = matchOrginfo(name, hits)
+      if (match.kind !== 'none') break
+    }
+    writeName(fold, {
+      name,
+      tin: match.kind === 'found' ? match.tin : '',
+      conf: match.kind === 'found' ? match.conf : match.kind === 'ambiguous' ? 'ambiguous' : 'none',
+      orgName: match.kind === 'found' ? match.orgName : '',
+      candidates: match.kind === 'ambiguous' ? match.candidates.join('\n') : '',
+      at: Date.now(),
+    })
+    return { match, cached: false }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message.slice(0, 150) : String(e) }
+  }
+}
+
+export const partyJob = (): Job =>
+  (g.__sudPartyJob ??= createPartyJob({
+    list: async (scope) => {
+      const [orders, saved] = await Promise.all([allOrders(), listPdfs()])
+      const first = new Map<string, { ref: CaseRef; downloaded: boolean }>()
+      for (const o of orders) {
+        const court = courtOfOrder(o.courtType)
+        if (!court) continue
+        const downloaded = !!o.pdfId && saved.has(o.pdfId.toLowerCase())
+        const cur = first.get(o.caseNumber)
+        if (!cur) first.set(o.caseNumber, { ref: { caseNumber: o.caseNumber, court }, downloaded })
+        else if (downloaded) cur.downloaded = true
+      }
+      const all = [...first.values()]
+      const mine = all.filter((x) => x.downloaded)
+      return (scope === 'downloaded' ? mine : [...mine, ...all.filter((x) => !x.downloaded)]).map((x) => x.ref)
+    },
+    due: (caseNumber) => {
+      const s = caseState(caseNumber)
+      if (!s) return true
+      if (s.state === 'done') return false
+      return Date.now() - s.at > (s.state === 'absent' ? PARTY_ABSENT_RETRY_MS : PARTY_ERROR_RETRY_MS)
+    },
+    detail: async (c) => {
+      const stored = readDetail(c.court, c.caseNumber)
+      const own = stored ? partiesOfDetail(stored.data) : []
+      if (own.length) return { kind: 'found', parties: own, fromStore: true }
+      const r = await getCaseLean(c.court, c.caseNumber)
+      if (r.kind === 'found') {
+        writeDetail(c.court, c.caseNumber, r.data)
+        return { kind: 'found', parties: partiesOfDetail(r.data), fromStore: false }
+      }
+      return r.kind === 'absent' ? { kind: 'absent' } : { kind: 'error', message: r.message }
+    },
+    known: (name) => knownCompanies().find((k) => samePartyName(name, k.name))?.tin ?? null,
+    lookup: (name) => lookupName(name),
+    save: (c, parties, state, note) => saveCase(c.caseNumber, c.court, parties, state, note),
+  }))
+
+export const partyJobRunning = (): boolean => !!g.__sudPartyJob?.isRunning()

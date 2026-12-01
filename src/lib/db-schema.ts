@@ -7,6 +7,7 @@
  *  found_cases  cases found BY NUMBER from the bills (no TIN list shows them): the list row as JSON, per court type
  *  tried        case numbers already asked of the court (found or not)
  *  case_details a case's full detail (gzip JSON), per court type and number
+ *  order_parties / party_names / order_party_cases  who the parties of an ORDER's case are, which STIR each has (court page → orginfo), the orginfo answers by name, and which cases were looked at (`core/order-parties`)
  *  meta         key/value: the legacy import marker …
  * Court type is the FIRST column of the case tables' keys, so each court's rows sit together.
  */
@@ -125,6 +126,27 @@ CREATE INDEX captcha_glyphs_by_sha ON captcha_glyphs (sha);
     sql: `
 DROP INDEX IF EXISTS captcha_glyphs_by_sha;
 DROP TABLE IF EXISTS captcha_glyphs;
+`,
+  },
+  {
+    // PARTIES OF ORDERS (`lib/public-orders/party-store`): one row per party of a case, with the STIR it was matched to and how sure that is; the orginfo answer per folded name
+    // (the same defendant is in hundreds of cases: the lookups follow the distinct names); and the cases already looked at (done / absent / error, with the time)
+    v: 10,
+    sql: `
+CREATE TABLE order_parties (
+  case_number TEXT NOT NULL, role TEXT NOT NULL, idx INTEGER NOT NULL, name TEXT NOT NULL, fold TEXT NOT NULL,
+  kind TEXT NOT NULL, tin TEXT NOT NULL DEFAULT '', tin_src TEXT NOT NULL DEFAULT '', conf TEXT NOT NULL DEFAULT '', org_name TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (case_number, role, idx)
+) WITHOUT ROWID;
+CREATE INDEX order_parties_tin ON order_parties (tin) WHERE tin <> '';
+CREATE INDEX order_parties_fold ON order_parties (fold);
+CREATE TABLE party_names (
+  fold TEXT PRIMARY KEY, name TEXT NOT NULL, tin TEXT NOT NULL DEFAULT '', conf TEXT NOT NULL DEFAULT '', org_name TEXT NOT NULL DEFAULT '',
+  candidates TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE order_party_cases (
+  case_number TEXT PRIMARY KEY, court TEXT NOT NULL, state TEXT NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
 `,
   },
 ]

@@ -1,0 +1,137 @@
+import { describe, expect, test } from 'bun:test'
+import { createPartyJob, type CaseRef, type DetailResult, type LookupResult } from '../party-job'
+import type { PartyInput, ResolvedParty } from '@/core/order-parties'
+
+const ref = (n: number): CaseRef => ({ caseNumber: `4-1001-2600/${n}`, court: 'economic' })
+const P = (role: PartyInput['role'], name: string, tin = ''): PartyInput => ({ role, name, tin })
+
+function rig(opts: { cases: CaseRef[]; detail?: (c: CaseRef) => DetailResult; lookup?: (name: string) => LookupResult; known?: Record<string, string> }) {
+  const saved = new Map<string, { parties: ResolvedParty[]; state: string; note: string }>()
+  const looked: string[] = []
+  const slept: number[] = []
+  const gate: { rest: ((s: AbortSignal) => Promise<void>) | null } = { rest: null }
+  const job = createPartyJob({
+    list: async () => opts.cases,
+    due: (n) => !saved.has(n) || saved.get(n)!.state === 'error',
+    detail: async (c) => opts.detail?.(c) ?? { kind: 'found', parties: [P('plaintiff', 'ANOR BANK AJ'), P('defendant', 'ULTRA MAX MCHJ')], fromStore: false },
+    known: (name) => opts.known?.[name] ?? null,
+    lookup: async (name) => {
+      looked.push(name)
+      return opts.lookup?.(name) ?? { match: { kind: 'found', tin: '300000001', conf: 'exact', orgName: name }, cached: false }
+    },
+    save: (c, parties, state, note) => void saved.set(c.caseNumber, { parties, state, note }),
+    sleep: async (ms, signal) => {
+      slept.push(ms)
+      if (gate.rest) await gate.rest(signal)
+    },
+  })
+  return { job, saved, looked, slept, gate }
+}
+
+describe('the parties of a case', () => {
+  test('a company is looked up on orginfo, a person is not, a scraped company of ours is taken as it is, the STIR the court gave is kept', async () => {
+    const r = rig({
+      cases: [ref(1)],
+      detail: () => ({ kind: 'found', fromStore: false, parties: [P('plaintiff', 'KARIMOV A.'), P('defendant', 'ULTRA MAX MCHJ'), P('defendant', 'ANOR BANK AJ'), P('third', 'GIVEN MCHJ', '207275139')] }),
+      known: { 'ANOR BANK AJ': '207275139' },
+    })
+    r.job.start('all')
+    await r.job.settled()
+    const parts = r.saved.get(ref(1).caseNumber)!.parties
+    expect(parts.map((p) => [p.name, p.tin, p.tinSrc, p.conf])).toEqual([
+      ['KARIMOV A.', '', '', ''],
+      ['ULTRA MAX MCHJ', '300000001', 'orginfo', 'exact'],
+      ['ANOR BANK AJ', '207275139', 'known', 'known'],
+      ['GIVEN MCHJ', '207275139', 'case', 'given'],
+    ])
+    expect(r.looked).toEqual(['ULTRA MAX MCHJ']) // one company asked; the person, our own company and the given STIR were not
+    expect(r.job.state()).toMatchObject({ phase: 'done', total: 1, done: 1, found: 1, parties: 4, withTin: 3 })
+  })
+
+  test('a name orginfo does not know or cannot choose is saved WITHOUT a STIR and counted as unconfirmed', async () => {
+    const r = rig({ cases: [ref(1)], lookup: (name) => ({ match: name.startsWith('ULTRA') ? { kind: 'none' } : { kind: 'ambiguous', candidates: ['1 A', '2 A'] }, cached: false }) })
+    r.job.start('all')
+    await r.job.settled()
+    const parts = r.saved.get(ref(1).caseNumber)!.parties
+    expect(parts.map((p) => [p.tin, p.conf])).toEqual([['', 'ambiguous'], ['', 'none']])
+    expect(r.job.state()).toMatchObject({ withTin: 0, unconfirmed: 2 })
+  })
+
+  test('the pace: a case page and each uncached orginfo search are followed by a rest; a cached name and a stored page are not', async () => {
+    const cached = rig({ cases: [ref(1)], lookup: () => ({ match: { kind: 'none' }, cached: true }), detail: () => ({ kind: 'found', fromStore: true, parties: [P('plaintiff', 'ANOR BANK AJ')] }) })
+    cached.job.start('all')
+    await cached.job.settled()
+    expect(cached.slept).toEqual([])
+    const net = rig({ cases: [ref(1)], detail: () => ({ kind: 'found', fromStore: false, parties: [P('plaintiff', 'ANOR BANK AJ')] }) })
+    net.job.start('all')
+    await net.job.settled()
+    expect(net.slept).toEqual([4_000, 2_600])
+  })
+})
+
+describe('cases the court has no page for, and failures', () => {
+  test('absent is recorded and does not stop the run', async () => {
+    const r = rig({ cases: [ref(1), ref(2)], detail: (c) => (c.caseNumber.endsWith('/1') ? { kind: 'absent' } : { kind: 'found', fromStore: true, parties: [P('plaintiff', 'KARIMOV A.')] }) })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.saved.get(ref(1).caseNumber)!.state).toBe('absent')
+    expect(r.job.state()).toMatchObject({ phase: 'done', absent: 1, found: 1, done: 2 })
+  })
+
+  test('five failures in a row stop the run with the reason; the failed cases are saved as «error» (tried again later), nothing is lost', async () => {
+    const r = rig({ cases: Array.from({ length: 9 }, (_, i) => ref(i + 1)), detail: () => ({ kind: 'error', message: 'jadvalapi HTTP 502' }) })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.job.state()).toMatchObject({ phase: 'error', failed: 5 })
+    expect(r.job.state().note).toContain('502')
+    expect([...r.saved.values()].every((x) => x.state === 'error')).toBe(true)
+    expect(r.saved.size).toBe(5)
+  })
+
+  test('orginfo failing marks the case «error», never «done» (a done case is not looked at again)', async () => {
+    const r = rig({ cases: [ref(1)], lookup: () => ({ error: 'orginfo HTTP 503' }) })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.saved.get(ref(1).caseNumber)).toMatchObject({ state: 'error', parties: [] })
+    expect(r.saved.get(ref(1).caseNumber)!.note).toContain('orginfo')
+  })
+
+  test('one success clears the run of failures', async () => {
+    let n = 0
+    const r = rig({ cases: Array.from({ length: 12 }, (_, i) => ref(i + 1)), detail: () => (++n % 3 === 0 ? { kind: 'found', fromStore: true, parties: [P('plaintiff', 'KARIMOV A.')] } : { kind: 'error', message: 'x' }) })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.job.state().phase).toBe('done')
+  })
+})
+
+describe('pause and go on', () => {
+  test('a pause ends a rest at once; starting again does only what is left', async () => {
+    const r = rig({ cases: [ref(1), ref(2), ref(3)] })
+    r.gate.rest = (signal) => new Promise((res) => signal.addEventListener('abort', () => res()))
+    r.job.start('all')
+    await new Promise((res) => setTimeout(res, 20)) // resting after the first case's lookups
+    r.job.stop()
+    await r.job.settled()
+    expect(r.job.state().phase).toBe('stopped')
+    const doneBefore = [...r.saved.keys()].filter((k) => r.saved.get(k)!.state === 'done').length
+    expect(doneBefore).toBeLessThan(3)
+    r.gate.rest = null
+    r.job.start('all')
+    await r.job.settled()
+    expect([...r.saved.values()].filter((x) => x.state === 'done')).toHaveLength(3)
+    expect(r.job.state()).toMatchObject({ phase: 'done', total: 3 - doneBefore })
+  })
+
+  test('nothing to do says so, and a second start while running is refused', async () => {
+    const r = rig({ cases: [] })
+    r.job.start('downloaded')
+    await r.job.settled()
+    expect(r.job.state().note).toContain('allaqachon')
+    const busy = rig({ cases: [ref(1)] })
+    busy.gate.rest = () => new Promise(() => {})
+    busy.job.start('all')
+    expect(busy.job.start('all').ok).toBe(false)
+    busy.job.stop()
+  })
+})

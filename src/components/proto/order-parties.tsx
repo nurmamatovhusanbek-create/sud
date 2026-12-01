@@ -1,0 +1,85 @@
+'use client'
+
+/**
+ * Qarorlar › «Tomonlar»: who the plaintiff and the defendant of each order's case are, and each company's STIR. Court case page → orginfo (docs/orders.md › «Tomonlar»).
+ * A click starts it (nothing starts by itself); «Pauza» stops at once and starting again goes on from the next case. The card only asks the server while it is open.
+ */
+
+import { useState } from 'react'
+import { Pause, Play } from 'lucide-react'
+import { SelectField } from '@/components/ui-custom/select-field'
+import { toast } from '@/lib/notify'
+import { usePartiesJob } from '@/hooks/use-parties-job'
+import { PARTY_CASE_GAP_MS } from '@/core/order-parties'
+
+const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
+const n = (v: number): string => v.toLocaleString('fr-FR').replace(/ | /g, ' ')
+
+export function OrderParties({ onChanged }: { onChanged: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [scope, setScope] = useState<'downloaded' | 'all'>('downloaded')
+  const job = usePartiesJob(open, () => onChanged())
+  const st = job.view?.state
+  const stats = job.view?.stats
+  const busy = !!job.running
+  const left = st && st.phase === 'running' ? Math.max(0, st.total - st.done) : 0
+  const mins = Math.ceil((left * (PARTY_CASE_GAP_MS + 1500)) / 60000)
+
+  const go = async () => {
+    const err = await job.start(scope)
+    if (err) toast.error(err)
+  }
+
+  return (
+    <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>Tomonlar: kim daʼvogar, kim javobgar{st && PHASE[st.phase] ? ` · ${PHASE[st.phase]}` : ''}</summary>
+      <div className="ofs-body">
+        <p className="faint ofs-hint">
+          Har bir qaror ishining raqami boʻyicha sudning ish sahifasidan daʼvogar va javobgar olinadi, kompaniyalarning STIR raqami orginfo.uz dan topiladi (nom boʻyicha: kirill yoki lotin, farqi yoʻq). STIR faqat nomi aynan
+          shu kompaniyaniki boʻlsa va bitta kompaniya mos kelsa yoziladi; aks holda STIRsiz «?» bilan qoladi: taxmin qilinmaydi. Jismoniy shaxslar orginfo ga yuborilmaydi. Tezlik: ish sahifasi har 2,6 soniyada, orginfo har 4 soniyada;
+          bir xil nom bir marta soʻraladi. Tugagach qidiruv oynasiga kompaniya nomi yoki STIR yozing: tomoni shu boʻlgan qarorlar chiqadi.
+        </p>
+        <div className="ofs-actions">
+          {busy ? (
+            <button className="btn btn-outline" onClick={() => void job.stop()} title="Darhol toʻxtaydi; qilingani saqlanadi, qayta boshlasangiz keyingi ishdan davom etadi">
+              <Pause />
+              <span>Pauza</span>
+            </button>
+          ) : (
+            <>
+              <SelectField value={scope} onChange={(v) => setScope(v as 'downloaded' | 'all')} ariaLabel="Qaysi qarorlar">
+                <option value="downloaded">Yuklangan qarorlar</option>
+                <option value="all">Hamma qarorlar (yuklanmaganlari ham)</option>
+              </SelectField>
+              <button className="btn btn-primary" onClick={() => void go()}>
+                <Play />
+                <span>{st && (st.phase === 'stopped' || st.phase === 'error') ? 'Davom ettirish' : 'Boshlash'}</span>
+              </button>
+            </>
+          )}
+        </div>
+        {st && st.phase !== 'idle' && (
+          <div className="ofs-note" role="status">
+            {st.phase === 'running' ? 'Oʻqilmoqda' : st.phase === 'stopped' ? 'Pauzada' : st.phase === 'error' ? 'Xato' : 'Tugadi'}: {n(st.done)} / {n(st.total)} ish
+            {st.phase === 'running' && left > 0 ? ` · taxminan ${mins < 90 ? `${mins} daqiqa` : `${Math.round(mins / 6) / 10} soat`} qoldi` : ''} · tomonlar {n(st.parties)} · STIR bilan {n(st.withTin)} · tasdiqlanmagan {n(st.unconfirmed)}
+            {st.absent ? ` · sudda sahifasi yoʻq ${n(st.absent)}` : ''}
+            {st.failed ? ` · xato ${n(st.failed)}` : ''}
+            {st.note ? <div style={{ color: st.phase === 'error' ? 'var(--neg-text)' : undefined }}>{st.note}</div> : null}
+            {!busy ? (
+              <button className="btn btn-ghost btn-xs" style={{ marginLeft: 8 }} onClick={() => void job.clear()}>
+                Yopish
+              </button>
+            ) : null}
+          </div>
+        )}
+        {stats && stats.cases + stats.absent + stats.failed > 0 && (
+          <div className="faint ofs-note">
+            Bazada: {n(stats.cases)} ta ishning tomonlari ({n(stats.parties)} ta tomon, shundan {n(stats.withTin)} tasida STIR, {n(stats.unconfirmed)} tasi tasdiqlanmagan)
+            {stats.absent ? ` · sudda sahifasi yoʻq: ${n(stats.absent)}` : ''}
+            {stats.failed ? ` · keyinroq qayta uriniladigan: ${n(stats.failed)}` : ''}
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}
