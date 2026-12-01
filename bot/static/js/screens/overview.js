@@ -13,13 +13,13 @@ import { item } from './hearings.js'
 const first = (name) => (name || '').split(/\s+/)[0] || ''
 const quiet = (signal) => (e) => { if (e?.name === 'AbortError') throw e; return null }
 
-function kpi({ ic, tone, num: n, label, sub, onOpen }) {
+// a figure over ONE short word (the icon says what it is, the tap opens it): two rows, nothing wraps
+function kpi({ ic, tone, num: n, label, onOpen }) {
   return h('button', { type: 'button', class: 'kpi', on: { click: onOpen } },
     h('span', { class: `chipico${tone ? ` chipico--${tone}` : ''}` }, icon(ic, 20)),
     h('span', { class: 'kpi__text' },
       h('span', { class: 'kpi__num' }, n),
-      h('span', { class: 'kpi__label' }, label),
-      sub && h('span', { class: 'kpi__sub' }, sub)))
+      h('span', { class: 'kpi__label' }, label)))
 }
 
 const action = (ic, label, onOpen) => h('button', { type: 'button', class: 'action', on: { click: onOpen } }, h('span', { class: 'chipico' }, icon(ic, 22)), label)
@@ -34,12 +34,12 @@ export async function overviewTab(route, { signal }) {
   const cs = comp?.companies || []
   const tiles = []
   if (hear) {
-    tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[1] ?? 0), label: 'Majlis bugun', onOpen: () => go({ name: 'home', tab: 'hearings', days: 1 }) }))
-    tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[7] ?? 0), label: 'Majlis 7 kun ichida', onOpen: () => go({ name: 'home', tab: 'hearings', days: 7 }) }))
+    tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[1] ?? 0), label: 'Bugun', onOpen: () => go({ name: 'home', tab: 'hearings', days: 1 }) }))
+    tiles.push(kpi({ ic: 'calendar', num: num(hear.ranges?.[7] ?? 0), label: '7 kun', onOpen: () => go({ name: 'home', tab: 'hearings', days: 7 }) }))
   }
-  if (ord) tiles.push(kpi({ ic: 'order', tone: ord.unsaved > 0 ? 'bad' : 'good', num: num(ord.unsaved), label: 'Yuklanmagan qarorlar', sub: `jami ${num(ord.total)}`, onOpen: () => go({ name: 'home', tab: 'orders', saved: '0' }) }))
-  if (can('bills') && cs.length) tiles.push(kpi({ ic: 'bill', num: num(cs.reduce((a, c) => a + (c.bills || 0), 0)), label: 'Toʻlovlar', sub: 'kvitansiyalar', onOpen: () => go({ name: 'home', tab: 'bills' }) }))
-  if (can('companies') && cs.length) tiles.push(kpi({ ic: 'company', num: num(cs.length), label: 'Kompaniyalar', sub: `${num(cs.reduce((a, c) => a + (c.found || 0) + (c.listed || 0), 0))} ish`, onOpen: () => go({ name: 'home', tab: 'companies' }) }))
+  if (ord) tiles.push(kpi({ ic: 'order', tone: ord.unsaved > 0 ? 'bad' : 'good', num: num(ord.unsaved), label: 'Yuklanmagan', onOpen: () => go({ name: 'home', tab: 'orders', saved: '0' }) }))
+  if (can('bills') && cs.length) tiles.push(kpi({ ic: 'bill', num: num(cs.reduce((a, c) => a + (c.bills || 0), 0)), label: 'Toʻlovlar', onOpen: () => go({ name: 'home', tab: 'bills' }) }))
+  if (can('companies') && cs.length) tiles.push(kpi({ ic: 'company', num: num(cs.length), label: 'Kompaniyalar', onOpen: () => go({ name: 'home', tab: 'companies' }) }))
 
   const m = me()
   const out = h('div', { class: 'stack' })

@@ -4,10 +4,10 @@ import { icon } from '../icons.js'
 import { SIZES } from '../../core/page-size.js'
 import { num } from '../../core/format.js'
 
-/** a row: an icon, a title (mono), up to two sub lines (the second is clamped to two lines), a tag and a chevron; `muted` takes the colour out of the icon (a thing that is not there yet); `plain` sets the title in the text font (words, not an identifier) */
-export const Row = ({ icon: ic, title, sub, sub2, tag, muted, plain, onOpen }) =>
-  h('div', { class: muted ? 'row row--muted' : 'row', role: 'button', tabindex: '0', on: { click: onOpen, keydown: (e) => { if (e.key === 'Enter') onOpen() } } },
-    ic && h('span', { class: 'row__icon' }, icon(ic)),
+/** a row: an icon, a title (mono), up to two sub lines (the second is clamped to two lines), a tag and a chevron; `plain` sets the title in the text font (words, not an identifier); `badge` = { icon, tone: 'good' | 'mute', label }: a small round mark on the corner of the icon (a state, drawn instead of a word) */
+export const Row = ({ icon: ic, title, sub, sub2, tag, plain, badge, onOpen }) =>
+  h('div', { class: 'row', role: 'button', tabindex: '0', on: { click: onOpen, keydown: (e) => { if (e.key === 'Enter') onOpen() } } },
+    ic && h('span', { class: 'row__icon' }, icon(ic), badge && h('span', { class: `row__badge row__badge--${badge.tone}`, role: 'img', 'aria-label': badge.label, title: badge.label }, icon(badge.icon, 11))),
     h('div', { class: 'row__main' }, h('div', { class: plain ? 'row__title row__title--plain' : 'row__title' }, title), sub != null && h('div', { class: 'row__sub' }, sub), sub2 && h('div', { class: 'row__sub row__sub--clamp' }, sub2)),
     tag && h('span', { class: 'tag' }, tag),
     h('span', { class: 'row__chev' }, icon('chevron', 18)))

@@ -16,10 +16,10 @@ export const partiesText = (o) => (o.parties || []).slice(0, 2).map((p) => `${p.
 
 /** one order as a list row; `withCase` puts the case number first (lists across cases), otherwise the instance is the title (inside one case) */
 export function orderRow(o, { withCase = true } = {}) {
-  // «yuklanmagan» is a word of the line, not a pill beside the title: a pill takes a third of a narrow phone's row and wraps everything else
-  const sub = [withCase ? o.instanceWord : '', o.resultWord, o.saved ? o.sizeLabel : 'yuklanmagan'].filter(Boolean).join(' · ')
+  // downloaded or not is a small round mark on the icon (a tick / a down arrow), not a word or a pill: a pill takes a third of a narrow phone's row and wraps everything else
+  const sub = [withCase ? o.instanceWord : '', o.resultWord, o.saved ? o.sizeLabel : ''].filter(Boolean).join(' · ')
   return Row({
-    icon: 'order', muted: !o.saved, plain: !withCase, title: withCase ? o.caseNumber : o.instanceWord,
+    icon: 'order', plain: !withCase, badge: o.saved ? { icon: 'check', tone: 'good', label: 'Yuklangan' } : { icon: 'download', tone: 'mute', label: 'Yuklanmagan' }, title: withCase ? o.caseNumber : o.instanceWord,
     sub, sub2: partiesText(o) || d(o.court) || undefined,
     onOpen: () => go({ name: 'order', key: o.pdfId, case: o.caseNumber }),
   })
@@ -86,7 +86,7 @@ export function ordersTab(route, { signal }, opts = {}) {
       const pages = Math.max(1, Math.ceil(r.total / size))
       if (page > pages) { page = pages; keep(); return load(facets) } // the list got shorter than the page asked for
       if (facets || !selectsHost.firstChild) drawFacets(r)
-      fileHost.replaceChildren(Chips([{ value: '', label: "Hammasi" }, { value: '1', label: `Yuklangan · ${num(r.saved)}` }, { value: '0', label: `Yuklanmagan · ${num(r.unsaved)}` }], st.saved, (v) => pick('saved', v), { fill: true }))
+      fileHost.replaceChildren(Chips([{ value: '', label: "Hammasi" }, { value: '1', icon: 'check', label: `Yuklangan · ${num(r.saved)}` }, { value: '0', icon: 'download', label: `Yuklanmagan · ${num(r.unsaved)}` }], st.saved, (v) => pick('saved', v), { fill: true }))
       results.replaceChildren()
       if (!r.rows.length) { results.append(Empty(any() ? 'Bu filtr boʻyicha qaror yoʻq.' : 'Zaxirada qarorlar yoʻq. Ilovada ishning «Qarorlar» tugmasini bosib tekshiring, soʻng zaxira oling.')); return }
       const turn = (n) => { page = n; keep(); load(false); results.scrollIntoView({ block: 'start' }) }

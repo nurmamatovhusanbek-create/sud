@@ -11,7 +11,7 @@ export const IconButton = ({ name, label, onClick }) =>
 
 /** `fill`: the chips share each row's width equally (a short row of filters reads as a tidy strip, not ragged pills) */
 export function Chips(options, value, onPick, { fill = false } = {}) {
-  return h('div', { class: fill ? 'chips chips--fill' : 'chips' }, ...options.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o.value === value), on: { click: () => onPick(o.value) } }, o.label)))
+  return h('div', { class: fill ? 'chips chips--fill' : 'chips' }, ...options.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(o.value === value), on: { click: () => onPick(o.value) } }, o.icon && icon(o.icon, 14), o.label)))
 }
 
 export function Tabs(options, value, onPick) {
