@@ -46,9 +46,9 @@ export async function companiesTab(route, { signal }) {
     if (!shown.length) { host.append(Empty('Bunday kompaniya topilmadi.')); return }
     const turn = (n) => { page = n; keep(); draw(); host.scrollIntoView({ block: 'start' }) }
     const resize = (n) => { size = n; setPageSize(n); page = 1; keep(); draw() }
-    const pager = () => Pager({ page, size, total: shown.length, onPage: turn, onSize: resize })
+    const pager = (end = false) => Pager({ end, page, size, total: shown.length, onPage: turn, onSize: resize })
     host.append(h('div', { class: 'section-label' }, q ? `${num(shown.length)} / ${num(cs.length)} kompaniya` : `${num(cs.length)} ta kompaniya`), pager(),
-      h('div', { class: 'ccards' }, ...shown.slice((page - 1) * size, page * size).map((c) => card(c, hs))), pager())
+      h('div', { class: 'ccards' }, ...shown.slice((page - 1) * size, page * size).map((c) => card(c, hs))), pager(true))
   }
   const field = Field({ placeholder: 'Kompaniya nomi yoki STIR…', value: st.q, compact: true, onInput: (v) => { st.q = v.trim(); page = 1; keep(); draw() } })
   draw()

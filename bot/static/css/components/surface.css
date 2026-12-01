@@ -75,8 +75,8 @@
 .kpi { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 0; border-radius: var(--radius-tile); box-shadow: var(--elevation-1); text-align: left; color: var(--text-1); min-width: 0; }
 .kpi:last-child:nth-child(odd) { grid-column: span 2; }
 .kpi__text { display: flex; flex-direction: column; min-width: 0; }
-.kpi__num { font-family: var(--font-mono); font-size: clamp(16px, 5.2vw, var(--text-xl)); overflow-wrap: anywhere; font-weight: var(--weight-strong); line-height: 1.1; }
-.kpi__label { overflow-wrap: anywhere; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-tight); }
+.kpi__num { font-family: var(--font-mono); font-size: clamp(14px, 4.4vw, var(--text-xl)); white-space: nowrap; font-weight: var(--weight-strong); line-height: 1.1; }
+.kpi__label { overflow-wrap: break-word; hyphens: manual; color: var(--text-2); font-size: var(--text-sm); line-height: var(--leading-tight); }
 .kpi__sub { color: var(--text-2); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* the welcome block at the top of the home screen */
@@ -114,9 +114,14 @@
 .screen > .stack > * + *, .screen.stack > * + * { margin-top: var(--space-7); }
 .pagehead__title, .sechead__title, .hero__id, .welcome__hi, .card__title, .shell-title { text-wrap: balance; }
 
-/* a narrow phone (320-360 px): the figure tiles give up some padding and icon size so a six-digit figure stays inside its tile */
-@media (max-width: 360px) {
+/* a phone (up to 420 px): the figure tiles give up some padding and icon size so a six-digit figure and a word like «Yuklanmagan» stay whole inside their tile */
+@media (max-width: 420px) {
   .kpi { padding: var(--space-3); gap: var(--space-2); }
   .kpi .chipico { width: 32px; height: 32px; }
   .kpi__text { min-width: 0; }
+}
+
+/* a 320 px phone: «Yuklanmagan» is the longest word of a tile label; one step smaller keeps it whole */
+@media (max-width: 340px) {
+  .kpi__label { font-size: var(--text-xs); }
 }

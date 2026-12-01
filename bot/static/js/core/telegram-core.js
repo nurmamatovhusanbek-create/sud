@@ -28,6 +28,7 @@ export function createTelegram({ win, hash, storage, doc }) {
   const can = { fullscreen: version >= 8.0 && phone, safeArea: version >= 8.0, swipe: version >= 7.7 }
   const handlers = new Map()
   const watchers = new Set()
+  const subscribers = new Map()
   let fullscreen = false
   let started = false
   let requested = false
@@ -52,7 +53,9 @@ export function createTelegram({ win, hash, storage, doc }) {
     events.push({ type: String(type), data: JSON.stringify(d ?? null).slice(0, 120) })
     if (events.length > 30) events.shift()
     const fn = handlers.get(type)
-    if (fn) fn(d && typeof d === 'object' ? d : {})
+    const payload = d && typeof d === 'object' ? d : {}
+    if (fn) fn(payload)
+    for (const sub of subscribers.get(type) || []) sub(payload)
   }
 
   const px = (v) => `${Math.max(0, Math.round(Number(v) || 0))}px`
@@ -118,6 +121,12 @@ export function createTelegram({ win, hash, storage, doc }) {
     if (!got.content) insets('content-safe', { top: CONTENT_TOP, right: 0, bottom: 0, left: 0 })
   }
 
+  function paintClient() {
+    const ground = canvasColour(win, doc)
+    post('web_app_set_header_color', ground ? { color: ground } : { color_key: 'bg_color' })
+    if (ground) { post('web_app_set_background_color', { color: ground }); post('web_app_set_bottom_bar_color', { color: ground }) }
+  }
+
   /** does this client's person want fullscreen now: their own earlier choice, else yes on a phone */
   const wanted = () => (read() === '1' ? true : read() === '0' ? false : phone)
 
@@ -141,12 +150,19 @@ export function createTelegram({ win, hash, storage, doc }) {
       post('web_app_expand')
       // the header, the page background and the bottom bar take the page's own ground colour (the palette's `--canvas`, read from the CSS: the one place a colour is decided);
       // without one (an unusual value) Telegram's own background is used for the header
-      const ground = canvasColour(win, doc)
-      post('web_app_set_header_color', ground ? { color: ground } : { color_key: 'bg_color' })
-      if (ground) { post('web_app_set_background_color', { color: ground }); post('web_app_set_bottom_bar_color', { color: ground }) }
+      paintClient()
       if (can.safeArea) { post('web_app_request_safe_area'); post('web_app_request_content_safe_area') }
       if (can.fullscreen && wanted()) { requested = true; post('web_app_request_fullscreen') }
       if (typeof win.setTimeout === 'function') win.setTimeout(guess, 1500)
+    },
+    /** the page changed colour (the theme switch, Telegram's own theme): the header, the background and the bottom bar follow */
+    refreshColours() { if (started) paintClient() },
+    /** call `fn(data)` for every event of this type the client sends (besides the page's own handling); returns the way to stop */
+    subscribe(type, fn) {
+      const set = subscribers.get(type) || new Set()
+      set.add(fn)
+      subscribers.set(type, set)
+      return () => set.delete(fn)
     },
     /** what the page knows about the client, for the diagnostics page */
     diagnostics: () => ({ version, platform, can, fullscreen, requested, gotSafe: got.safe, gotContent: got.content, events: events.slice(-12) }),

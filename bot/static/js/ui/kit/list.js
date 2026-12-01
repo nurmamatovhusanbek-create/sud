@@ -15,16 +15,16 @@ export const List = (...rows) => h('div', { class: 'list' }, ...rows)
 
 /**
  * PAGINATION: «Sahifada [30 ▾]  ‹‹ ‹  3 / 12  › ››» and the range «61–90 / 357». `page` is 1-based; `onPage(n)` and `onSize(n)` redraw the list.
- * Nothing is shown for a list that fits one page at the smallest size. Used above AND below a long list (the person never scrolls just to turn the page).
+ * A list that fits one page at the smallest size shows only its range, once (above; `end: true` is the copy below the list, which then draws nothing, an empty fragment: a native append() would print «null»). Used above AND below a long list (the person never scrolls just to turn the page).
  */
-export function Pager({ page, size, total, onPage, onSize }) {
+export function Pager({ page, size, total, onPage, onSize, end = false }) {
   const pages = Math.max(1, Math.ceil(total / size))
   const from = total === 0 ? 0 : (page - 1) * size + 1
   const to = Math.min(total, page * size)
   const go = (n, label, text, off) => h('button', { type: 'button', class: 'pager__btn', 'aria-label': label, disabled: off, on: { click: () => onPage(n) } }, text)
   const sel = h('select', { class: 'pager__size', 'aria-label': 'Sahifadagi qatorlar soni', on: { change: () => onSize(Number(sel.value)) } },
     ...SIZES.map((n) => h('option', { value: String(n), selected: n === size }, String(n))))
-  if (total <= SIZES[0]) return h('div', { class: 'pager pager--min' }, h('span', { class: 'pager__range muted small' }, `${from}–${to} / ${total}`))
+  if (total <= SIZES[0]) return end ? document.createDocumentFragment() : h('div', { class: 'pager pager--min' }, h('span', { class: 'pager__range muted small' }, `${from}–${to} / ${total}`))
   return h('div', { class: 'pager' },
     h('label', { class: 'pager__sizebox' }, h('span', { class: 'muted small' }, 'Sahifada'), sel),
     h('span', { class: 'pager__range muted small' }, `${from}–${to} / ${total}`),

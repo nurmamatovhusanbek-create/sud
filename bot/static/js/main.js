@@ -1,5 +1,6 @@
 // Bootstrap: theme, shell, routes, first route. Nothing else lives here.
-import { launched, launchRoute, themeName } from './core/auth.js'
+import { launched, launchRoute } from './core/auth.js'
+import { theme } from './core/theme.js'
 import { waitForBackup } from './core/api.js'
 import { telegram } from './core/telegram.js'
 import { splashDone, splashFail, splashText } from './core/boot.js'
@@ -19,7 +20,10 @@ import { adminUserScreen } from './screens/admin-user.js'
 import { lockedScreen } from './screens/locked.js'
 import { loadMe } from './core/me.js'
 
-document.documentElement.dataset.theme = themeName()
+theme.apply()
+// the client's own theme changing while the page is open, and the person's switch: the page and Telegram's header follow
+telegram.subscribe('theme_changed', (d) => theme.setTelegramParams(d.theme_params))
+theme.onChange(() => telegram.refreshColours())
 const head = document.getElementById('head')
 const main = document.getElementById('main')
 

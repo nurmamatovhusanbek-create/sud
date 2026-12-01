@@ -90,12 +90,12 @@ export function ordersTab(route, { signal }, opts = {}) {
       if (!r.rows.length) { results.append(Empty(any() ? 'Bu filtr boʻyicha qaror yoʻq.' : 'Zaxirada qarorlar yoʻq. Ilovada ishning «Qarorlar» tugmasini bosib tekshiring, soʻng zaxira oling.')); return }
       const turn = (n) => { page = n; keep(); load(false); results.scrollIntoView({ block: 'start' }) }
       const resize = (n) => { size = n; setPageSize(n); page = 1; keep(); load(false) }
-      const pager = () => Pager({ page, size, total: r.total, onPage: turn, onSize: resize })
+      const pager = (end = false) => Pager({ end, page, size, total: r.total, onPage: turn, onSize: resize })
       results.append(
         h('div', { class: 'section-label' }, `${num(r.total)} ta qaror · yuklangan ${num(r.saved)} · yuklanmagan ${num(r.unsaved)}`),
         pager(),
         h('div', { class: 'list' }, ...r.rows.map((o) => orderRow(o))),
-        pager())
+        pager(true))
     } catch (e) {
       if (e?.name === 'AbortError') return
       results.replaceChildren(ErrorBox(e.message, () => load(facets)))

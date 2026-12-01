@@ -1136,8 +1136,10 @@ mod assets {
         // the loading screen is plain markup in the page (it shows from the first byte), before the shell
         assert!(index.contains("id=\"splash\"") && index.contains("id=\"splash-msg\"") && index.find("id=\"splash\"").unwrap() < index.find("id=\"head\"").unwrap());
         assert!(!index.contains("telegram.org") && !index.contains("telegram-web-app"), "the page must not load Telegram's script: the bridge is js/core/telegram-core.js");
+        // the colour theme is set from the head before the first paint (a dark phone never flashes white), and kept current by the module
+        assert!(index.contains("/static/js/boot-theme.js") && index.find("boot-theme.js").unwrap() < index.find("main.js").unwrap());
         let main = get("js/main.js");
-        for needle in ["telegram.start()", "waitForBackup", "splashDone()", "splashFail("] {
+        for needle in ["telegram.start()", "waitForBackup", "splashDone()", "splashFail(", "theme.apply()", "theme_changed"] {
             assert!(main.contains(needle), "main.js: {needle}");
         }
         // the shell follows the safe areas and shows the toggle only where the client can do fullscreen

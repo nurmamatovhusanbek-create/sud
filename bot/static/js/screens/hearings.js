@@ -65,7 +65,7 @@ export function hearingsTab(route, { signal }, opts = {}) {
       if (!r.rows.length) { listHost.append(Empty(st.q || st.tin ? 'Bu filtr boʻyicha majlis yoʻq.' : `Yaqin ${st.days === 1 ? 'bugun' : `${st.days} kunda`} majlis yoʻq (zaxira maʼlumotiga koʻra).`)); return }
       const turn = (n) => { page = n; keep(); load(false); listHost.scrollIntoView({ block: 'start' }) }
       const resize = (n) => { size = n; setPageSize(n); page = 1; keep(); load(false) }
-      const pager = () => Pager({ page, size, total: r.total, onPage: turn, onSize: resize })
+      const pager = (end = false) => Pager({ end, page, size, total: r.total, onPage: turn, onSize: resize })
       listHost.append(h('div', { class: 'section-label' }, `${num(r.total)} ta majlis`), pager())
       // the rows of THIS page, a heading and a card per day
       let lastDay = 0
@@ -79,7 +79,7 @@ export function hearingsTab(route, { signal }, opts = {}) {
         }
         list.append(item(x))
       }
-      listHost.append(pager())
+      listHost.append(pager(true))
     } catch (e) {
       if (e?.name === 'AbortError') return
       listHost.replaceChildren(ErrorBox(e.message, () => load(facets)))

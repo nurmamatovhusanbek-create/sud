@@ -29,8 +29,8 @@ function Paged({ fetch, row, summary, empty }) {
       if (!r.rows.length) { body.append(Empty(empty)); return }
       const turn = (n) => { page = n; load(); body.scrollIntoView({ block: 'start' }) }
       const resize = (n) => { size = n; setPageSize(n); page = 1; load() }
-      const pager = () => Pager({ page, size, total: r.total, onPage: turn, onSize: resize })
-      body.append(h('div', { class: 'section-label' }, summary(r)), pager(), h('div', { class: 'list' }, ...r.rows.map(row)), pager())
+      const pager = (end = false) => Pager({ end, page, size, total: r.total, onPage: turn, onSize: resize })
+      body.append(h('div', { class: 'section-label' }, summary(r)), pager(), h('div', { class: 'list' }, ...r.rows.map(row)), pager(true))
     } catch (e) {
       if (e?.name === 'AbortError') return
       body.replaceChildren(ErrorBox(e.message, load))

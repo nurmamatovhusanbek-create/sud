@@ -13,7 +13,7 @@
 .field--compact { height: var(--size-control); }
 .field svg { flex: none; color: var(--text-3); }
 .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-family: var(--font-mono); }
-.field input::placeholder { color: var(--text-3); }
+.field input::placeholder { color: var(--text-3); font-family: var(--font-sans); }
 .field__clear { border: 0; background: transparent; color: var(--text-3); padding: var(--space-1); display: none; }
 .field--filled .field__clear { display: inline-flex; }
 

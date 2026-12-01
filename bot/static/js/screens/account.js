@@ -1,7 +1,8 @@
 // «Boshqaruv»: the person's own panel. Who they are and what is open to them, their reminders (the same settings /settings has), a way to ask for more,
 // and, for the admin, the way into the admin panel.
 import { h } from '../ui/h.js'
-import { Button, Card, Select } from '../ui/components.js'
+import { Button, Card, Segmented, Select } from '../ui/components.js'
+import { theme } from '../core/theme.js'
 import { icon } from '../ui/icons.js'
 import { api } from '../core/api.js'
 import { can, isAdmin, me } from '../core/me.js'
@@ -34,6 +35,20 @@ function reminders() {
   return box
 }
 
+const LOOKS = [{ value: 'auto', label: 'Avto' }, { value: 'light', label: 'Yorugʻ' }, { value: 'dark', label: 'Qorongʻi' }]
+const LOOK_HINT = { auto: 'Telegram mavzusiga ergashadi', light: 'Doim yorugʻ', dark: 'Doim qorongʻi' }
+
+/** «Koʻrinish»: Avto (Telegram's own theme, live), Yorugʻ, Qorongʻi; remembered on this device */
+function appearance() {
+  const box = h('div', { class: 'stack' })
+  const draw = () => box.replaceChildren(
+    Segmented(LOOKS, theme.mode, (v) => { theme.setMode(v); draw() }),
+    h('p', { class: 'muted small' }, LOOK_HINT[theme.mode] + (theme.mode === 'auto' ? ` (hozir ${theme.resolved() === 'dark' ? 'qorongʻi' : 'yorugʻ'})` : '') + '. Tanlov shu qurilmada saqlanadi.'))
+  draw()
+  theme.onChange(() => { if (box.isConnected) draw() })
+  return box
+}
+
 export function accountTab() {
   const m = me()
   const kids = []
@@ -51,6 +66,7 @@ export function accountTab() {
   }
   kids.push(Card({ title: 'Sizga ochiq boʻlimlar' }, h('div', { class: 'perms' }, ...m.features.map((f) =>
     h('div', { class: `perm${m.feats[f.key] ? ' perm--on' : ''}` }, h('span', { class: 'perm__mark' }, m.feats[f.key] ? icon('check', 16) : icon('lock', 14)), h('span', { class: 'perm__label' }, f.label))))))
+  kids.push(Card({ title: 'Koʻrinish' }, appearance()))
   if (can('remind')) kids.push(Card({ title: 'Eslatmalar' }, reminders()))
   if (!isAdmin()) {
     const note = h('p', { class: 'muted small' }, 'Kerakli boʻlim yopiq boʻlsa, adminga soʻrov yuboring.')
