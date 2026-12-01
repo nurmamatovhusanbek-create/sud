@@ -159,18 +159,40 @@ export function parseMultipartFile(buf: Uint8Array): { filename: string; bytes: 
   const env = inspectEnvelope(buf)
   if (!env) return null
   const b = Buffer.from(buf)
+  const headText = b.toString('latin1', 0, env.start)
+  let start = env.start
+  // a stray blank line or an extra header line before the file: the PDF starts where its own marker is (close to the head, never further than a kilobyte)
+  if (b.toString('latin1', start, start + 5) !== '%PDF-' && !/Content-Transfer-Encoding:\s*base64/i.test(headText)) {
+    const at = b.indexOf('%PDF-', start)
+    if (at >= 0 && at - start <= 1024) start = at
+  }
+  // where the file ends: the part's own Content-Length when it fits, else the closing boundary (with ANY line ending before it, or none: the site's envelopes were seen
+  // with CRLF in the head and a bare LF, or nothing, before the closing line), else a PDF that ends with its own end marker
   let end = -1
-  if (env.declared !== null && env.start + env.declared <= buf.length) end = env.start + env.declared
-  if (end < 0) end = b.indexOf(`${env.eol}--${env.boundary}`, env.start)
+  if (start === env.start && env.declared !== null && env.start + env.declared <= buf.length) end = env.start + env.declared
   if (end < 0) {
-    // the closing boundary never came (a cut-off answer), but a COMPLETE PDF may still be in what did: take it only when it ends with its own end marker
-    const rest = b.subarray(env.start)
+    const closing = b.indexOf(`--${env.boundary}`, start)
+    if (closing >= 0) {
+      end = closing
+      if (end > start && b[end - 1] === 0x0a) end--
+      if (end > start && b[end - 1] === 0x0d) end--
+    }
+  }
+  const text = (): Buffer => b.subarray(start, end >= 0 ? end : b.length)
+  // a part sent as base64 text (Content-Transfer-Encoding): decode it
+  if (/Content-Transfer-Encoding:\s*base64/i.test(headText)) {
+    const decoded = Buffer.from(text().toString('latin1').replace(/[^A-Za-z0-9+/=]/g, ''), 'base64')
+    return decoded.subarray(0, 5).toString('latin1') === '%PDF-' ? { filename: env.filename, bytes: new Uint8Array(decoded) } : null
+  }
+  if (end < 0) {
+    // the closing boundary never came (a cut-off answer), but a COMPLETE PDF may still be in what did: take it only when it ends with its own end marker, close to the end
+    const rest = b.subarray(start)
     if (rest.subarray(0, 5).toString('latin1') !== '%PDF-') return null
     const eof = rest.lastIndexOf('%%EOF')
-    if (eof < 0 || rest.length - eof > 2048) return null
-    end = env.start + eof + 5
+    if (eof < 0 || rest.length - eof > Math.max(2048, Math.floor(rest.length * 0.1))) return null
+    end = start + eof + 5
   }
-  return { filename: env.filename, bytes: buf.subarray(env.start, end) }
+  return { filename: env.filename, bytes: buf.subarray(start, end) }
 }
 
 export interface EnvelopeInfo {

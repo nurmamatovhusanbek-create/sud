@@ -102,6 +102,31 @@ describe('parseMultipartFile — the multipart envelope /public/onStream wraps t
     expect(Buffer.from(r.bytes.subarray(0, 5)).toString()).toBe('%PDF-')
     expect(r.bytes.length).toBe(pdf.length)
   })
+  const head = (extra = '') => Buffer.from(`--vdhX\r\nContent-Disposition: form-data; name="file"; filename="Ижро варақаси 734 ҳ.pdf"\r\nContent-Type: application/octet-stream\r\n${extra}\r\n`)
+  test('opens the variants seen or plausible, each giving back exactly the PDF', () => {
+    const same = (raw: Buffer, name = 'Ижро варақаси 734 ҳ.pdf') => {
+      const r = parseMultipartFile(raw)
+      expect(r).not.toBeNull()
+      expect(Buffer.from(r!.bytes).equals(pdf)).toBe(true)
+      expect(r!.filename).toBe(name)
+    }
+    same(Buffer.concat([head(), pdf, Buffer.from('\n--vdhX--\n')])) // CRLF in the head, a bare LF before the closing line
+    const bare = Buffer.concat([head(), pdf.subarray(0, pdf.length - 1), Buffer.from('--vdhX--')]) // the closing line right after the file, no line ending at all (a file's own last newline is then taken for the line ending: harmless)
+    expect(Buffer.from(parseMultipartFile(bare)!.bytes).equals(pdf.subarray(0, pdf.length - 1))).toBe(true)
+    same(Buffer.concat([head(), Buffer.from('\r\n'), pdf, Buffer.from('\r\n--vdhX--\r\n')])) // a stray blank line before the file
+    same(Buffer.concat([head(`Content-Length: 99999999\r\n`), pdf, Buffer.from('\r\n--vdhX--\r\n')])) // a Content-Length that is wrong (too big): the closing line decides
+    const b64 = Buffer.concat([head('Content-Transfer-Encoding: base64\r\n'), Buffer.from(pdf.toString('base64').replace(/(.{40})/g, '$1\r\n')), Buffer.from('\r\n--vdhX--\r\n')])
+    same(b64) // the file sent as base64 text
+  })
+  test('with no closing line at all, a PDF that ends with its own marker (padding allowed) is taken; a cut-off one is not', () => {
+    const padded = Buffer.concat([pdf, Buffer.alloc(3000)]) // 3 KB of zeros after %%EOF: more than 2 KB, but less than a tenth of a long file
+    const long = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(60_000, 65), Buffer.from('\nstartxref\n9\n%%EOF\n'), Buffer.alloc(3000)])
+    const r = parseMultipartFile(Buffer.concat([head(), long]))
+    expect(r).not.toBeNull()
+    expect(Buffer.from(r!.bytes.subarray(-5)).toString()).toBe('%%EOF')
+    expect(parseMultipartFile(Buffer.concat([head(), padded]))).toBeNull() // a tiny file with 3 KB after the marker is not trusted
+    expect(parseMultipartFile(Buffer.concat([head(), Buffer.from('%PDF-1.4\n'), Buffer.alloc(50_000, 65)]))).toBeNull() // cut off: no end marker
+  })
   test('anything that is not a multipart envelope is rejected, not guessed at', () => {
     expect(parseMultipartFile(Buffer.from('%PDF-1.7 plain'))).toBeNull()
     expect(parseMultipartFile(Buffer.from(''))).toBeNull()

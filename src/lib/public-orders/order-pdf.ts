@@ -38,7 +38,15 @@ export function sniffBytes(b: Uint8Array): Sniffed {
   if (head.startsWith('\x89PNG') || head.startsWith('\xff\xd8\xff') || head.startsWith('GIF8')) return mk('image', true, 'rasm')
   // the site's multipart envelope that could NOT be opened (cut off on the way, or an unexpected shape): the order may well exist, so this is never «the site has no file»
   const env = inspectEnvelope(b)
-  if (env) return mk('multipart', false, env.declared !== null && env.start + env.declared > b.length ? `yarim kelgan javob (eʼlon qilingan ${env.declared} bayt, kelgani ${Math.max(0, b.length - env.start)})` : 'oʻqib boʻlmagan konvert (multipart)')
+  if (env) {
+    if (env.declared !== null && env.start + env.declared > b.length) return mk('multipart', false, `yarim kelgan javob (eʼlon qilingan ${env.declared} bayt, kelgani ${Math.max(0, b.length - env.start)})`)
+    // an envelope that could not be opened: say what it looked like, so the next report is enough to fix it (no guessing from «124823 bayt»)
+    const all = Buffer.from(b)
+    const closing = all.indexOf(`--${env.boundary}`, env.start)
+    const pdfAt = all.indexOf('%PDF-', env.start)
+    const tail = all.subarray(Math.max(0, all.length - 40)).toString('latin1').replace(/[^\x20-\x7e]/g, '.')
+    return mk('multipart', false, `oʻqib boʻlmagan konvert (multipart): Content-Length ${env.declared ?? 'yoʻq'}, yopuvchi chegara ${closing >= 0 ? 'bor' : 'yoʻq'}, %PDF- ${pdfAt >= 0 ? `${pdfAt - env.start} bayt keyin` : 'topilmadi'}, oxiri «${tail}»`)
+  }
   if (/^\s*<(!doctype|html|\?xml|head|body)/i.test(head)) return mk('html', false, 'veb-sahifa (HTML)')
   if (/^\s*[{[]/.test(head)) return /StorageFileNotFound/i.test(head) ? mk('json', false, 'JSON javob: fayl saytning omborida yoʻq', true) : mk('json', false, 'JSON javob')
   if (/^[\x09\x0a\x0d\x20-\x7e]+$/.test(head) || preview.length > 20) return mk('text', false, 'matn')
@@ -74,6 +82,10 @@ export interface OrderPdfDeps {
   write: (id: string, bytes: Uint8Array, meta?: { name?: string | null; via?: 'download' | 'import' }) => Promise<void>
   /** the raw (multipart-wrapped) file from public.sud.uz, captcha included */
   fetch: (id: string) => Promise<Uint8Array>
+  /** an answer kept from an earlier download that could not be opened (see `pdf-store` › unreadable): tried again before any new download, so a better parser costs no captcha */
+  readRaw?: (id: string) => Promise<Uint8Array | null>
+  keepRaw?: (id: string, raw: Uint8Array) => Promise<void>
+  dropRaw?: (id: string) => Promise<void>
   sleep: (ms: number) => Promise<void>
   now: () => number
 }
@@ -120,6 +132,18 @@ export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPause
     const wait = lastStart + gapMs - deps.now()
     if (lastStart && wait > 0) await deps.sleep(wait)
     lastStart = deps.now()
+    // an unreadable answer kept from before: open it with the parser as it is now, no captcha, no request
+    const kept = await deps.readRaw?.(id).catch(() => null)
+    if (kept) {
+      try {
+        const k = pdfFromUpload(kept)
+        await deps.write(id, k.bytes, { name: k.filename, via: 'download' })
+        await deps.dropRaw?.(id)
+        return { bytes: k.bytes, filename: k.filename, cached: false, saved: true }
+      } catch {
+        /* still unreadable: ask the site again below */
+      }
+    }
     let raw: Uint8Array
     try {
       raw = await deps.fetch(id)
@@ -131,7 +155,16 @@ export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPause
       }
       throw e
     }
-    const { bytes, filename } = pdfFromUpload(raw) // some files may already be plain
+    let opened: { bytes: Uint8Array; filename: string | null }
+    try {
+      opened = pdfFromUpload(raw) // some files may already be plain
+    } catch (e) {
+      // an envelope we could not open: keep the answer, so a later fix opens it without a new captcha
+      if (e instanceof NotPdfError && e.what.kind === 'multipart') await deps.keepRaw?.(id, raw).catch(() => {})
+      throw e
+    }
+    const { bytes, filename } = opened
+    await deps.dropRaw?.(id).catch(() => {})
     // a full disk must not lose the file the person just waited for: it is returned either way, but whether it was KEPT is reported
     let saveError: string | undefined
     await deps.write(id, bytes, { name: filename, via: 'download' }).catch((e) => {

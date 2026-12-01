@@ -207,3 +207,43 @@ describe('pdfFromUpload (a file the person saved from public.sud.uz)', () => {
     expect(pdfFromUpload(big).bytes.length).toBe(big.length)
   })
 })
+
+describe('an answer that could not be opened is kept, and opened later without a new download', () => {
+  const U = '11111111-2222-3333-4444-555555555555'
+  const unreadable = Buffer.from('--B\r\nContent-Disposition: form-data; name="file"; filename="Ижро.pdf"\r\n\r\nGARBAGE, not a pdf at all', 'utf8')
+  function rig() {
+    const disk = new Map<string, Uint8Array>()
+    const raws = new Map<string, Uint8Array>()
+    const fetched: string[] = []
+    const deps: OrderPdfDeps = {
+      read: async (id) => disk.get(id) ?? null,
+      write: async (id, b) => void disk.set(id, b),
+      fetch: async (id) => (fetched.push(id), unreadable),
+      readRaw: async (id) => raws.get(id) ?? null,
+      keepRaw: async (id, r) => void raws.set(id, r),
+      dropRaw: async (id) => void raws.delete(id),
+      sleep: async () => {},
+      now: () => 1,
+    }
+    return { load: createOrderPdfLoader(deps, 0), disk, raws, fetched }
+  }
+  test('the unreadable envelope is kept; the next try uses the kept copy when it opens now, and the copy is dropped', async () => {
+    const r = rig()
+    await expect(r.load(U)).rejects.toBeInstanceOf(NotPdfError)
+    expect(r.raws.has(U)).toBe(true)
+    expect(r.fetched).toEqual([U])
+    // «the parser learned the shape»: the kept answer is now one that opens
+    r.raws.set(U, wrap(PDF))
+    const ok = await r.load(U)
+    expect(ok.saved).toBe(true)
+    expect(Buffer.from(r.disk.get(U)!).toString()).toBe('%PDF-1.4 hello')
+    expect(r.fetched).toEqual([U]) // no second download
+    expect(r.raws.has(U)).toBe(false)
+  })
+  test('a kept copy that still does not open goes back to the site', async () => {
+    const r = rig()
+    await expect(r.load(U)).rejects.toBeInstanceOf(NotPdfError)
+    await expect(r.load(U)).rejects.toBeInstanceOf(NotPdfError)
+    expect(r.fetched).toEqual([U, U])
+  })
+})

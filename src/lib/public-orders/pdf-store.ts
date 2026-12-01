@@ -60,6 +60,28 @@ export async function renameWithRetry(
   }
 }
 
+// ---- answers that could not be opened ---------------------------------------------------------------------------
+// `<data dir>/unreadable/<id>.bin`: the RAW answer of the site when it was an envelope the app could not open (each download costs a captcha). Kept (at most 6 MB, 0600) so a
+// parser that learns the shape later opens it WITHOUT downloading again; removed once the order is saved. Never listed as an order file: it is not in `files/`.
+const rawDir = () => path.join(dataDir(), 'unreadable')
+const RAW_MAX = 6 * 1024 * 1024
+export async function keepRaw(id: string, bytes: Uint8Array): Promise<void> {
+  if (!isOrderFileId(id) || bytes.length > RAW_MAX) return
+  await fs.mkdir(rawDir(), { recursive: true, mode: 0o700 })
+  await fs.writeFile(path.join(rawDir(), `${id.toLowerCase()}.bin`), bytes, { mode: 0o600 })
+}
+export async function readRaw(id: string): Promise<Uint8Array | null> {
+  if (!isOrderFileId(id)) return null
+  try {
+    return new Uint8Array(await fs.readFile(path.join(rawDir(), `${id.toLowerCase()}.bin`)))
+  } catch {
+    return null
+  }
+}
+export async function dropRaw(id: string): Promise<void> {
+  if (isOrderFileId(id)) await fs.rm(path.join(rawDir(), `${id.toLowerCase()}.bin`), { force: true }).catch(() => {})
+}
+
 export async function writePdf(id: string, bytes: Uint8Array, meta: { name?: string | null; via?: 'download' | 'import' } = {}): Promise<void> {
   const f = fileOf(id)
   if (!f) throw new Error('bad id')

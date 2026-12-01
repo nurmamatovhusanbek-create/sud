@@ -30,6 +30,18 @@ describe('what a non-PDF answer is', () => {
   })
 })
 
+describe('an envelope that cannot be opened says what it looked like', () => {
+  test('Content-Length, the closing line, where %PDF- is, and the last bytes', () => {
+    const odd = Buffer.from('--vdhX\r\nContent-Disposition: form-data; name="file"; filename="Ижро.pdf"\r\n\r\nGARBAGE %PDF-1.4 abc --vdhX-- tail', 'utf8')
+    const w = sniffBytes(odd)
+    expect(w.kind).toBe('multipart')
+    expect(w.label).toContain('Content-Length yoʻq')
+    expect(w.label).toContain('yopuvchi chegara bor')
+    expect(w.label).toContain('%PDF- 8 bayt keyin')
+    expect(w.label).toContain('tail')
+  })
+})
+
 describe('an envelope that cannot be opened', () => {
   const cut = Buffer.from('--vdhX\r\nContent-Disposition: form-data; name="file"; filename="Ижро.pdf"\r\nContent-Length: 90000\r\n\r\n%PDF-1.7 and then nothing', 'utf8')
   test('is told apart from an error page, and says how much of it came', () => {
