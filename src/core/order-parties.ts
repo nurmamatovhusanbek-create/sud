@@ -105,7 +105,11 @@ export function searchTerms(name: string): string[] {
     .replace(/\s+/g, ' ')
     .trim()
   const fold = distinctiveName(name)
-  return [...new Set([own, fold].filter((t) => t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3))]
+  // a second search only when it says something new: for a Latin name the skeleton is the same words (case and punctuation only), and asking orginfo twice for the same thing is a wasted request
+  const canon = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const out: string[] = []
+  for (const t of [own, fold]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
+  return out
 }
 
 export type NameMatch =

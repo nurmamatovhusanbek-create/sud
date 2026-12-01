@@ -46,6 +46,11 @@ describe('what is typed into orginfo', () => {
     expect(t.length).toBeGreaterThanOrEqual(1)
     expect(searchTerms('ULTRA MAX MCHJ')[0]).toBe('ULTRA MAX')
   })
+  test('a Latin name is searched once (its skeleton is the same words), a Cyrillic one twice (its Latin spelling may differ from the register\'s)', () => {
+    expect(searchTerms('ASKA-TRUST')).toEqual(['ASKA-TRUST'])
+    expect(searchTerms('ALIBAZAR GLOBAL MCHJ')).toEqual(['ALIBAZAR GLOBAL'])
+    expect(searchTerms('«ПРОКАБ» МЧЖ')).toHaveLength(2)
+  })
   test('a name too short to search is not searched', () => {
     expect(searchTerms('«А» МЧЖ')).toEqual([])
   })
