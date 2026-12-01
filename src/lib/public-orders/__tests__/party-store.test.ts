@@ -108,3 +108,19 @@ describe('merging two copies of a parties bucket', () => {
     expect(merged.map((r) => [r[0], r[3][0][1]])).toEqual([['4-1001-2600/1', 'A'], ['4-1001-2600/2', 'B NEW'], ['4-1001-2600/3', 'C']])
   })
 })
+
+describe('migration 11: what the empty-name parser left behind is looked at again', () => {
+  test('cases with a company without a STIR and every remembered name go; resolved cases and people stay', async () => {
+    const { MIGRATIONS } = await import('../../db-schema')
+    const db = dbm.getDb()
+    store.saveCase('9-9000-2600/1', 'economic', [P('plaintiff', 'A MCHJ', 'a', { conf: 'none' })], 'done') // unresolved company: redo
+    store.saveCase('9-9000-2600/2', 'economic', [P('plaintiff', 'B MCHJ', 'b', { tin: '300000001', conf: 'exact' }), P('defendant', 'KARIMOV A.', 'karimov a', { kind: 'person' })], 'done') // resolved + a person: stays
+    store.writeName('a', { name: 'A MCHJ', tin: '', conf: 'none', orgName: '', candidates: '', at: 1 })
+    db.exec(MIGRATIONS.find((m) => m.v === 11)!.sql)
+    expect(store.caseState('9-9000-2600/1')).toBeNull()
+    expect(store.partiesOfCases(['9-9000-2600/1']).size).toBe(0)
+    expect(store.caseState('9-9000-2600/2')).toMatchObject({ state: 'done' })
+    expect(store.partiesOfCases(['9-9000-2600/2']).get('9-9000-2600/2')).toHaveLength(2)
+    expect(store.readName('a')).toBeNull()
+  })
+})

@@ -15,8 +15,11 @@ export type PartyRoleKey = 'plaintiff' | 'defendant' | 'third'
 export type PartyKind = 'company' | 'person' | 'other'
 /** how the STIR was got: the court's page, a scraped company of ours with the same name, orginfo; '' = none */
 export type TinSource = 'case' | 'known' | 'orginfo' | ''
-/** `exact`: the same name · `partial`: the court's name is part of the registered one (or the reverse) · `ambiguous`: several companies fit, none chosen · `none`: orginfo knows none · `given`/`known`: not looked up */
-export type PartyConf = 'exact' | 'partial' | 'ambiguous' | 'none' | 'given' | 'known' | ''
+/**
+ * `exact`: the same name · `partial`: the court's name is part of the registered one (or the reverse) · `liquidated`: the only registration with this name is a LIQUIDATED one (the STIR is
+ * kept, but it is a weaker claim than an active company's) · `ambiguous`: several companies fit, none chosen · `none`: orginfo knows none · `given`/`known`: not looked up
+ */
+export type PartyConf = 'exact' | 'partial' | 'liquidated' | 'ambiguous' | 'none' | 'given' | 'known' | ''
 
 /** a party as the Qarorlar list shows it */
 export interface PartyView {
@@ -113,33 +116,40 @@ export function searchTerms(name: string): string[] {
 }
 
 export type NameMatch =
-  | { kind: 'found'; tin: string; conf: 'exact' | 'partial'; orgName: string }
+  | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'liquidated'; orgName: string }
   | { kind: 'ambiguous'; candidates: string[] }
   | { kind: 'none' }
 
 export interface OrgHit {
   name: string
   tin: string
+  /** false = liquidated (orginfo's red «Tugatilgan» badge); absent = not known (taken as active) */
+  active?: boolean
 }
 
-/** Pick the company for a court's name out of orginfo's results, or say honestly that none or several fit. */
+/**
+ * Pick the company for a court's name out of orginfo's results, or say honestly that none or several fit. A name usually has SEVERAL registrations (a famous bank has a dozen: the old
+ * liquidated ones, its branches, the Cyrillic and Latin spellings), so the ACTIVE ones are looked at first: when exactly one active company has the name, that is it. Only when no
+ * active one has it, a single liquidated one is taken (`liquidated`: a case against a company that no longer exists is real). Two or more that cannot be told apart: `ambiguous`.
+ */
 export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const valid = hits.filter((h) => isTin(h.tin))
   const want = distinctiveName(name)
   // the same distinctive name is the same company even when it is short (samePartyName refuses a one-syllable skeleton on purpose: «os» would match anything)
   const exact = want.length >= 3 ? valid.filter((h) => distinctiveName(h.name) === want) : []
   const same = valid.filter((h) => samePartyName(name, h.name))
-  const tins = (list: OrgHit[]) => [...new Set(list.map((h) => h.tin))]
-  const label = (h: OrgHit) => `${h.tin} ${h.name}`.slice(0, 80)
-  if (exact.length) {
-    const t = tins(exact)
-    return t.length === 1 ? { kind: 'found', tin: t[0]!, conf: 'exact', orgName: exact[0]!.name } : { kind: 'ambiguous', candidates: exact.slice(0, 5).map(label) }
+  const label = (h: OrgHit) => `${h.tin} ${h.name}${h.active === false ? ' (tugatilgan)' : ''}`.slice(0, 90)
+  // the tiers, best first: an ACTIVE company with exactly this name, an ACTIVE one that has the name inside its registered (longer) one, then the same two among the LIQUIDATED.
+  // A working company is preferred even to a liquidated namesake with the court's exact words: the court's «Ипотека банк» is the working bank, registered as «IPOTEKA-BANK aksiyadorlik
+  // tijorat ipoteka banki», and not one of its ten old «Ипотека банк» registrations.
+  const tier = (list: OrgHit[], conf: 'exact' | 'partial' | 'liquidated'): NameMatch | null => {
+    if (!list.length) return null
+    const tins = [...new Set(list.map((h) => h.tin))]
+    return tins.length === 1 ? { kind: 'found', tin: tins[0]!, conf, orgName: list[0]!.name } : { kind: 'ambiguous', candidates: list.slice(0, 5).map(label) }
   }
-  if (same.length) {
-    const t = tins(same)
-    return t.length === 1 ? { kind: 'found', tin: t[0]!, conf: 'partial', orgName: same[0]!.name } : { kind: 'ambiguous', candidates: same.slice(0, 5).map(label) }
-  }
-  return { kind: 'none' }
+  const alive = (list: OrgHit[]) => list.filter((h) => h.active !== false)
+  const dead = (list: OrgHit[]) => list.filter((h) => h.active === false)
+  return tier(alive(exact), 'exact') ?? tier(alive(same), 'partial') ?? tier(dead(exact), 'liquidated') ?? tier(dead(same), 'liquidated') ?? { kind: 'none' }
 }
 
 /** how many seconds between two case pages, and between two orginfo searches (the sites are not asked in bursts) */

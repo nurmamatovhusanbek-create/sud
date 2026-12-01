@@ -80,3 +80,23 @@ describe('choosing the company in orginfo\'s answer', () => {
     expect(matchOrginfo('ZETA MCHJ', hits)).toEqual({ kind: 'none' })
   })
 })
+
+describe('a name with several registrations: the active company first', () => {
+  const live = { name: '"ANOR BANK" aksiyadorlik jamiyati', tin: '207324986', active: true }
+  const old = { name: 'Anor bank', tin: '200482020', active: false }
+  test('one active company has the name, a liquidated namesake does not make it ambiguous', () => {
+    expect(matchOrginfo('ANOR BANK AJ', [old, live])).toMatchObject({ kind: 'found', tin: '207324986', conf: 'exact' })
+  })
+  test('only a liquidated registration has the name: its STIR is kept, marked «liquidated»; several liquidated ones stay ambiguous', () => {
+    expect(matchOrginfo('ANOR BANK AJ', [old])).toMatchObject({ kind: 'found', tin: '200482020', conf: 'liquidated' })
+    const r = matchOrginfo('ANOR BANK AJ', [old, { ...old, tin: '200482021' }])
+    expect(r.kind).toBe('ambiguous')
+  })
+  test('two ACTIVE companies with the same name are still ambiguous, and the candidates say which are liquidated', () => {
+    const r = matchOrginfo('ANOR BANK AJ', [live, { ...live, tin: '300000001' }, old])
+    expect(r.kind).toBe('ambiguous')
+    if (r.kind === 'ambiguous') expect(r.candidates.join(' ')).not.toContain('tugatilgan')
+    const all = matchOrginfo('ANOR BANK AJ', [{ ...old, tin: '200000001' }, { ...old, tin: '200000002' }])
+    if (all.kind === 'ambiguous') expect(all.candidates.join(' ')).toContain('tugatilgan')
+  })
+})

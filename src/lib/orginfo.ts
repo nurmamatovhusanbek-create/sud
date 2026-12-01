@@ -73,6 +73,8 @@ export interface CompanySearchResult {
   date: string
   region: string
   orgInfoUrl: string
+  /** false when the card carries the red «Tugatilgan» (liquidated) badge */
+  active: boolean
 }
 
 /**
@@ -88,6 +90,15 @@ export async function searchCompanies(query: string): Promise<CompanySearchResul
   const html = await fetchHtml(searchUrl)
 
   return parseSearchResults(html)
+}
+
+/**
+ * The organizations whose name has these words, ACTIVE ones first (`/uz/search/organizations/?sort=active`, ten a page; one request). The `all` search mixes in founders, directors,
+ * sole traders and brands and orders by relevance, so a company that is still working can sit below ten liquidated namesakes (a famous bank has a dozen old registrations).
+ */
+export async function searchOrganizations(query: string): Promise<CompanySearchResult[]> {
+  console.log(`[orginfo] organizations named "${query}"`)
+  return parseSearchResults(await fetchHtml(`${ORGINFO_BASE}/uz/search/organizations/?q=${encodeURIComponent(query)}&sort=active`))
 }
 
 /**
@@ -385,53 +396,40 @@ function extractOrgIds(html: string): string[] {
 }
 
 /**
- * Parse search results page HTML to extract company cards.
- * Each card has: org link (with ID), name, STIR, date, region.
+ * Parse the org cards of a search page (`/uz/search/all/` and `/uz/search/organizations/`). A card is one `<a href="/uz/organization/<id>/">` holding the STIR (the green
+ * badge), a red badge when the organization is LIQUIDATED («Tugatilgan»), the registration date, the name (`<h6 class="card-title">`) and the address. Exported for its test.
+ *
+ * (An earlier version looked for the name in the first tag after the link and got an EMPTY name for every card of the current markup, so nothing could be compared with it.)
  */
-function parseSearchResults(html: string): CompanySearchResult[] {
-  const clean = html.replace(/<script[^>]*>.*?<\/script>/gs, '').replace(/<style[^>]*>.*?<\/style>/gs, '')
+export function parseSearchResults(html: string): CompanySearchResult[] {
+  const clean = html.replace(/<script[^>]*>[\s\S]*?<\/script>/g, '').replace(/<style[^>]*>[\s\S]*?<\/style>/g, '')
   const results: CompanySearchResult[] = []
   const seen = new Set<string>()
-
-  // Find all org links and extract surrounding context
-  const linkPattern = /\/uz\/organization\/([a-f0-9]+)\//g
-  let match: RegExpExecArray | null
-  while ((match = linkPattern.exec(clean)) !== null) {
-    const orgId = match[1]
+  const text = (s: string): string =>
+    s
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&quot;/g, '"')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\s+/g, ' ')
+      .trim()
+  const card = /<a\s[^>]*href="\/uz\/organization\/([a-f0-9]+)\/"[^>]*>([\s\S]*?)<\/a>/g
+  let m: RegExpExecArray | null
+  while ((m = card.exec(clean)) !== null) {
+    const orgId = m[1]!
     if (seen.has(orgId)) continue
     seen.add(orgId)
-
-    // Get the surrounding HTML (500 chars after the link)
-    const after = clean.substring(match.index, match.index + 800)
-
-    // Extract name (first significant text after the link)
-    const nameMatch = after.match(/(?:heading|h[1-6]|a)[^>]*>([^<]{5,150})</)
-    const name = nameMatch
-      ? nameMatch[1].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").trim()
-      : '—'
-
-    // Extract STIR (9-digit number)
-    const tinMatch = after.match(/(\d{9})/)
-    const tin = tinMatch ? tinMatch[1] : '—'
-
-    // Extract date (DD.MM.YYYY)
-    const dateMatch = after.match(/(\d{2}\.\d{2}\.\d{4})/)
-    const date = dateMatch ? dateMatch[1] : '—'
-
-    // Extract region (text after "location" icon or in address-like text)
-    const regionMatch = after.match(/location[^>]*>([^<]+)/i)
-    const region = regionMatch ? regionMatch[1].trim() : '—'
-
-    results.push({
-      orgId,
-      name,
-      tin,
-      date,
-      region,
-      orgInfoUrl: `${ORGINFO_BASE}/uz/organization/${orgId}/`,
-    })
+    const body = m[2]!
+    const tin = /(?:>|\s)(\d{9})(?:<|\s)/.exec(body)?.[1] ?? '—'
+    const name = text(/card-title[^>]*>([\s\S]*?)<\/h6>/.exec(body)?.[1] ?? '') || '—'
+    const date = /(\d{2}\.\d{2}\.\d{4})/.exec(body)?.[1] ?? '—'
+    const where = text(/location[^>]*>([\s\S]*?)<\/p>/.exec(body)?.[1] ?? '')
+    // a red (or amber) status badge says the organization is not working («Tugatilgan»: liquidated); no badge = active
+    const active = !/bg-(?:danger|warning)\b/.test(body)
+    results.push({ orgId, name, tin, date, region: where && where !== 'None' ? where : '—', orgInfoUrl: `${ORGINFO_BASE}/uz/organization/${orgId}/`, active })
   }
-
   return results
 }
 

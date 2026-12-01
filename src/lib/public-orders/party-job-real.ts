@@ -4,7 +4,7 @@ import { courtOfOrder, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PAR
 import { companyNameOf } from '../db-buckets'
 import { readDetail, writeDetail } from '../case-store'
 import { getCaseLean } from '../court-case'
-import { searchCompanies } from '../orginfo'
+import { searchOrganizations } from '../orginfo'
 import { knownTins } from '../watch-store'
 import { listPdfs } from './pdf-store'
 import { createPartyJob, type CaseRef, type LookupResult } from './party-job'
@@ -33,7 +33,7 @@ function knownCompanies(): Array<{ tin: string; name: string }> {
 }
 
 const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
-  a.tin && (a.conf === 'exact' || a.conf === 'partial') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
+  a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'liquidated') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
 
 async function lookupName(name: string): Promise<LookupResult> {
   const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
@@ -45,9 +45,10 @@ async function lookupName(name: string): Promise<LookupResult> {
     const terms = searchTerms(name)
     for (const [i, term] of terms.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
-      const hits = (await searchCompanies(term)).map((h) => ({ name: h.name, tin: h.tin }))
+      const hits = (await searchOrganizations(term)).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchOrginfo(name, hits)
-      if (match.kind !== 'none') break
+      // another spelling of the query is tried only when orginfo found NOTHING at all: it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
+      if (hits.length > 0) break
     }
     writeName(fold, {
       name,

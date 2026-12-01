@@ -105,7 +105,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `instance-track.ts` | components/sections/cases.tsx | core/__tests__/instance-track.test.ts |
 | `json-salvage.ts` | lib/court-case.ts | core/__tests__/json-salvage.test.ts |
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
-| `order-parties.ts` | components/proto/order-parties.tsx, components/views/orders-view.tsx, core/public-orders.ts, hooks/use-parties-job.ts, lib/api-client.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, +2 | core/__tests__/order-parties.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-store.test.ts |
+| `order-parties.ts` | components/proto/order-parties.tsx, components/views/orders-view.tsx, core/public-orders.ts, hooks/use-parties-job.ts, lib/api-client.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, +2 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, +1 | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
@@ -176,7 +176,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `db-admin.ts` | api/settings/db/compact/route, api/settings/db/download/route, api/settings/db/forget/route, api/settings/db/route, hooks/use-db-admin.ts, lib/backup.ts | lib/__tests__/backup.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/db-admin.test.ts |
 | `db-buckets.ts` | lib/backup-pending.ts, lib/backup.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/telegram-catalog.ts, lib/telegram-index.ts, +1 | lib/__tests__/backup.test.ts, lib/__tests__/db-buckets.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `db-import.ts` | lib/db.ts |  |
-| `db-schema.ts` | lib/db.ts |  |
+| `db-schema.ts` | lib/db.ts | lib/public-orders/__tests__/party-store.test.ts |
 | `db.ts` | lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts, lib/bills-store.ts, lib/bot-link-config.ts, lib/captcha-memory.ts, lib/captcha-reader.ts, +12 | lib/__tests__/auto-backup.test.ts, lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/data-map.test.ts, lib/__tests__/db-admin.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/db-import.test.ts, lib/__tests__/db.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `documents/banner.ts` | components/proto/doc-preview.tsx, lib/documents/fill.server.ts, lib/documents/print-render.ts, lib/pretenzia/fill.server.ts | lib/documents/__tests__/banner.test.ts |
 | `documents/bulk.server.ts` | api/documents/generate-bulk/route | lib/documents/__tests__/bulk-server.test.ts, lib/documents/__tests__/script.test.ts |
@@ -214,7 +214,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `notify.ts` | app/page.tsx, components/company/context-bar.tsx, components/proto/case-orders.tsx, components/proto/letterhead.tsx, components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, +29 | lib/__tests__/notify.test.ts |
 | `orders-buckets.ts` | lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `orders-restore.ts` | lib/backup.ts |  |
-| `orginfo.ts` | api/company/route, lib/public-orders/party-job-real.ts, lib/stats.ts, sources/index.ts | lib/__tests__/orginfo-fetch.test.ts, lib/__tests__/stats-found.test.ts |
+| `orginfo.ts` | api/company/route, lib/public-orders/party-job-real.ts, lib/stats.ts, sources/index.ts | lib/__tests__/orginfo-fetch.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/__tests__/stats-found.test.ts |
 | `pretenzia/constants.ts` | components/views/pretenzia-view.tsx | lib/pretenzia/__tests__/parties.test.ts |
 | `pretenzia/fill.server.ts` | api/pretenzia/generate/route | lib/documents/__tests__/banner.test.ts, lib/pretenzia/__tests__/parties.test.ts, lib/pretenzia/__tests__/script.test.ts |
 | `pretenzia/parse.ts` | components/views/pretenzia-view.tsx | lib/pretenzia/__tests__/parties.test.ts |

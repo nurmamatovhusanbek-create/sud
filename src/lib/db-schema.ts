@@ -149,4 +149,14 @@ CREATE TABLE order_party_cases (
 ) WITHOUT ROWID;
 `,
   },
+  {
+    // the first parties job compared orginfo's results with EMPTY names (the card parser read none), so every company it looked up came out «none» and was remembered as such:
+    // forget the names, and the cases that have a company without a STIR are looked at again (their case pages are stored: that costs the orginfo searches only)
+    v: 11,
+    sql: `
+DELETE FROM order_party_cases WHERE case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND kind <> 'person');
+DELETE FROM order_parties WHERE case_number NOT IN (SELECT case_number FROM order_party_cases);
+DELETE FROM party_names;
+`,
+  },
 ]
