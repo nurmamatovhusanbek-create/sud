@@ -11,3 +11,6 @@
 .dot--live { background: transparent; }
 .dot--hold { background: linear-gradient(90deg, var(--s-solid) 50%, transparent 50%); }
 .dot--void { border-style: dashed; background: transparent; }
+
+/* a status on the blue hero: its tinted pill vanished into the blue (green on blue), so it sits on a plain surface pill with its own text colour */
+.hero .status { background: var(--surface); border-color: transparent; }

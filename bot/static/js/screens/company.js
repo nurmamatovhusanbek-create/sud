@@ -111,11 +111,35 @@ export async function company(route, { signal }) {
   const years = (o.years || []).slice().sort().reverse()
   const tab = route.tab || 'overview'
   const dates = [o.firstAt ? `Birinchi yuklash ${dmy(o.firstAt)}` : '', o.refreshedAt ? `maʼlumot ${dmy(o.refreshedAt)} holatiga` : ''].filter(Boolean).join(' · ') || 'Zaxiradagi kompaniya'
+  // a tab switch redraws ONLY the pane under the tabs (the header, the figures and the overview data stay; the old pane's requests are cancelled), not the whole screen
+  // only the parts this person may open (the server refuses the rest anyway)
+  const tabList = [{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => !t.need || can(t.need))
+  const billYears = o.byYear.filter((y) => y.bills > 0).map((y) => ({ year: y.year, bills: y.bills })).sort((a, b) => b.year - a.year)
+  const tabsHost = h('div', {})
+  const paneHost = h('div', {})
+  let shown = tab
+  let ctl = null
+  const draw = (t, r) => {
+    ctl?.abort()
+    ctl = new AbortController()
+    const mine = ctl
+    signal.addEventListener('abort', () => mine.abort(), { once: true })
+    const s = mine.signal
+    paneHost.replaceChildren(t === 'overview' ? overviewPane(o, years) : t === 'cases' ? casesPane(o.tin, r, s) : t === 'orders' ? ordersPane(o.tin, r, s) : t === 'hearings' ? hearingsPane(o.tin, r, s) : billsPane(o.tin, billYears, r, s))
+  }
+  const drawTabs = () => tabsHost.replaceChildren(Tabs(tabList, shown, (v) => {
+    if (v === shown) return
+    shown = v
+    const r = { name: 'company', key: o.tin, tab: v }
+    remember(r)
+    drawTabs()
+    draw(v, r)
+  }))
+  drawTabs()
+  draw(tab, route)
   return h('div', { class: 'screen stack' },
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name }),
     Stats(...[[o.cases, 'ish'], [o.bills, 'toʻlov']].map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
-    // only the parts this person may open (the server refuses the rest anyway)
-    Tabs([{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => !t.need || can(t.need)), tab, (v) => go({ name: 'company', key: o.tin, tab: v }, { replace: true })),
-    tab === 'overview' ? overviewPane(o, years) : tab === 'cases' ? casesPane(o.tin, route, signal) : tab === 'orders' ? ordersPane(o.tin, route, signal) : tab === 'hearings' ? hearingsPane(o.tin, route, signal) : billsPane(o.tin, o.byYear.filter((y) => y.bills > 0).map((y) => ({ year: y.year, bills: y.bills })).sort((a, b) => b.year - a.year), route, signal))
+    tabsHost, paneHost)
 }

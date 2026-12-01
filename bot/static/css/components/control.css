@@ -67,3 +67,7 @@
 .segmented { display: flex; gap: 2px; padding: 3px; background: var(--surface-inset); border-radius: var(--radius-2); }
 .segmented__btn { flex: 1; min-width: 0; min-height: calc(var(--size-control) - 6px); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-1); background: transparent; color: var(--text-2); font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .segmented__btn[aria-pressed="true"] { background: var(--surface); color: var(--text-1); font-weight: var(--weight-strong); box-shadow: var(--elevation-1); }
+
+/* the copy icon on a hero: a soft square on the blue; two ticks for five seconds after a copy */
+.hero .copybtn { background: var(--on-hero-soft); color: var(--hero-ink); }
+.hero .copybtn[data-done] { color: var(--hero-ink); }

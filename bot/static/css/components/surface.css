@@ -50,20 +50,16 @@
 /* a SECTION HEAD: a title with an action link at the right */
 .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin: var(--space-5) var(--space-1) var(--space-2); }
 .sechead__title { margin: 0; font-size: var(--text-xl); font-weight: var(--weight-heavy); letter-spacing: var(--tracking-title); }
-.sechead__act { border: 0; background: transparent; color: var(--brand-ink); font-size: var(--text-sm); font-weight: var(--weight-medium); padding: var(--space-1); }
+.sechead__title { min-width: 0; }
+.sechead__act { flex: none; white-space: nowrap; border: 0; background: transparent; color: var(--brand-ink); font-size: var(--text-sm); font-weight: var(--weight-medium); padding: var(--space-1); }
 
 /* an ICON CHIP: a glyph on a soft tinted square (the leading mark of a row, a tile, a button) */
 .chipico { position: relative; isolation: isolate; flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-1); background: var(--accent-soft); color: var(--brand-ink); }
 /* the tilted back tile of the icon pair (the logo's motif): the tile peeks out behind the glyph tile */
-.chipico::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--tint-deep); transform: rotate(-9deg); }
 .chipico--sm { width: 32px; height: 32px; border-radius: var(--radius-1); }
-.chipico--sm::before { display: none; }
 .chipico--good { background: var(--status-positive-soft); color: var(--status-positive-text); }
-.chipico--good::before { background: var(--status-positive-line); }
 .chipico--bad { background: var(--status-negative-soft); color: var(--status-negative-text); }
-.chipico--bad::before { background: var(--status-negative-line); }
 .chipico--mute { background: var(--surface-inset); color: var(--text-2); }
-.chipico--mute::before { background: var(--border-default); }
 
 /* an AVATAR: initials on a soft circle (a person in the admin lists) */
 .avatar { flex: none; width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--brand-ink); font-weight: var(--weight-strong); font-size: var(--text-sm); text-transform: uppercase; }
@@ -102,10 +98,8 @@
 .kpi:nth-child(1) { background: var(--brand-tile); color: var(--hero-ink); box-shadow: var(--edge-lit), var(--shadow-button); }
 .kpi:nth-child(1) .kpi__label, .kpi:nth-child(1) .kpi__sub { color: var(--hero-ink); opacity: 0.95; font-weight: var(--weight-strong); } /* white on the brand blue clears 3:1 only for bold type */
 .kpi:nth-child(1) .chipico { background: var(--white); color: var(--brand-ink); }
-.kpi:nth-child(1) .chipico::before { background: var(--tint-bright); }
 .kpi:nth-child(2) { background: var(--tile-soft-bg); box-shadow: inset 0 0 0 1.5px var(--tile-soft-line); }
 .kpi:nth-child(2) .chipico { background: var(--hero); color: var(--hero-ink); }
-.kpi:nth-child(2) .chipico::before { background: var(--tint-deep); }
 
 /* a hero that is the FIRST thing on a screen touches the top and the sides (the bar above it is the same blue: nav.css › FLUSH) */
 @media (max-width: 759px) {

@@ -22,11 +22,11 @@
 .admincta svg { flex: none; opacity: 0.7; }
 
 .perms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.perm { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); padding: 0 var(--space-3); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-2); color: var(--text-3); font-size: var(--text-sm); }
+.perm { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control); padding: 0 var(--space-2); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-2); color: var(--text-3); font-size: var(--text-sm); }
 .perm--on { color: var(--text-1); border-color: var(--border-default); background: var(--surface-inset); }
 .perm__mark { flex: none; display: inline-flex; }
 .perm--on .perm__mark { color: var(--status-positive-solid); }
-.perm__label { min-width: 0; overflow-wrap: anywhere; line-height: var(--leading-tight); }
+.perm__label { min-width: 0; font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* one line: «Kompaniyalar», «Ilovadan soʻrash» fit a half-width pill at 14 px */
 
 .reqcard { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: var(--border-width) solid var(--border-subtle); border-radius: var(--radius-3); background: var(--surface); box-shadow: var(--elevation-1); }
 .reqcard__head { display: flex; align-items: center; gap: var(--space-3); }
@@ -46,7 +46,9 @@
 .urow:active { background: var(--surface-hover); }
 .urow__main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .urow__name { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.urow__sub { font-size: var(--text-xs); color: var(--text-2); }
+.urow__sub { font-size: var(--text-xs); color: var(--text-2); white-space: nowrap; }
+.urow__meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: 2px; }
+.urow__meta .status { padding: 1px var(--space-2); font-size: var(--text-xs); }
 .urow--blocked .urow__name { color: var(--text-3); text-decoration: line-through; }
 .urow > svg { flex: none; color: var(--text-3); }
 

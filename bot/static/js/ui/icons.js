@@ -17,6 +17,8 @@ const PATHS = {
   lock: ['M5 11h14v10H5z', 'M8 11V7a4 4 0 0 1 8 0v4'],
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4 21a8 8 0 0 1 16 0'],
   check: ['M5 12l5 5 9-10'],
+  copy: ['M9 9h10v11H9z', 'M5 15V4h10'],
+  checks: ['M2 13l4 4 8-10', 'M10 17l1.5 1.5L21 7'],
   filter: ['M3 5h18l-7 8v6l-4 2v-8z'],
   home: ['M3 11l9-8 9 8', 'M5 10v10h5v-6h4v6h5V10'],
   plus: ['M12 5v14', 'M5 12h14'],

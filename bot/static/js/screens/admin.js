@@ -16,7 +16,7 @@ function requestCard(r, redraw) {
       h('span', { class: 'avatar' }, initials(r.name, r.id)),
       h('div', { class: 'reqcard__who' }, h('b', {}, r.name || 'Nomaʼlum'), h('span', { class: 'mono small muted' }, `${r.username ? `@${r.username} · ` : ''}${r.id}`))),
     h('div', { class: 'reqcard__acts' },
-      Button({ label: 'Koʻrish ruxsati', size: 'small', variant: 'primary', onClick: act('grant_view', 'Koʻrish ruxsati berildi') }),
+      Button({ label: 'Koʻrish', size: 'small', variant: 'primary', onClick: act('grant_view', 'Koʻrish ruxsati berildi') }),
       Button({ label: 'Toʻliq', size: 'small', variant: 'tonal', onClick: act('grant_full', 'Toʻliq ruxsat berildi') })),
     h('div', { class: 'reqcard__acts' },
       Button({ label: 'Rad etish', size: 'small', onClick: act('reject', 'Rad etildi') }),
@@ -27,8 +27,8 @@ function userRow(u, features) {
   const st = stateOf(u, features)
   return h('button', { type: 'button', class: `urow${u.role === 'blocked' ? ' urow--blocked' : ''}`, on: { click: () => go({ name: 'adminUser', key: u.id }) } },
     h('span', { class: `avatar${u.role === 'blocked' ? ' avatar--off' : ''}` }, initials(u.name, u.id)),
-    h('span', { class: 'urow__main' }, h('span', { class: 'urow__name' }, personName(u)), h('span', { class: 'urow__sub mono' }, `${u.id}${u.env ? ' · Render' : ''}`)),
-    Status(st.kind, st.label),
+    // the name has the whole width; the state and the ID sit on the line under it (a wide state pill beside the name cut it to «Nurmamatov …»)
+    h('span', { class: 'urow__main' }, h('span', { class: 'urow__name' }, personName(u)), h('span', { class: 'urow__meta' }, Status(st.kind, st.label), h('span', { class: 'urow__sub mono' }, `${u.id}${u.env ? ' · Render' : ''}`))),
     icon('chevron', 16))
 }
 
@@ -53,7 +53,7 @@ export async function adminScreen(route, ctx) {
       Stats([data.users.length - blocked, 'ruxsatli'], [data.requests.length, 'soʻrov'], [blocked, 'bloklangan']),
       !data.loaded && h('div', { class: 'empty empty--error' }, `Ruxsat roʻyxati Telegramdan oʻqilmadi${data.error ? ` (${data.error})` : ''}: oʻzgartirib boʻlmaydi. Birozdan soʻng qayta oching.`),
       data.requests.length > 0 && h('section', { class: 'stack' }, h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Yangi soʻrovlar · ${data.requests.length}`)), ...data.requests.map((r) => requestCard(r, redraw))),
-      h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Hamma foydalanuvchilar · ${data.users.length}`), h('button', { type: 'button', class: 'sechead__act', on: { click: () => { adding = !adding; draw(data) } } }, adding ? 'Yopish' : '+ ID bilan qoʻshish')),
+      h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Hammasi · ${data.users.length}`), h('button', { type: 'button', class: 'sechead__act', on: { click: () => { adding = !adding; draw(data) } } }, adding ? 'Yopish' : '+ Qoʻshish')),
       adding && Card({}, h('div', { class: 'stack' }, idBox, preset, add, h('p', { class: 'muted small' }, 'Odam oʻz ID sini botdan (/start) koʻradi. Qoʻshilgach, unga xabar boradi.'))),
       data.users.length > 6 && Field({ placeholder: 'Ism yoki ID', compact: true, value: query, onInput: (v) => { query = v.trim().toLowerCase(); draw(data) } }).el,
       users.length ? h('div', { class: 'ulist' }, ...users.map((u) => userRow(u, data.features))) : Empty(data.users.length ? 'Hech kim topilmadi.' : 'Hozircha hech kim yoʻq. Odamlar botga yozib ruxsat soʻraydi yoki ID bilan qoʻshing.'),

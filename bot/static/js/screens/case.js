@@ -1,8 +1,9 @@
 import { h } from '../ui/h.js'
+import { icon } from '../ui/icons.js'
 import { Button, Callout, Card, Hero, Kv, List, Parties, Row, SectionLabel, Tabs, Timeline } from '../ui/components.js'
 import { BillStatus, billWord, CourtStatus } from '../ui/status.js'
 import { api } from '../core/api.js'
-import { go } from '../core/router.js'
+import { go, remember } from '../core/router.js'
 import { dmy, dmyKey, has, money, todayKey } from '../core/format.js'
 import { d } from '../core/text.js'
 import { companyTitle, courtName, ROLE, TopBar } from './common.js'
@@ -54,11 +55,31 @@ export async function caseScreen(route, { signal }) {
   const status = g?.caseStatus || row?.caseStatus
   const bills = c.bills || []
   const total = bills.reduce((a, b) => a + (Number(b.amount) || 0), 0)
-  const copy = Button({ label: 'Nusxa', size: 'small', onClick: async () => { try { await navigator.clipboard.writeText(c.num); copy.textContent = 'Nusxalandi' } catch { /* not allowed here */ } } })
+  // a copy icon; after a copy two ticks for five seconds, then the icon again
+  const copy = h('button', { type: 'button', class: 'iconbtn copybtn', 'aria-label': 'Ish raqamini nusxalash' }, icon('copy', 20))
+  let reset = 0
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(c.num) } catch { return /* not allowed here: nothing was copied, so no tick */ }
+    copy.replaceChildren(icon('checks', 20))
+    copy.setAttribute('aria-label', 'Nusxalandi')
+    copy.dataset.done = '1'
+    clearTimeout(reset)
+    reset = setTimeout(() => { copy.replaceChildren(icon('copy', 20)); copy.setAttribute('aria-label', 'Ish raqamini nusxalash'); delete copy.dataset.done }, 5000)
+  })
   const next = nextHearing(detail, row)
   const side = g || row
   const instances = ORDER.filter((k) => detail[KEYS[k]] && typeof detail[KEYS[k]] === 'object')
   const tab = instances.includes(route.tab) ? route.tab : instances.at(-1)
+
+  // switching the instance redraws only the instance card (the page, its orders and receipts stay)
+  let shown = tab
+  const instTabs = h('div', {})
+  const instPane = h('div', {})
+  const drawInst = () => {
+    instTabs.replaceChildren(instances.length > 1 ? Tabs(instances.map((k) => ({ value: k, label: INSTANCE[k] })), shown, (v) => { if (v === shown) return; shown = v; remember({ name: 'case', key: c.num, tab: v }); drawInst() }) : '')
+    instPane.replaceChildren(shown ? instance(INSTANCE[shown], detail[KEYS[shown]]) : '')
+  }
+  drawInst()
 
   return h('div', { class: 'screen stack' },
     TopBar(Button({ label: `${shortName(c)} ›`, size: 'small', onClick: () => go({ name: 'company', key: c.tin }) })),
@@ -70,8 +91,7 @@ export async function caseScreen(route, { signal }) {
       : row ? Card({ title: 'Umumiy (sud roʻyxatidan)' }, Kv('Turi', row.caseType), Kv('Daʼvo summasi', row.claimAmount), Kv('Sud', row.courtName), Kv('Sudya', row.judge), Kv('Ariza sanasi', row.dateFiled), Kv('Natija', row.result))
         : Card({}, h('p', { class: 'muted small' }, 'Batafsil maʼlumot zaxirada yoʻq: bu ish faqat kvitansiyalar orqali maʼlum. Ilovada kompaniya ishlari yangilanganda zaxiraga tushadi.')),
     instances.length > 0 && [
-      instances.length > 1 && Tabs(instances.map((k) => ({ value: k, label: INSTANCE[k] })), tab, (v) => go({ name: 'case', key: c.num, tab: v }, { replace: true })),
-      instance(INSTANCE[tab], detail[KEYS[tab]])],
+      instTabs, instPane],
     found && (found.rows.length > 0
       ? [SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false })))]
       : found.check ? h('p', { class: 'muted small hint' }, `Qaror eʼlon qilinmagan: ilova ${dmy(found.check)} da tekshirgan.`) : null),
