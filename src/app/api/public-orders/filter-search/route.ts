@@ -12,6 +12,7 @@ export const runtime = 'nodejs'
  *   GET   → the search's state (phase, page, rows, how many were new)
  *   POST  { action: 'start', filter: { courtType, courtId?, startDate?, endDate?, instance?, … } } | { action: 'stop' } (PAUSE: at once, the place is kept) | { action: 'resume', filter? } (from the kept page of that search; none = the one shown) | { action: 'forget', key } (drop one saved place) | { action: 'clear' } (dismiss the report)
  *
+ * `untilEnd: true` (start / resume) lifts the 60-page cap of one run to 1 000 pages: the pace and the saved place are the same.
  * Starting is a click (nothing starts by itself). The filter is validated: only values the site's list accepts reach its URL. The requests are paced like every other
  * call to the court-orders API, at most 60 pages (6 000 rows) per search.
  */
@@ -26,7 +27,7 @@ export const GET = guard(
 
 export const POST = guard(
   async (req) => {
-    let body: { action?: unknown; filter?: unknown; key?: unknown } | null = null
+    let body: { action?: unknown; filter?: unknown; key?: unknown; untilEnd?: unknown } | null = null
     try {
       body = await req.json()
     } catch {
@@ -41,13 +42,13 @@ export const POST = guard(
         if (!v.ok) return jsonFail(v.error, 'bad_request', 400)
         f = v.value
       }
-      const r = job.resume(f)
+      const r = job.resume(f, { untilEnd: body.untilEnd === true })
       return r.ok ? jsonOk(job.state()) : jsonFail(r.error, 'bad_request', 409)
     }
     if (body?.action === 'start') {
       const v = validateFilterSearch(body.filter)
       if (!v.ok) return jsonFail(v.error, 'bad_request', 400)
-      const r = job.start(v.value)
+      const r = job.start(v.value, { untilEnd: body.untilEnd === true })
       return r.ok ? jsonOk(job.state()) : jsonFail(r.error, 'bad_request', 409)
     }
     if (body?.action === 'forget' && typeof body.key === 'string') {

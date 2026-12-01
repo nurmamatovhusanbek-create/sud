@@ -646,9 +646,9 @@ async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSea
   }
 }
 export const getFilterSearch = () => filterSearchCall()
-export const startFilterSearch = (filter: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter }) })
+export const startFilterSearch = (filter: FilterSearch, untilEnd = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter, untilEnd }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
-export const resumeFilterSearch = (filter?: FilterSearch) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume', filter }) })
+export const resumeFilterSearch = (filter?: FilterSearch, untilEnd = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume', filter, untilEnd }) })
 export const forgetFilterPlace = (key: string) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'forget', key }) })
 export const clearFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 export async function getFilterCatalog(type: FilterSearch['courtType'], courtId?: string): Promise<ApiResult<FilterCatalog>> {

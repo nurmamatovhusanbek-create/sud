@@ -1,4 +1,4 @@
-import { compactPublication, filterKey, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type SavedPlace, type StoredOrder } from '@/core/public-orders'
+import { compactPublication, filterKey, FILTER_HARD_MAX_PAGES, FILTER_MAX_PAGES, FILTER_PAGE_SIZE, type FilterSearch, type FilterSearchState, type ListPage, type SavedPlace, type StoredOrder } from '@/core/public-orders'
 
 /**
  * «Filtr boʻyicha olish» as a SERVER job: the site's own filtered list (court, dates, instance) read page by page (100 rows each) at the safe pace of the court-orders
@@ -68,11 +68,11 @@ export function createFilterSearch(deps: FilterDeps) {
     await persist()
   }
 
-  async function run(f: FilterSearch, from: number, c: AbortController): Promise<void> {
+  async function run(f: FilterSearch, from: number, c: AbortController, maxPages: number): Promise<void> {
     let next = from
     try {
       const known = await deps.known()
-      for (let i = 0; i < FILTER_MAX_PAGES; i++) {
+      for (let i = 0; i < maxPages; i++) {
         if (c.signal.aborted) break
         const page = from + i
         const p = await deps.page(f, page, c.signal)
@@ -106,7 +106,7 @@ export function createFilterSearch(deps: FilterDeps) {
         }
         st.resumeFrom = next
         await keep(f, next) // the place is kept after every page
-        if (i + 1 >= FILTER_MAX_PAGES) st.note = `${FILTER_MAX_PAGES} sahifa (${FILTER_MAX_PAGES * FILTER_PAGE_SIZE} qator) oʻqildi va toʻxtadi. «Davom ettirish» yana ${FILTER_MAX_PAGES} sahifa oʻqiydi; yoki sana, sud, instansiya bilan toraytiring`
+        if (i + 1 >= maxPages) st.note = `${maxPages} sahifa (${maxPages * FILTER_PAGE_SIZE} qator) oʻqildi va toʻxtadi. «Davom ettirish» yana ${maxPages} sahifa oʻqiydi; yoki sana, sud, instansiya bilan toraytiring`
       }
       if (c.signal.aborted) {
         st.phase = 'stopped'
@@ -129,13 +129,13 @@ export function createFilterSearch(deps: FilterDeps) {
     }
   }
 
-  const begin = (f: FilterSearch, from: number, from_place: FilterResume | null): void => {
+  const begin = (f: FilterSearch, from: number, from_place: FilterResume | null, untilEnd = false): void => {
     const c = new AbortController()
     ctl = c
     st = from_place
       ? { ...fresh(), phase: 'running', filter: f, page: from_place.next, pages: from_place.pages, rows: from_place.rows, added: from_place.added, total: from_place.total, resumeFrom: from_place.next, startedAt: from_place.startedAt }
       : { ...fresh(), phase: 'running', filter: f, startedAt: now() }
-    running = run(f, from, c)
+    running = run(f, from, c, untilEnd ? FILTER_HARD_MAX_PAGES : FILTER_MAX_PAGES)
   }
 
   return {
@@ -144,18 +144,18 @@ export function createFilterSearch(deps: FilterDeps) {
     /** resolves when the places saved by earlier runs have been looked for */
     ready: (): Promise<void> => ready,
     /** a search from the first page (a saved place of the same search is replaced as it goes) */
-    start(f: FilterSearch): { ok: true } | { ok: false; error: string } {
+    start(f: FilterSearch, opts?: { untilEnd?: boolean }): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
-      begin(f, 0, null)
+      begin(f, 0, null, opts?.untilEnd)
       return { ok: true }
     },
     /** go on from the saved place of this search (`f`), or, with none given, of the search shown now */
-    resume(f?: FilterSearch): { ok: true } | { ok: false; error: string } {
+    resume(f?: FilterSearch, opts?: { untilEnd?: boolean }): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
       const key = f ? filterKey(f) : st.filter ? filterKey(st.filter) : ''
       const place = places.get(key)
       if (!place) return { ok: false, error: 'Davom ettiriladigan qidiruv yoʻq' }
-      begin(place.filter, place.next, place)
+      begin(place.filter, place.next, place, opts?.untilEnd)
       return { ok: true }
     },
     /** pause: at once, the request in flight is cancelled and the place is kept */

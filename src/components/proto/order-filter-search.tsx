@@ -47,6 +47,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const [judgeId, setJudgeId] = useState('')
   const [movable, setMovable] = useState(false)
   const [open, setOpen] = useState(false)
+  const [untilEnd, setUntilEnd] = useState(false) // «Oxirigacha»: do not stop after 60 pages
   const s = useFilterSearch((end) => {
     onChanged(end.added)
     if (end.phase === 'error') toast.error(end.note || 'Qidiruv toʻxtadi')
@@ -74,7 +75,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const needsCourt = !!level && !courtId
   const formFilter: FilterSearch = { courtType: type, courtId: courtId || undefined, startDate: from || undefined, endDate: to || undefined, instance: (instance || undefined) as FilterSearch['instance'], categoryId: categoryId || undefined, documentTypeId: documentTypeId || undefined, judgeId: judgeId || undefined, movable: movable || undefined }
   const go = async () => {
-    const err = await s.start(formFilter)
+    const err = await s.start(formFilter, untilEnd)
     if (err) toast.error(err)
   }
   const st = s.state
@@ -84,7 +85,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const here = saved.find((p) => p.key === filterKey(formFilter))
     const resumable = !busy && !!here
   const goOn = async (f?: FilterSearch) => {
-    const err = await s.resume(f ?? formFilter)
+    const err = await s.resume(f ?? formFilter, untilEnd)
     if (err) toast.error(err)
   }
 
@@ -186,6 +187,11 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
         </div>
       )}
       <div className="ofs-actions">
+        {!busy && (
+          <label className="ofs-check" title={`Odatda bir yurish ${FILTER_MAX_PAGES} sahifada toʻxtaydi (har bir «Davom ettirish» yana ${FILTER_MAX_PAGES}). Belgilansa roʻyxat oxirigacha oʻqiladi: tezlik bir xil (har 10 soniyada bitta sahifa), joy har sahifadan keyin saqlanadi, «Pauza» baribir darhol toʻxtatadi`}>
+            <input type="checkbox" checked={untilEnd} onChange={(e) => setUntilEnd(e.target.checked)} /> oxirigacha
+          </label>
+        )}
         {busy ? (
           <button className="btn btn-outline" onClick={() => void s.stop()} title="Darhol toʻxtaydi; oʻqilgani saqlanadi va keyin shu sahifadan davom ettirish mumkin">
             <Pause />

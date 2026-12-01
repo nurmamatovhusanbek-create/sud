@@ -123,3 +123,9 @@ The page asks `GET /api/public-orders/library` on every page turn, search and af
 - `searchLibrary` copies only the page's window; `store.orderByPdfId` replaces a linear scan per downloaded order.
 - A request slower than 400 ms prints `[orders-library] … ms: qarorlar · PDF roʻyxati · yuklash jurnali · qidiruv` to the log: it says whether the disk or the search was slow. Test: `public-orders/__tests__/library-cost.test.ts` (counts file operations with spies, not milliseconds).
 - Rust or a database for this was weighed and not needed: the data is a few MB; a SQLite index of the orders is the next step if the archive grows past ~100k orders.
+
+## How fast a filter search can go on (Dec 2026)
+
+- **Going on from page N is already a jump**, not a re-read: `resume` starts at the saved page (`SavedPlace.next`), pages 1..N-1 are never asked again; the place is saved after EVERY page, so a stop, a crash or a restart loses at most the page in flight.
+- **The site's page size is 100 and that is its ceiling** (probed live: `size=300` and `size=1000` both answered 100 rows). So the speed is the pace, one page per 10 s = 600 rows a minute (`PUBLIC_ORDERS_MIN_GAP_MS`, in `.env`: e.g. `5000` for one per 5 s; the first firewall refusal pauses all direct requests for 15 min, so trying it costs little). The 10 s was chosen after the firewall blocked a BURST of five parallel searches, not measured as the site's rate limit.
+- **A run stops after 60 pages** (`FILTER_MAX_PAGES`, 10 minutes) so a search stays a narrow question. «oxirigacha» in the panel (`untilEnd`, POST `start`/`resume`) lifts that to `FILTER_HARD_MAX_PAGES` (1 000): same pace, same saved place, «Pauza» still stops at once.

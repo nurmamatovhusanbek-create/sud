@@ -155,6 +155,26 @@ describe('the job', () => {
     expect(r.asked).toHaveLength(FILTER_MAX_PAGES * 2) // 60 more, from where it left
     expect(r.asked[FILTER_MAX_PAGES]).toBe(FILTER_MAX_PAGES)
   })
+  test('«oxirigacha»: the same pace and saved place, but no stop after 60 pages: it reads to the end of the list', async () => {
+    const total = FILTER_MAX_PAGES * 2 + 5
+    const r = rig([...Array.from({ length: total - 1 }, (_, i) => page(i * 100, 100)), page((total - 1) * 100, 40)])
+    r.job.start(F, { untilEnd: true })
+    await r.job.settled()
+    expect(r.asked).toHaveLength(total)
+    expect(r.job.state()).toMatchObject({ phase: 'done', resumeFrom: null })
+    expect(r.job.state().saved).toHaveLength(0) // reached the end: nothing to continue
+  })
+  test('«oxirigacha» also applies when going on from a saved place', async () => {
+    const total = FILTER_MAX_PAGES * 2 + 5
+    const r = rig([...Array.from({ length: total - 1 }, (_, i) => page(i * 100, 100)), page((total - 1) * 100, 40)])
+    r.job.start(F)
+    await r.job.settled() // the usual cap: 60 pages
+    expect(r.asked).toHaveLength(FILTER_MAX_PAGES)
+    r.job.resume(undefined, { untilEnd: true })
+    await r.job.settled()
+    expect(r.asked).toHaveLength(total)
+    expect(r.job.state().resumeFrom).toBeNull()
+  })
   test('a failure ends it with the reason, what was stored stays, and the failed page is the one to retry', async () => {
     const pages: Array<ListPage | Error> = [page(0, 100), new Error('public.sud.uz firewall blokladi'), page(200, 30)]
     const r = rig(pages)

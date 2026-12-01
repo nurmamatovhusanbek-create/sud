@@ -39,8 +39,8 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
   const running = state?.phase === 'running'
   usePoll(running, POLL_MS, () => void refresh())
 
-  const start = useCallback(async (f: FilterSearch): Promise<string | null> => {
-    const r = await startFilterSearch(f)
+  const start = useCallback(async (f: FilterSearch, untilEnd = false): Promise<string | null> => {
+    const r = await startFilterSearch(f, untilEnd)
     if (!r.ok) return r.error
     was.current = 'running'
     last.current = JSON.stringify(r.data)
@@ -51,8 +51,8 @@ export function useFilterSearch(onFinished?: (s: FilterSearchState) => void) {
     const r = await stopFilterSearch()
     if (r.ok) apply(r.data)
   }, [apply])
-  const resume = useCallback(async (filter?: FilterSearch): Promise<string | null> => {
-    const r = await resumeFilterSearch(filter)
+  const resume = useCallback(async (filter?: FilterSearch, untilEnd = false): Promise<string | null> => {
+    const r = await resumeFilterSearch(filter, untilEnd)
     if (!r.ok) return r.error
     was.current = 'running'
     last.current = JSON.stringify(r.data)

@@ -633,6 +633,8 @@ const DICT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 export const FILTER_PAGE_SIZE = 100
 /** the most pages one search takes (100 rows each): a search is a narrow question, not a copy of the library (docs/public-sud-api.md › «Do not bulk-harvest») */
 export const FILTER_MAX_PAGES = 60
+/** with «Oxirigacha» (the person asked for the whole list in one go) the cap is this: still the same pace, one page per 10 s, the place saved after every page */
+export const FILTER_HARD_MAX_PAGES = 1000
 export const FILTER_INSTANCES = ['FIRST', 'APPEAL', 'CASSATION', 'CASSATION_REPEATED', 'INSPECTION'] as const
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
