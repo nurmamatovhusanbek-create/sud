@@ -5,7 +5,7 @@ import { billWord } from '../ui/status.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
 import { pageSize, setPageSize } from '../core/page-size.js'
-import { dmy, has, money, num } from '../core/format.js'
+import { compact, dmy, has, money, num } from '../core/format.js'
 import { d } from '../core/text.js'
 import { COURT, companyTitle, courtName, TopBar } from './common.js'
 import { ordersTab } from './orders.js'
@@ -114,7 +114,7 @@ export async function company(route, { signal }) {
   return h('div', { class: 'screen stack' },
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name }),
-    Stats([num(o.cases), 'ish'], [num(o.bills), 'toʻlov'], [String(o.byYear.length), 'yil']),
+    Stats(...[[o.cases, 'ish'], [o.bills, 'toʻlov']].map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
     // only the parts this person may open (the server refuses the rest anyway)
     Tabs([{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => !t.need || can(t.need)), tab, (v) => go({ name: 'company', key: o.tin, tab: v }, { replace: true })),
     tab === 'overview' ? overviewPane(o, years) : tab === 'cases' ? casesPane(o.tin, route, signal) : tab === 'orders' ? ordersPane(o.tin, route, signal) : tab === 'hearings' ? hearingsPane(o.tin, route, signal) : billsPane(o.tin, o.byYear.filter((y) => y.bills > 0).map((y) => ({ year: y.year, bills: y.bills })).sort((a, b) => b.year - a.year), route, signal))

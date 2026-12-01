@@ -3,6 +3,16 @@ const NBSP = ' '
 const TASHKENT_MS = 5 * 3600 * 1000
 
 export const num = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, NBSP)
+/**
+ * a figure for a small tile: `[figure, unit]`. Up to 99 999 it is written in full; from 100 000 it is thousands («230» + «ming»), from a million millions («1,2» + «mln», one
+ * decimal, comma as in Uzbek). So the figure is never wider than six characters and a tile can hold «figure unit word» on ONE line.
+ */
+export function compact(n) {
+  const v = Math.round(Number(n) || 0)
+  if (v >= 1_000_000) return [(Math.round(v / 100_000) / 10).toFixed(1).replace(/\.0$/, '').replace('.', ','), 'mln']
+  if (v >= 100_000) return [String(Math.round(v / 1000)), 'ming']
+  return [num(v), '']
+}
 /** tiyin → soʻm */
 export const money = (tiyin) => `${num((Number(tiyin) || 0) / 100)}${NBSP}soʻm`
 export function dmy(ms) {
