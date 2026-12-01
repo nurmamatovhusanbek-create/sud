@@ -31,6 +31,7 @@ export async function removePdf(id: string): Promise<boolean> {
   if (!f) return false
   try {
     await fs.unlink(f)
+    noteFile(id)
     return true
   } catch {
     return false
@@ -103,6 +104,7 @@ export async function writePdf(id: string, bytes: Uint8Array, meta: { name?: str
   // trust, but verify: the file the page will count as «Yuklangan» must really be there, whole
   const st = await fs.stat(f).catch(() => null)
   if (!st || st.size !== bytes.length) throw new Error('fayl diskka toʻliq yozilmadi')
+  noteFile(id)
   // remember that it was saved: if the file is deleted later, the Qarorlar page still knows it was here (and when, how big)
   await appendDownload({ pdfId: id.toLowerCase(), size: bytes.length, savedAt: Date.now(), name: meta.name ?? '', via: meta.via ?? 'download' }).catch(() => {})
 }
@@ -138,13 +140,21 @@ function appendDownload(r: DownloadRecord): Promise<void> {
   })
 }
 
-export async function readDownloads(): Promise<Map<string, DownloadRecord>> {
+let logMemo: { file: string; sig: string; map: Map<string, DownloadRecord> } | null = null
+
+/** the log, parsed once per version of the file (its size and time say when it changed); the map is shared: `readDownloads` hands out a copy */
+async function loadDownloads(): Promise<Map<string, DownloadRecord>> {
+  const f = logFile()
+  const st = await fs.stat(f).catch(() => null)
+  if (!st) return new Map() // nothing downloaded yet
+  const sig = `${st.size}:${st.mtimeMs}`
+  if (logMemo?.file === f && logMemo.sig === sig) return logMemo.map
   const m = new Map<string, DownloadRecord>()
   let text = ''
   try {
-    text = await fs.readFile(logFile(), 'utf8')
+    text = await fs.readFile(f, 'utf8')
   } catch {
-    return m // nothing downloaded yet
+    return m
   }
   for (const line of text.split('\n')) {
     if (!line) continue
@@ -155,7 +165,21 @@ export async function readDownloads(): Promise<Map<string, DownloadRecord>> {
       }
     } catch { /* a torn last line */ }
   }
+  logMemo = { file: f, sig, map: m }
   return m
+}
+
+/** several log lines in one write */
+function appendDownloads(rs: DownloadRecord[]): Promise<void> {
+  return serial(async () => {
+    await fs.mkdir(dir(), { recursive: true, mode: 0o700 })
+    await fs.appendFile(logFile(), rs.map((r) => JSON.stringify(r)).join('\n') + '\n', { encoding: 'utf8', mode: 0o600 })
+    scheduleMetaBackup()
+  })
+}
+
+export async function readDownloads(): Promise<Map<string, DownloadRecord>> {
+  return new Map(await loadDownloads())
 }
 
 /**
@@ -164,33 +188,81 @@ export async function readDownloads(): Promise<Map<string, DownloadRecord>> {
  */
 export async function syncDownloads(onDisk: Map<string, { size: number; savedAt: number }>): Promise<Map<string, DownloadRecord>> {
   const history = await readDownloads()
+  const unseen: DownloadRecord[] = []
   for (const [id, f] of onDisk) {
     if (history.has(id)) continue
     const rec: DownloadRecord = { pdfId: id, size: f.size, savedAt: f.savedAt, name: '', via: 'seen' }
     history.set(id, rec)
-    await appendDownload(rec).catch(() => {})
+    unseen.push(rec)
   }
+  if (unseen.length) await appendDownloads(unseen).catch(() => {}) // one write for all of them (it used to be one write each)
   return history
 }
 
-/** Every PDF on disk: order id → size and when it was saved (the Qarorlar search shows «Yuklangan» from this). */
-export async function listPdfs(): Promise<Map<string, { size: number; savedAt: number }>> {
-  const out = new Map<string, { size: number; savedAt: number }>()
-  let names: string[]
+type PdfInfo = { size: number; savedAt: number }
+/**
+ * What `listPdfs()` last found. The Qarorlar page asks for the list on every page turn, every search and after every downloaded order, and it used to `stat` EVERY
+ * PDF each time (thousands of files, milliseconds each on Windows with an antivirus: the page slowed with every order saved). Now one `stat` of the FOLDER says whether
+ * anything was added or removed since (its modification time moves; a time that is only just old enough is not trusted, as file systems stamp coarsely): if not, the
+ * last list is returned as it is. If it did, the folder is read once and only the NEW names (and the files the app itself rewrote, `listTouched`) are stat'ed.
+ */
+let listMemo: { dir: string; dirMtime: number; takenAt: number; epoch: number; map: Map<string, PdfInfo> } | null = null
+let listEpoch = 0
+const listTouched = new Set<string>()
+/** a folder time this close to the moment we looked is ambiguous (a change in the same clock tick would not move it): read the folder again */
+const RACY_MS = 2_000
+
+/** the app wrote or deleted this order's PDF */
+function noteFile(id: string): void {
+  listTouched.add(id.toLowerCase())
+  listEpoch++
+}
+
+/** Test hook: forget what was listed. */
+export function resetPdfList(): void {
+  listMemo = null
+  listTouched.clear()
+}
+
+async function statPdf(id: string): Promise<PdfInfo | null> {
   try {
-    names = await fs.readdir(dir())
+    const st = await fs.stat(path.join(dir(), `${id}.pdf`))
+    return st.size > 5 ? { size: st.size, savedAt: st.mtimeMs } : null
   } catch {
-    return out // nothing downloaded yet
+    return null // gone
   }
+}
+
+/** Every PDF on disk: order id → size and when it was saved (the Qarorlar search shows «Yuklangan» from this). The map is shared: read it, never change it. */
+export async function listPdfs(): Promise<Map<string, PdfInfo>> {
+  const d = dir()
+  const takenAt = Date.now()
+  const dst = await fs.stat(d).catch(() => null)
+  if (!dst) {
+    listMemo = null
+    return new Map() // nothing downloaded yet
+  }
+  const m = listMemo && listMemo.dir === d ? listMemo : null
+  if (m && m.epoch === listEpoch && m.dirMtime === dst.mtimeMs && m.takenAt - dst.mtimeMs > RACY_MS) return m.map
+  const ep = listEpoch
+  const names = await fs.readdir(d)
+  const redo = new Set(listTouched) // the app rewrote these: look at them again
+  listTouched.clear()
+  const out = new Map<string, PdfInfo>()
   await Promise.all(
     names.map(async (n) => {
       const id = n.slice(0, -4)
       if (!n.endsWith('.pdf') || !isOrderFileId(id)) return // temp files and strangers are not orders
-      try {
-        const st = await fs.stat(path.join(dir(), n))
-        if (st.size > 5) out.set(id.toLowerCase(), { size: st.size, savedAt: st.mtimeMs })
-      } catch { /* vanished while listing */ }
+      const key = id.toLowerCase()
+      const old = m?.map.get(key)
+      if (old && !redo.has(key)) {
+        out.set(key, old) // already looked at
+        return
+      }
+      const info = await statPdf(id)
+      if (info) out.set(key, info)
     }),
   )
+  listMemo = { dir: d, dirMtime: dst.mtimeMs, takenAt, epoch: ep, map: out }
   return out
 }

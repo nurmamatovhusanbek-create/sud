@@ -8,7 +8,7 @@ import { clearCourtCaseCache, searchCourtCasesDetailed } from './court-case'
 import { ManualDownloadRequired } from './public-orders/order-pdf'
 import { loadOrderPdf } from './public-orders/pdf-load'
 import { readPdf } from './public-orders/pdf-store'
-import { allOrders } from './public-orders/store'
+import { orderByPdfId } from './public-orders/store'
 import { isOrderFileId } from '@/core/public-orders'
 import { scheduleBrief, type ScheduleBrief } from '@/core/orders-schedule'
 import { schedule, scheduleConfig } from './public-orders/download-schedule-real'
@@ -259,7 +259,7 @@ const MANUAL_NOTE = 'Sayt qarorni faqat odam tasdiqlagandan keyin beradi. Kompyu
 /** One order's PDF for the phone: only an order the app KNOWS (its record is in the store), once, through the shared loader; a refusal is reported with the way out, never retried. */
 export async function downloadOrder(pdfId: string, load: (id: string) => Promise<{ saved: boolean; saveError?: string }> = loadOrderPdf): Promise<{ ok: boolean; note: string }> {
   const id = pdfId.toLowerCase()
-  if (!(await allOrders()).some((o) => (o.pdfId ?? '').toLowerCase() === id)) return { ok: false, note: 'Bu qaror ilovada topilmadi: avval ishni ilovada tekshiring.' }
+  if (!(await orderByPdfId(id))) return { ok: false, note: 'Bu qaror ilovada topilmadi: avval ishni ilovada tekshiring.' }
   if (await readPdf(id)) return { ok: true, note: '' } // already on disk: only the backup is left
   try {
     const r = await load(id)

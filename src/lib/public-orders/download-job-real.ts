@@ -4,7 +4,7 @@ import { createDownloadJob } from './download-job'
 import { readPdf } from './pdf-store'
 import { loadOrderPdf } from './pdf-load'
 import { purgeOrders } from './purged-store'
-import { allOrders } from './store'
+import { orderByPdfId } from './store'
 
 type Job = ReturnType<typeof createDownloadJob>
 const g = globalThis as unknown as { __sudOrderDownloadJob?: Job }
@@ -15,7 +15,7 @@ export const downloadJob = (): Job =>
     load: (id, retryAuto) => loadOrderPdf(id, { retryAuto }),
     has: async (id) => !!(await readPdf(id)),
     describe: async (id) => {
-      const o = (await allOrders()).find((x) => (x.pdfId ?? '').toLowerCase() === id)
+      const o = await orderByPdfId(id)
       return { caseNumber: o?.caseNumber ?? '', instance: o ? PUBLIC_INSTANCE_LABEL[o.instance] ?? o.instance : '' }
     },
     purge: async (id, caseNumber) => void (await purgeOrders([{ pdfId: id, caseNumber }])),

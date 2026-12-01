@@ -432,7 +432,9 @@ export function searchLibrary(
   const qn = normalizeCaseNumber(opts.q)
   const ql = fold(opts.q)
   const searching = !!opts.q.trim()
-  const matched: LibraryItem[] = []
+  // light records first (no copy of the order): only the page's window becomes `LibraryItem`s. With thousands of orders, a spread copy of every one on every page turn was the cost.
+  interface Row { o: StoredOrder; state: LibraryState; size: number; savedAt: number; hidden: boolean }
+  const matched: Row[] = []
   for (const o of orders) {
     if (opts.courtType && o.courtType !== opts.courtType) continue
     if (opts.instance && o.instance !== opts.instance) continue
@@ -441,18 +443,20 @@ export function searchLibrary(
     const f = o.pdfId ? saved.get(key) : undefined
     const h = o.pdfId && !f ? history.get(key) : undefined
     const state: LibraryState = f ? 'saved' : h ? 'gone' : 'never'
-    matched.push({ ...o, state, downloaded: !!f, size: (f ?? h)?.size ?? 0, savedAt: (f ?? h)?.savedAt ?? 0, hidden: !!o.pdfId && !!opts.hidden?.has(key) })
+    matched.push({ o, state, size: (f ?? h)?.size ?? 0, savedAt: (f ?? h)?.savedAt ?? 0, hidden: !!o.pdfId && !!opts.hidden?.has(key) })
   }
   // cleared orders stay out of the lists and counts — except when the person SEARCHES (then every match shows, with its
   // download button) or opens the «Tozalangan» view itself
-  const visible = searching ? matched : matched.filter((o) => !o.hidden)
-  const n = (st: LibraryState) => visible.filter((o) => o.state === st).length
-  const counts = { all: visible.length, saved: n('saved'), gone: n('gone'), never: n('never'), hidden: matched.filter((o) => o.hidden).length }
-  const out = opts.status === 'hidden' ? matched.filter((o) => o.hidden) : opts.status === 'all' ? visible : visible.filter((o) => o.state === opts.status)
+  const visible = searching ? matched : matched.filter((r) => !r.hidden)
+  const counts = { all: visible.length, saved: 0, gone: 0, never: 0, hidden: 0 }
+  for (const r of visible) counts[r.state]++
+  for (const r of matched) if (r.hidden) counts.hidden++
+  const out = opts.status === 'hidden' ? matched.filter((r) => r.hidden) : opts.status === 'all' ? visible : visible.filter((r) => r.state === opts.status)
   const rank: Record<LibraryState, number> = { saved: 0, gone: 1, never: 2 }
-  out.sort((a, b) => rank[a.state] - rank[b.state] || b.savedAt - a.savedAt || a.caseNumber.localeCompare(b.caseNumber) || a.instance.localeCompare(b.instance))
+  out.sort((a, b) => rank[a.state] - rank[b.state] || b.savedAt - a.savedAt || a.o.caseNumber.localeCompare(b.o.caseNumber) || a.o.instance.localeCompare(b.o.instance))
   const start = Math.max(0, opts.offset)
-  return { total: out.length, items: out.slice(start, start + Math.max(1, opts.limit)), counts }
+  const items: LibraryItem[] = out.slice(start, start + Math.max(1, opts.limit)).map((r) => ({ ...r.o, state: r.state, downloaded: r.state === 'saved', size: r.size, savedAt: r.savedAt, hidden: r.hidden }))
+  return { total: out.length, items, counts }
 }
 
 // ---- the pre-2024 system («2024 dan avval»): a different back end, numeric ids, plain PDFs ----------------

@@ -25,8 +25,16 @@ export const GET = guard(async (req) => {
   const status: LibraryStatus = st === 'saved' || st === 'gone' || st === 'never' || st === 'hidden' ? st : 'all'
   const court = sp.get('court') ?? ''
   const instance = sp.get('instance') ?? ''
-  const [orders, saved, hidden] = await Promise.all([allOrders(), listPdfs(), readHidden()])
+  const t0 = performance.now()
+  const lap = { orders: 0, files: 0 }
+  const [orders, saved, hidden] = await Promise.all([
+    allOrders().then((x) => ((lap.orders = performance.now() - t0), x)),
+    listPdfs().then((x) => ((lap.files = performance.now() - t0), x)),
+    readHidden(),
+  ])
+  const t1 = performance.now()
   const history = await syncDownloads(saved) // the log of what was ever saved (+ files found on disk that it did not know)
+  const t2 = performance.now()
   const r = searchLibrary(orders, saved, history, {
     q: (sp.get('q') ?? '').slice(0, 80),
     status,
@@ -36,5 +44,8 @@ export const GET = guard(async (req) => {
     offset: (page - 1) * size,
     limit: size,
   })
+  const total = performance.now() - t0
+  // a slow answer says where the time went (so a slow disk is told apart from a slow search)
+  if (total > 400) console.log(`[orders-library] ${total.toFixed(0)} ms: qarorlar ${lap.orders.toFixed(0)} · PDF roʻyxati ${lap.files.toFixed(0)} · yuklash jurnali ${(t2 - t1).toFixed(0)} · qidiruv ${(performance.now() - t2).toFixed(0)} (${orders.length} qaror, ${saved.size} PDF)`)
   return jsonOk({ ...r, page, size, savedPdfs: saved.size, stored: orders.length })
 }, { rateLimit: false })

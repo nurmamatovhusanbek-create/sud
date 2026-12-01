@@ -50,7 +50,11 @@ export function appendOrders(orders: StoredOrder[]): Promise<void> {
       byShard.set(n, lines)
     }
     await fs.mkdir(path.join(dataDir(), 'shards'), { recursive: true, mode: 0o700 })
-    for (const [n, lines] of byShard) await fs.appendFile(shardFile(n), lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 })
+    for (const [n, lines] of byShard) {
+      await fs.appendFile(shardFile(n), lines.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 })
+      touched.add(path.basename(shardFile(n)))
+    }
+    epoch++ // allOrders() then looks at just these shards, not all of them
     scheduleMetaBackup()
   })
 }
@@ -140,44 +144,104 @@ export async function markChecked(c: CaseCheck): Promise<void> {
 /** Test hook: forget the in-memory cache (the file stays). */
 export function resetCheckedCache(): void {
   checkedCache = null
+  resetOrdersMemo()
 }
 
 // ---- every stored order, for the Qarorlar search ------------------------------------------------
 
-let allMemo: { sig: string; orders: StoredOrder[] } | null = null
+/**
+ * What the last `allOrders()` built. A page load used to stat every shard file (up to 512) and re-read ALL of them after any append, on every request, and a
+ * download job moves the list after every order: on Windows (antivirus, NTFS) every file touched costs milliseconds, so the page slowed with the archive.
+ * Now: the app's own writes (`appendOrders`) say which shard changed (`epoch`, `touched`), so a request after one append stats and re-reads THAT shard only;
+ * with nothing written, a request touches no file at all; and once a minute the whole folder is checked again (a file changed by hand, a restore from outside).
+ */
+interface ShardMemo { sig: string; rows: StoredOrder[] }
+let allMemo: { dir: string; purgeSig: string; checkedAt: number; epoch: number; orders: StoredOrder[] } | null = null
+const shardMemo = new Map<string, ShardMemo>()
+let epoch = 0
+const touched = new Set<string>()
+const REVALIDATE_MS = 60_000
 
-/** All stored orders (the last copy of each id). Re-read only when a shard changed (name + size + mtime signature). */
+/** Test hook and «the folder was changed from outside»: the next read looks at every shard again. */
+export function resetOrdersMemo(): void {
+  allMemo = null
+  shardMemo.clear()
+  touched.clear()
+}
+
+async function readShard(shards: string, name: string): Promise<ShardMemo | null> {
+  const f = path.join(shards, name)
+  const st = await fs.stat(f).catch(() => null)
+  if (!st) return null
+  const sig = `${st.size}:${st.mtimeMs}`
+  const old = shardMemo.get(name)
+  if (old?.sig === sig) return old
+  let text = ''
+  try {
+    text = await fs.readFile(f, 'utf8')
+  } catch { return null }
+  const rows: StoredOrder[] = []
+  for (const line of text.split('\n')) {
+    if (!line) continue
+    try {
+      const o = JSON.parse(line) as StoredOrder
+      if (o && typeof o.id === 'string' && typeof o.caseNumber === 'string') rows.push(o)
+    } catch { /* torn last line */ }
+  }
+  const m = { sig, rows }
+  shardMemo.set(name, m)
+  return m
+}
+
+/** All stored orders (the last copy of each id). */
 export async function allOrders(): Promise<StoredOrder[]> {
   scheduleMetaBackup({ ifStale: true }) // a first read after a start also takes the first copy of what is already there
-  const shards = path.join(dataDir(), 'shards')
-  let names: string[]
-  try {
-    names = (await fs.readdir(shards)).filter((n) => n.endsWith('.jsonl')).sort()
-  } catch {
-    return []
-  }
-  const stats = await Promise.all(names.map((n) => fs.stat(path.join(shards, n)).catch(() => null)))
+  const dir = dataDir()
+  const shards = path.join(dir, 'shards')
   const purgedAll = await readPurged()
   const purged = await activePurged()
-  const sig = names.map((n, i) => `${n}:${stats[i]?.size}:${stats[i]?.mtimeMs}`).join('|') + `|purged:${purged.size}:${purgedAll.size}`
-  if (allMemo?.sig === sig) return allMemo.orders
-  const byId = new Map<string, StoredOrder>()
-  for (const n of names) {
-    let text = ''
+  const purgeSig = `${purged.size}:${purgedAll.size}`
+  const now = Date.now()
+  const ep = epoch
+  const fresh = !!allMemo && allMemo.dir === dir && now - allMemo.checkedAt < REVALIDATE_MS
+  if (fresh && allMemo!.epoch === ep && allMemo!.purgeSig === purgeSig) return allMemo!.orders
+  let names: string[]
+  if (fresh) {
+    names = [...touched] // only what the app itself appended to since
+    touched.clear()
+  } else {
     try {
-      text = await fs.readFile(path.join(shards, n), 'utf8')
-    } catch { continue }
-    for (const line of text.split('\n')) {
-      if (!line) continue
-      try {
-        const o = JSON.parse(line) as StoredOrder
-        if (o && typeof o.id === 'string' && typeof o.caseNumber === 'string') byId.set(o.id, o)
-      } catch { /* torn last line */ }
+      names = (await fs.readdir(shards)).filter((n) => n.endsWith('.jsonl')).sort()
+    } catch {
+      shardMemo.clear()
+      touched.clear()
+      allMemo = { dir, purgeSig, checkedAt: now, epoch: ep, orders: [] }
+      return []
     }
+    for (const k of [...shardMemo.keys()]) if (!names.includes(k)) shardMemo.delete(k)
+    touched.clear()
   }
+  for (const n of names) {
+    if (!(await readShard(shards, n))) shardMemo.delete(n)
+  }
+  const byId = new Map<string, StoredOrder>()
+  for (const n of [...shardMemo.keys()].sort()) for (const o of shardMemo.get(n)!.rows) byId.set(o.id, o)
   const orders = purged.size ? [...byId.values()].filter((o) => !o.pdfId || !purged.has(o.pdfId.toLowerCase())) : [...byId.values()]
-  allMemo = { sig, orders }
+  allMemo = { dir, purgeSig, checkedAt: fresh ? allMemo!.checkedAt : now, epoch: ep, orders }
   return orders
+}
+
+const byPdf = new WeakMap<StoredOrder[], Map<string, StoredOrder>>()
+/** The order whose PDF has this id (a lookup table built once per version of the list: a download job asks for every order, and a scan each time was O(n²)). */
+export async function orderByPdfId(pdfId: string): Promise<StoredOrder | undefined> {
+  const orders = await allOrders()
+  let m = byPdf.get(orders)
+  if (!m) {
+    m = new Map()
+    for (const o of orders) if (o.pdfId) m.set(o.pdfId.toLowerCase(), o)
+    byPdf.set(orders, m)
+  }
+  return m.get(pdfId.toLowerCase())
 }
 
 // ---- the cache as a whole (Settings › Qarorlar) ---------------------------------------------------
