@@ -222,6 +222,7 @@ export async function linkTick(d: LinkDeps): Promise<void> {
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
 async function refreshCompany(tin: string): Promise<{ ok: boolean; note: string }> {
+  console.log(`[bot-link] telefondan soʻrov: ${tin} kompaniyasi yangilanmoqda (3 sud roʻyxati)`)
   const errors: string[] = []
   let read = 0
   for (const court of COURTS) {

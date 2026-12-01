@@ -9,6 +9,8 @@ import { readTelegram } from './telegram-config'
 import { sendMessage } from './telegram-client'
 import { hasBaseline, knownTins, markBaseline, readLastRun, readSeen, readWatchConfig, rememberTransition, saveLastRun, transitionAnnounced, writeSeen, type WatchRunSummary } from './watch-store'
 import { logger } from '@/infra/logger'
+import { downloadJobRunning } from './public-orders/download-job-real'
+import { filterSearchRunning } from './public-orders/filter-job-real'
 
 /**
  * KUZATUV: every few hours, read each watched company's court lists again and tell the operator on Telegram what is NEW: a case filed against or by the
@@ -230,7 +232,7 @@ function realDeps(token: string): WatchDeps {
 export const watchedTins = (cfg: WatchConfig): string[] => cfg.tins ?? knownTins()
 
 /** Start a run now (a click, or the schedule). Returns an error text when it cannot start. */
-export function startWatchRun(): { ok: true } | { ok: false; error: string } {
+export function startWatchRun(by: 'bosish' | 'jadval' = 'bosish'): { ok: true } | { ok: false; error: string } {
   const s = slot()
   if (s.running) return { ok: false, error: 'Kuzatuv allaqachon ishlayapti' }
   const tg = readTelegram()
@@ -239,6 +241,7 @@ export function startWatchRun(): { ok: true } | { ok: false; error: string } {
   const tins = watchedTins(cfg)
   if (!tins.length) return { ok: false, error: 'Kuzatiladigan kompaniya yoʻq' }
   s.running = true
+  console.log(`[watch] Kuzatuv boshlandi (${by === 'jadval' ? 'jadval boʻyicha' : 'tugma bosildi'}): ${tins.length} ta kompaniya, har biri 3 sud roʻyxati`)
   void runWatch(realDeps(tg.token), cfg, tins)
     .then((summary) => {
       saveLastRun(summary)
@@ -269,12 +272,15 @@ export function nextWatchAt(): number | null {
   return (last?.at ?? 0) + cfg.intervalHours * 3_600_000
 }
 
+/** an order job (filter search or file download) is working: the scheduled Kuzatuv waits for it (a click on «Hozir tekshirish» does not) */
+const ordersBusy = (): boolean => downloadJobRunning() || filterSearchRunning()
+
 function tick(): void {
   try {
     const cfg = readWatchConfig()
-    if (!cfg.enabled || slot().running) return
+    if (!cfg.enabled || slot().running || ordersBusy()) return
     const next = nextWatchAt()
-    if (next !== null && Date.now() >= next) startWatchRun()
+    if (next !== null && Date.now() >= next) startWatchRun('jadval')
   } catch {
     /* a failed tick is tried again in a minute */
   }
