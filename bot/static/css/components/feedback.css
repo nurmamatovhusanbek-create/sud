@@ -2,3 +2,7 @@
 .empty { padding: var(--space-8) var(--space-4); text-align: center; color: var(--text-2); }
 .empty--error { color: var(--text-1); }
 .empty--error::before { content: "!"; display: block; width: 28px; height: 28px; line-height: 24px; margin: 0 auto var(--space-2); border: var(--border-width-strong) solid var(--status-negative-solid); color: var(--status-negative-text); border-radius: 50%; font-weight: var(--weight-strong); }
+
+/* the «new version» bar: under Telegram's own buttons, over the page, one tap to reload */
+.updatebar { position: fixed; left: var(--space-3); right: var(--space-3); top: calc(var(--inset-top) + var(--space-2)); z-index: calc(var(--z-bar) + 10); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-radius: var(--radius-3); background: var(--accent); color: var(--accent-contrast); box-shadow: var(--shadow-button); font-weight: var(--weight-medium); }
+.updatebar__btn { min-height: var(--size-control-sm); padding: 0 var(--space-4); border: 0; border-radius: var(--radius-2); background: var(--surface); color: var(--brand-ink); font-weight: var(--weight-strong); }

@@ -109,7 +109,11 @@ impl FromRequestParts<Arc<Shared>> for AdminUser {
 }
 
 async fn health(State(sh): Sh) -> Json<serde_json::Value> {
-    Json(serde_json::to_value(sh.info().await).unwrap_or_default())
+    let mut v = serde_json::to_value(sh.info().await).unwrap_or_default();
+    if let Some(o) = v.as_object_mut() {
+        o.insert("build".into(), serde_json::Value::String(assets::build_id().to_string()));
+    }
+    Json(v)
 }
 
 pub fn router(sh: Arc<Shared>) -> Router {

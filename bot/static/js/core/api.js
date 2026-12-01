@@ -1,5 +1,6 @@
 // The only module that calls the server. Every call carries Telegram's signed launch data; a failure is an ApiError with a sentence for the person.
 import { initData } from './auth.js'
+import { rememberBuild } from '../ui/update.js'
 
 export class ApiError extends Error {}
 
@@ -58,6 +59,7 @@ export async function waitForBackup({ onStatus, maxMs = 75_000 } = {}) {
       const res = await fetch('/health', { signal: c.signal, cache: 'no-store' })
       clearTimeout(stop)
       info = await res.json()
+      rememberBuild(info?.build) // the page's own version: what /health says at the start
     } catch { info = null }
     if (info?.ready) return { ready: true }
     const waited = Date.now() - t0

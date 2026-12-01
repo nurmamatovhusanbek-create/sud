@@ -5,6 +5,7 @@ import { waitForBackup } from './core/api.js'
 import { telegram } from './core/telegram.js'
 import { splashDone, splashFail, splashText } from './core/boot.js'
 import { mountDebug } from './core/debug.js'
+import { watchForUpdate } from './ui/update.js'
 import { register, start } from './core/router.js'
 import { mountShell } from './shell.js'
 import { h } from './ui/h.js'
@@ -56,6 +57,7 @@ async function boot() {
     return
   }
   mountShell(head)
+  watchForUpdate()
   register('admin', adminScreen)
   register('adminUser', adminUserScreen)
   register('home', home)

@@ -522,6 +522,11 @@ mod http {
     async fn health_is_public_and_the_api_is_not() {
         let (sh, _b) = ready_bot().await;
         assert_eq!(get(&sh, "/health", None).await.0, StatusCode::OK);
+        // the id of this build of the Mini App's files rides along, so an open page can tell that the bot was updated after it loaded (it asks, and offers a reload)
+        let (_, health) = get(&sh, "/health", None).await;
+        let build = health["build"].as_str().unwrap_or("");
+        assert_eq!(build.len(), 16, "{health}");
+        assert_eq!(get(&sh, "/health", None).await.1["build"].as_str(), Some(build), "the id is the same for the same files");
         let (st, body) = get(&sh, "/api/companies", None).await;
         assert_eq!(st, StatusCode::UNAUTHORIZED);
         assert_eq!(body["ok"], false);
