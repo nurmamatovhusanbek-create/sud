@@ -512,7 +512,11 @@ export async function getCaptchaToken(
         why = msg.slice(0, 120)
         // every reader says «quota used up»: asking again (two more pictures, then the next order's three) only burns what is left and time. Stop NOW, with the way out.
         if (e instanceof VlmPoolError && e.failures.length > 0 && e.failures.every((f) => f.kind === 'rate_limited')) {
-          throw new Error(`VLM kvotasi tugagan (${e.failures.map((f) => f.id).join(', ')}): Sozlamalar › Captcha da boshqa kalit yoki provayder qoʻshing, yoki kvota tiklanguncha kuting`)
+          // the earliest time ANY of them is back, when their answers said so (the daily quota: Pacific midnight)
+          const backAt = Math.min(...e.failures.map((f) => f.until ?? Infinity))
+          const at = new Date(backAt)
+          const when = Number.isFinite(backAt) ? ` Eng erta ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')} da (shu kompyuter soati) tiklanadi.` : ''
+          throw new Error(`VLM kvotasi tugagan (${e.failures.map((f) => f.id).join(', ')}): Sozlamalar › Captcha da boshqa kalit yoki provayder qoʻshing, yoki kvota tiklanguncha kuting.${when}`)
         }
         if (/Configuration file not found|z-ai-config|VLM sozlanmagan/.test(msg)) {
           console.error('[captcha] math captcha NOT solved: VLM sozlanmagan. Sozlamalar › Captcha da kalit saqlang (yoki .env ga VLM_API_KEY va VLM_BASE_URL ni qoʻying).')

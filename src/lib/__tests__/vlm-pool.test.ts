@@ -1,6 +1,12 @@
-import { describe, expect, test } from 'bun:test'
-import { COOLDOWN_MS, createVlmPool, VlmPoolError } from '../vlm-pool'
-import { VlmError } from '../vlm-client'
+import { describe, expect, mock, test } from 'bun:test'
+import type { VlmError as VlmErrorType } from '../vlm-client'
+import type { createVlmPool as CreatePool, VlmPoolError as PoolErrorType } from '../vlm-pool'
+
+mock.module('server-only', () => ({}))
+const { COOLDOWN_MS, createVlmPool, VlmPoolError } = (await import('../vlm-pool')) as { COOLDOWN_MS: typeof import('../vlm-pool').COOLDOWN_MS; createVlmPool: typeof CreatePool; VlmPoolError: typeof PoolErrorType }
+const { VlmError } = (await import('../vlm-client')) as { VlmError: typeof VlmErrorType }
+type VlmError = VlmErrorType
+type VlmPoolError = PoolErrorType
 import type { VlmInput } from '@/core/vlm'
 
 const G: VlmInput = { provider: 'groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'gm', apiKey: 'gsk_aaaaaaaa' }
@@ -103,5 +109,29 @@ describe('failover (before anything is retried)', () => {
     list.push(M)
     await h.pool.ask(REQ)
     expect(h.calls).toEqual(['groq', 'gemini'])
+  })
+})
+
+describe('a quota with a named time', () => {
+  const daily = (until: number) => Object.assign(new VlmError('rate_limited', 'per day'), { restUntil: until, daily: true })
+  test('a daily 429 freezes that reader until its time: even when everyone is out, nothing is asked', async () => {
+    const h = make([G, M], () => daily(1_000_000 + 3 * 3_600_000))
+    await expect(h.pool.ask(REQ)).rejects.toBeInstanceOf(VlmPoolError)
+    const calls = h.calls.length
+    const e = (await h.pool.ask(REQ).catch((x) => x)) as VlmPoolError
+    expect(h.calls.length).toBe(calls) // no call went out
+    expect(e.failures.every((f) => f.until === 1_000_000 + 3 * 3_600_000)).toBe(true)
+    h.advance(3 * 3_600_000 + 1) // the time has come: they are asked again
+    await h.pool.ask(REQ).catch(() => null)
+    expect(h.calls.length).toBeGreaterThan(calls)
+  })
+  test('a per-minute 429 rests for the time it names, not five minutes', async () => {
+    const h = make([G, M], (id) => (id === 'groq' ? Object.assign(new VlmError('rate_limited', 'min'), { restUntil: 1_000_000 + 38_000 }) : '1'))
+    await h.pool.ask(REQ)
+    expect(h.pool.restingUntil('groq#' + 'aaaaaaaa'.slice(0, 0)) >= 0).toBe(true)
+    h.advance(39_000)
+    h.calls.length = 0
+    await h.pool.ask(REQ)
+    expect(h.calls[0]).toBe('groq')
   })
 })

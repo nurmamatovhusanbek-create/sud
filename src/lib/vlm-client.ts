@@ -1,5 +1,5 @@
 import 'server-only'
-import { classifyVlmHttp, type VlmFailure, type VlmInput } from '@/core/vlm'
+import { classifyVlmHttp, quotaReset, type VlmFailure, type VlmInput } from '@/core/vlm'
 
 /**
  * One vision call to any OpenAI-compatible «chat/completions» API (Z.ai, Groq, OpenRouter, OpenAI…): an image and a
@@ -7,6 +7,9 @@ import { classifyVlmHttp, type VlmFailure, type VlmInput } from '@/core/vlm'
  */
 
 export class VlmError extends Error {
+  /** a 429 that says when the quota comes back (epoch ms) and whether it is the daily one */
+  public restUntil?: number
+  public daily?: boolean
   constructor(public kind: VlmFailure, message: string, public status?: number) {
     super(message)
   }
@@ -57,7 +60,15 @@ export async function callVision(cfg: Pick<VlmInput, 'baseUrl' | 'model' | 'apiK
     throw new VlmError('network', e instanceof Error ? e.message : 'tarmoq xatosi')
   }
   const text = await res.text().catch(() => '')
-  if (!res.ok) throw new VlmError(classifyVlmHttp(res.status, text), providerMessage(text) || `HTTP ${res.status}`, res.status)
+  if (!res.ok) {
+    const err = new VlmError(classifyVlmHttp(res.status, text), providerMessage(text) || `HTTP ${res.status}`, res.status)
+    const reset = quotaReset(res.status, text, Date.now())
+    if (reset) {
+      err.restUntil = reset.until
+      err.daily = reset.daily
+    }
+    throw err
+  }
   let answer = ''
   try {
     const j = JSON.parse(text) as { choices?: { message?: { content?: unknown } }[] }

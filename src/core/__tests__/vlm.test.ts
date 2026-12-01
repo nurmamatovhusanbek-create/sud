@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { classifyVlmHttp, keyHint, normalizeBaseUrl, presetOf, validateVlmInput, VLM_PRESETS } from '../vlm'
+import { classifyVlmHttp, keyHint, nextPacificMidnight, normalizeBaseUrl, presetOf, quotaReset, validateVlmInput, VLM_PRESETS } from '../vlm'
 
 describe('vlm presets', () => {
   test('every preset with a URL is a valid base URL', () => {
@@ -60,5 +60,25 @@ describe('classifyVlmHttp', () => {
   })
   test('anything else', () => {
     expect(classifyVlmHttp(500, 'boom')).toBe('http_error')
+  })
+})
+
+describe('when a quota comes back', () => {
+  const GOOGLE_DAY = JSON.stringify([{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }, { retryDelay: '37s' }] } }])
+  const GOOGLE_MIN = JSON.stringify([{ error: { code: 429, status: 'RESOURCE_EXHAUSTED', details: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] }, { retryDelay: '37s' }] } }])
+  test('Pacific midnight: 13:00 in Tashkent in winter, 12:00 in summer', () => {
+    const winter = Date.UTC(2026, 11, 1, 6, 30) // 11:30 Tashkent
+    expect(new Date(nextPacificMidnight(winter)).toISOString()).toBe('2026-12-01T08:00:00.000Z')
+    const summer = Date.UTC(2026, 6, 1, 6, 30)
+    expect(new Date(nextPacificMidnight(summer)).toISOString()).toBe('2026-07-01T07:00:00.000Z')
+    // just after midnight there: a full day to wait
+    expect(new Date(nextPacificMidnight(Date.UTC(2026, 11, 1, 8, 5))).toISOString()).toBe('2026-12-02T08:00:00.000Z')
+  })
+  test('a per-day 429 waits for that midnight, a per-minute one for the retryDelay it names', () => {
+    const now = Date.UTC(2026, 11, 1, 6, 30)
+    expect(quotaReset(429, GOOGLE_DAY, now)).toEqual({ until: Date.UTC(2026, 11, 1, 8, 0), daily: true })
+    expect(quotaReset(429, GOOGLE_MIN, now)).toEqual({ until: now + 38_000, daily: false })
+    expect(quotaReset(429, 'slow down', now)).toBeNull()
+    expect(quotaReset(500, GOOGLE_DAY, now)).toBeNull()
   })
 })

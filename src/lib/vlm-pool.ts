@@ -23,7 +23,7 @@ export const COOLDOWN_MS: Record<VlmFailure, number> = {
 }
 
 export class VlmPoolError extends Error {
-  constructor(message: string, public failures: { id: string; kind: VlmFailure | 'other'; message: string }[]) {
+  constructor(message: string, public failures: { id: string; kind: VlmFailure | 'other'; message: string; /** when this reader's quota is back (epoch ms), when its answer said so */ until?: number }[]) {
     super(message)
   }
 }
@@ -49,6 +49,8 @@ const label = (all: VlmInput[], v: VlmInput): string => `${nameIn(all, v)} · ${
 export function createVlmPool(deps: VlmPoolDeps) {
   let next = 0 // the id-less position to start from: «after the one that answered last»
   const resting = new Map<string, number>() // id → not before
+  /** readers whose 429 NAMED the time the quota is back (the daily quota: Pacific midnight): nothing is asked of them before it, not even when every reader is resting */
+  const frozen = new Map<string, { until: number; name: string; message: string }>()
 
   return {
     async ask(req: VisionRequest): Promise<VlmAnswer> {
@@ -57,21 +59,32 @@ export function createVlmPool(deps: VlmPoolDeps) {
       const start = next % all.length
       const turn = [...all.slice(start), ...all.slice(0, start)]
       const now = deps.now()
-      const awake = turn.filter((v) => (resting.get(vlmId(v)) ?? 0) <= now)
-      const order = awake.length ? awake : turn // everyone resting: ask anyway, better than giving up
+      const open = turn.filter((v) => (frozen.get(vlmId(v))?.until ?? 0) <= now)
+      if (!open.length) {
+        // every reader is out of its daily quota: asking would only be refused again. Say so, with the time it is back
+        throw new VlmPoolError(
+          `barcha VLM kvotasi tugagan: ${turn.map((v) => nameIn(all, v)).join(', ')}`,
+          turn.map((v) => ({ id: nameIn(all, v), kind: 'rate_limited' as const, message: frozen.get(vlmId(v))?.message ?? '', until: frozen.get(vlmId(v))?.until })),
+        )
+      }
+      const awake = open.filter((v) => (resting.get(vlmId(v)) ?? 0) <= now)
+      const order = awake.length ? awake : open // everyone resting: ask anyway, better than giving up
       const failures: VlmPoolError['failures'] = []
       for (const v of order) {
         const id = vlmId(v)
         try {
           const text = await deps.call(v, req)
           resting.delete(id)
+          frozen.delete(id)
           next = all.findIndex((x) => vlmId(x) === id) + 1
           return { text, via: label(all, v) }
         } catch (e) {
           const kind: VlmFailure | 'other' = e instanceof VlmError ? e.kind : 'other'
           const msg = e instanceof Error ? e.message : String(e)
-          failures.push({ id: nameIn(all, v), kind, message: msg })
-          if (kind !== 'other') resting.set(id, deps.now() + COOLDOWN_MS[kind])
+          const until = e instanceof VlmError && kind === 'rate_limited' ? e.restUntil : undefined
+          failures.push({ id: nameIn(all, v), kind, message: msg, ...(until ? { until } : {}) })
+          if (kind !== 'other') resting.set(id, until ?? deps.now() + COOLDOWN_MS[kind])
+          if (until && e instanceof VlmError && e.daily) frozen.set(id, { until, name: nameIn(all, v), message: msg })
           const more = order.indexOf(v) < order.length - 1
           deps.log(`[captcha] VLM ${label(all, v)} failed (${kind}: ${msg.slice(0, 120)})${more ? ' → trying the next provider' : ''}`)
         }
@@ -84,6 +97,7 @@ export function createVlmPool(deps: VlmPoolDeps) {
     reset(): void {
       next = 0
       resting.clear()
+      frozen.clear()
     },
   }
 }

@@ -125,6 +125,30 @@ export type VlmFailure =
   | 'timeout'
   | 'empty' // answered, but without text
 
+/**
+ * The next midnight in Pacific time (America/Los_Angeles), as epoch ms: when Google's DAILY free quotas (requests per day) start again.
+ * The per-MINUTE limits roll every minute; the daily ones all reset together at this midnight (13:00 in Tashkent in winter, 12:00 in summer).
+ */
+export function nextPacificMidnight(now: number): number {
+  const fmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const p = Object.fromEntries(fmt.formatToParts(new Date(now)).map((x) => [x.type, Number(x.value)]))
+  const sinceMidnight = ((p.hour ?? 0) * 3600 + (p.minute ?? 0) * 60 + (p.second ?? 0)) * 1000
+  // a day is 24 h except on the two clock-change days, when it is off by one hour: close enough for a rest that is re-checked when it ends
+  return now - sinceMidnight - (now % 1000) + 24 * 3_600_000
+}
+
+/**
+ * When a 429 says the quota comes back. Google's error body carries the broken quota («…PerDay…» = the daily one) and `retryDelay` («37s»).
+ * `daily`: it is the daily quota, back at the next Pacific midnight. Otherwise the `retryDelay` it names (a minute limit), else null (unknown: the caller rests a few minutes).
+ */
+export function quotaReset(status: number, body: string, now: number): { until: number; daily: boolean } | null {
+  if (status !== 429) return null
+  if (/PerDay|per day|daily/i.test(body)) return { until: nextPacificMidnight(now), daily: true }
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body)
+  if (m) return { until: now + Math.min(3_600_000, Math.max(5_000, Math.ceil(Number(m[1]) * 1000) + 1000)), daily: false }
+  return null
+}
+
 /** Classify a non-2xx answer by its status and its own message. */
 export function classifyVlmHttp(status: number, body: string): VlmFailure {
   const b = body.toLowerCase()
