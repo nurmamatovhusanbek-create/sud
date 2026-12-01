@@ -30,6 +30,10 @@ export interface JobDeps {
   purge: (pdfId: string, caseNumber: string) => Promise<void>
   /** is the file on disk already? */
   has: (pdfId: string) => Promise<boolean>
+  /** an order's file has just been saved (the parties of its case can be settled now); a failure here never stops the download */
+  afterSaved?: (pdfId: string) => Promise<void>
+  /** a run ended by itself (not stopped by the person): the next job may go on */
+  afterRun?: () => void
   now?: () => number
 }
 
@@ -91,6 +95,7 @@ export function createDownloadJob(deps: JobDeps) {
           break
         }
         st.ok++
+        await deps.afterSaved?.(id).catch(() => {})
       } catch (e) {
         if (e instanceof ManualDownloadRequired) {
           bad('manual', 'public.sud.uz bu qarorni qoʻlda yuklashni talab qildi: brauzerda oching va HAR faylini «HAR fayldan yuklash» orqali bering')
@@ -139,6 +144,13 @@ export function createDownloadJob(deps: JobDeps) {
     st.finishedAt = now()
     if (st.phase === 'running') st.phase = 'done'
     running = null
+    if (st.phase === 'done') {
+      try {
+        deps.afterRun?.()
+      } catch {
+        /* the next job is not the download's business */
+      }
+    }
   }
 
   return {

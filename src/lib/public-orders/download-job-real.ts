@@ -5,6 +5,9 @@ import { readPdf } from './pdf-store'
 import { loadOrderPdf } from './pdf-load'
 import { purgeOrders } from './purged-store'
 import { orderByPdfId } from './store'
+import { courtOfOrder } from '@/core/order-parties'
+import { partyJob, settleFree } from './party-job-real'
+import { readPartySettings } from './party-settings'
 
 type Job = ReturnType<typeof createDownloadJob>
 const g = globalThis as unknown as { __sudOrderDownloadJob?: Job }
@@ -19,6 +22,17 @@ export const downloadJob = (): Job =>
       return { caseNumber: o?.caseNumber ?? '', instance: o ? PUBLIC_INSTANCE_LABEL[o.instance] ?? o.instance : '' }
     },
     purge: async (id, caseNumber) => void (await purgeOrders([{ pdfId: id, caseNumber }])),
+    // «Tomonlar» after a download (the person's switch, off by default): the case's parties are settled now from what the app already holds (no request) ...
+    afterSaved: async (id) => {
+      if (!readPartySettings().afterDownload) return
+      const o = await orderByPdfId(id)
+      const court = o ? courtOfOrder(o.courtType) : null
+      if (o && court) settleFree(o.caseNumber, court)
+    },
+    // ... and when a run ends, what still needs the sites goes on as the parties job (it is paced and stops by itself on failures, like a click on «Boshlash»)
+    afterRun: () => {
+      if (readPartySettings().afterDownload && !partyJob().isRunning()) partyJob().start('downloaded')
+    },
   }))
 
 export const downloadJobRunning = (): boolean => !!g.__sudOrderDownloadJob?.isRunning()

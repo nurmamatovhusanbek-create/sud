@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { createPartyJob, type CaseRef, type DetailResult, type LookupResult } from '../party-job'
-import type { PartyInput, ResolvedParty } from '@/core/order-parties'
+import { createPartyJob, resolveFree, type CaseRef, type DetailResult, type LookupResult } from '../party-job'
+import type { NameMatch, PartyInput, ResolvedParty } from '@/core/order-parties'
 
 const ref = (n: number): CaseRef => ({ caseNumber: `4-1001-2600/${n}`, court: 'economic' })
 const P = (role: PartyInput['role'], name: string, tin = ''): PartyInput => ({ role, name, tin })
@@ -133,5 +133,21 @@ describe('pause and go on', () => {
     busy.job.start('all')
     expect(busy.job.start('all').ok).toBe(false)
     busy.job.stop()
+  })
+})
+
+describe('what needs no request (the rule the free pass after a download and the job share)', () => {
+  const known = (n: string) => (n === 'ANOR BANK AJ' ? '207275139' : null)
+  const cached = (n: string): NameMatch | null => (n === 'ALFA MCHJ' ? { kind: 'found', tin: '111111111', conf: 'exact', orgName: 'ALFA MCHJ' } : n === 'LOST MCHJ' ? { kind: 'none' } : null)
+  test('the court gave a STIR, a person, a company of ours, a name asked before', () => {
+    expect(resolveFree(P('plaintiff', 'X MCHJ', '300000001'), 0, { known })).toMatchObject({ tin: '300000001', conf: 'given', tinSrc: 'case' })
+    expect(resolveFree(P('defendant', 'Karimov Anvar Bakhtiyorovich'), 1, { known })).toMatchObject({ tin: '', kind: 'person' })
+    expect(resolveFree(P('defendant', 'ANOR BANK AJ'), 0, { known })).toMatchObject({ tin: '207275139', conf: 'known', tinSrc: 'known' })
+    expect(resolveFree(P('defendant', 'ALFA MCHJ'), 0, { known, cached })).toMatchObject({ tin: '111111111', conf: 'exact', tinSrc: 'orginfo' })
+    expect(resolveFree(P('defendant', 'LOST MCHJ'), 0, { known, cached })).toMatchObject({ tin: '', conf: 'none' })
+  })
+  test('a company never asked needs a request: null', () => {
+    expect(resolveFree(P('defendant', 'NEW MCHJ'), 0, { known, cached })).toBeNull()
+    expect(resolveFree(P('defendant', 'ALFA MCHJ'), 0, { known })).toBeNull() // without a cache the answer is not known
   })
 })

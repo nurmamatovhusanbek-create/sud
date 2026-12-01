@@ -225,6 +225,8 @@ export interface PartiesStats {
 export interface PartiesView {
   state: PartiesJobState
   stats: PartiesStats
+  /** the person's switch: settle parties after each download, and go on with the sites when a run ends */
+  settings: { afterDownload: boolean }
 }
 
 export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', startedAt: 0, finishedAt: 0 }
@@ -262,4 +264,68 @@ export interface PartiesGap {
   /** how many cases the parties job has looked at (what the count rests on) */
   looked: number
   companies: PartiesGapRow[]
+}
+
+// ---- the plan: what a run would cost, and which cases go first ----------------------------------------------------------------------------------------------
+
+/** a case the job has still to do: its parties when the app already holds the court's page (free), else null (the page must be fetched first) */
+export interface PlanCase {
+  caseNumber: string
+  parties: PartyInput[] | null
+}
+
+/**
+ * What a run over the cases that are still to do would cost, counted before it starts (a local read: no site is asked).
+ *  free    : the court's page is in the database and every party is settled without a request (the court gave its STIR, a person, a company of ours, a name asked before)
+ *  stored  : the page is in the database but some company name has still to be searched on orginfo
+ *  fetch   : the page is not in the database: one request to the court first (and then its names, which are not known yet)
+ *  names   : the DISTINCT company names of `stored` cases that orginfo has to be asked (the same name is asked once)
+ *  fetchNames : a guess for the names the `fetch` cases will bring, from how many the `stored` ones bring
+ *  seconds : the time all of it takes at the job's pace
+ */
+export interface PartiesPlan {
+  cases: number
+  free: number
+  stored: number
+  fetch: number
+  names: number
+  fetchNames: number
+  seconds: number
+}
+
+/** about this many seconds for one orginfo name: the gap, the answer's time, and now and then a second spelling or the brand word */
+export const SECONDS_PER_ORGINFO_NAME = Math.round(((PARTY_ORGINFO_GAP_MS + 1_000) * 1.2) / 100) / 10
+/** and for one court page (the gap and the answer's time) */
+export const SECONDS_PER_CASE_PAGE = (PARTY_CASE_GAP_MS + 1_000) / 1000
+
+export function estimateSeconds(p: Pick<PartiesPlan, 'fetch' | 'names' | 'fetchNames'>): number {
+  return Math.round(p.fetch * SECONDS_PER_CASE_PAGE + (p.names + p.fetchNames) * SECONDS_PER_ORGINFO_NAME)
+}
+
+/**
+ * Sorts the cases by what they cost (free first, then those that only need orginfo, then those whose page has to be fetched; the order given is kept inside a group)
+ * and counts. `free(party)` says whether a party is settled without a request.
+ */
+export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => boolean): { order: number[]; plan: PartiesPlan } {
+  const tier: number[] = []
+  const names = new Set<string>()
+  let nStored = 0
+  for (const c of cases) {
+    if (!c.parties) {
+      tier.push(2)
+      continue
+    }
+    nStored++
+    const open = c.parties.filter((p) => !free(p))
+    for (const p of open) names.add(distinctiveName(p.name) || p.name.toLowerCase().slice(0, 100))
+    tier.push(open.length ? 1 : 0)
+  }
+  const count = (t: number) => tier.filter((x) => x === t).length
+  const fetch = count(2)
+  // the names a fetched case will bring: as many per case as the stored ones bring (0.6 when none is stored to learn from)
+  const ratio = nStored ? names.size / nStored : 0.6
+  const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: names.size, fetchNames: Math.round(fetch * ratio), seconds: 0 }
+  plan.seconds = estimateSeconds(plan)
+  const order = cases.map((_, i) => i).sort((a, b) => tier[a]! - tier[b]! || a - b)
+  return { order, plan }
 }

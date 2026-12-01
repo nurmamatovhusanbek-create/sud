@@ -6,8 +6,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearPartiesJob, getPartiesGap, getPartiesJob, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
-import type { PartiesGap, PartiesView } from '@/core/order-parties'
+import { clearPartiesJob, getPartiesGap, getPartiesJob, getPartiesPlan, setPartiesSettings, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
+import type { PartiesGap, PartiesPlan, PartiesView } from '@/core/order-parties'
 import { usePoll } from './use-poll'
 
 const POLL_MS = 4000
@@ -70,5 +70,30 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
       setGapError('')
     } else setGapError(r.error)
   }, [])
-  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap }
+
+  // what a run would cost, counted before it starts (a local read, asked by a click)
+  const [plan, setPlan] = useState<PartiesPlan | null>(null)
+  const [planBusy, setPlanBusy] = useState(false)
+  const [planError, setPlanError] = useState('')
+  const countPlan = useCallback(async (scope: 'downloaded' | 'all') => {
+    setPlanBusy(true)
+    const r = await getPartiesPlan(scope)
+    setPlanBusy(false)
+    if (r.ok) {
+      setPlan(r.data)
+      setPlanError('')
+    } else setPlanError(r.error)
+  }, [])
+
+  // the person's switch «settle after each download»
+  const setAfterDownload = useCallback(
+    async (on: boolean): Promise<string | null> => {
+      const r = await setPartiesSettings(on)
+      if (!r.ok) return r.error
+      apply(r.data)
+      return null
+    },
+    [apply],
+  )
+  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan, setAfterDownload }
 }

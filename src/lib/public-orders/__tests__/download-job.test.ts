@@ -236,3 +236,44 @@ describe('a file the site does not have', () => {
     expect(r.job.state()).toMatchObject({ ok: 1, removed: 1 })
   })
 })
+
+describe('the hooks for what comes after a download', () => {
+  function hooked(over: { afterSaved?: (id: string) => Promise<void>; load?: (id: string) => OrderPdf }) {
+    const saved: string[] = []
+    let runs = 0
+    const job = createDownloadJob({
+      load: async (id) => over.load?.(id) ?? ok,
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      afterSaved: async (id) => {
+        saved.push(id)
+        await over.afterSaved?.(id)
+      },
+      afterRun: () => void runs++,
+    })
+    return { job, saved, runs: () => runs }
+  }
+  test('afterSaved is told of each saved order, and afterRun once when the run ended by itself', async () => {
+    const r = hooked({})
+    r.job.start([ID(1), ID(2)])
+    await r.job.settled()
+    expect(r.saved).toEqual([ID(1), ID(2)])
+    expect(r.runs()).toBe(1)
+  })
+  test('a failing afterSaved never stops the download', async () => {
+    const r = hooked({ afterSaved: async () => { throw new Error('boom') } })
+    r.job.start([ID(1), ID(2)])
+    await r.job.settled()
+    expect(r.job.state()).toMatchObject({ phase: 'done', ok: 2 })
+  })
+  test('afterRun is NOT called when the person stopped the run', async () => {
+    let stopNow = () => {}
+    const r = hooked({ afterSaved: async () => stopNow() })
+    stopNow = () => r.job.stop()
+    r.job.start([ID(1), ID(2), ID(3)])
+    await r.job.settled()
+    expect(r.job.state().phase).toBe('stopped')
+    expect(r.runs()).toBe(0)
+  })
+})

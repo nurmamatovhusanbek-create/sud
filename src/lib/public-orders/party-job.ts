@@ -51,6 +51,25 @@ const rest = (ms: number, signal: AbortSignal): Promise<void> =>
     signal.addEventListener('abort', done)
   })
 
+const foldOf = (name: string): string => distinctiveName(name) || name.toLowerCase().slice(0, 100)
+
+/**
+ * A party settled WITHOUT a request, or null when a request is needed: the court gave its STIR, a person (never searched), a company of ours with this name,
+ * and (when `cached` is given) a name that was asked before. The job uses the same rule for each party, so the free pass after a download and the job agree.
+ */
+export function resolveFree(p: PartyInput, idx: number, deps: { known: (name: string) => string | null; cached?: (name: string) => NameMatch | null }): ResolvedParty | null {
+  const kind = classifyParty(p.name)
+  const base: ResolvedParty = { ...p, idx, fold: foldOf(p.name), kind, tinSrc: '', conf: '', orgName: '' }
+  if (p.tin) return { ...base, tinSrc: 'case', conf: 'given' }
+  if (kind === 'person') return base
+  const mine = deps.known(p.name)
+  if (mine) return { ...base, tin: mine, tinSrc: 'known', conf: 'known' }
+  const m = deps.cached?.(p.name)
+  if (!m) return null
+  if (m.kind === 'found') return { ...base, tin: m.tin, tinSrc: 'orginfo', conf: m.conf, orgName: m.orgName }
+  return { ...base, conf: m.kind === 'ambiguous' ? 'ambiguous' : 'none' }
+}
+
 export function createPartyJob(deps: PartyJobDeps) {
   const now = deps.now ?? Date.now
   const sleep = deps.sleep ?? rest
@@ -60,11 +79,9 @@ export function createPartyJob(deps: PartyJobDeps) {
 
   async function resolveParty(p: PartyInput, idx: number, signal: AbortSignal): Promise<{ party: ResolvedParty; paced: boolean } | { error: string }> {
     const kind = classifyParty(p.name)
-    const base: ResolvedParty = { ...p, idx, fold: distinctiveName(p.name) || p.name.toLowerCase().slice(0, 100), kind, tinSrc: '', conf: '', orgName: '' }
-    if (p.tin) return { party: { ...base, tinSrc: 'case', conf: 'given' }, paced: false }
-    if (kind === 'person') return { party: base, paced: false }
-    const mine = deps.known(p.name)
-    if (mine) return { party: { ...base, tin: mine, tinSrc: 'known', conf: 'known' }, paced: false }
+    const base: ResolvedParty = { ...p, idx, fold: foldOf(p.name), kind, tinSrc: '', conf: '', orgName: '' }
+    const free = resolveFree(p, idx, { known: deps.known })
+    if (free) return { party: free, paced: false }
     const r = await deps.lookup(p.name, signal)
     if ('error' in r) return { error: r.error }
     const m = r.match

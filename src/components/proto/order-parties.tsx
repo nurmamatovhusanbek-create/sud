@@ -15,12 +15,13 @@ import { PARTY_CASE_GAP_MS } from '@/core/order-parties'
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
 const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
 const n = (v: number): string => v.toLocaleString('fr-FR').replace(/ | /g, ' ')
+const span = (sec: number): string => (sec < 90 * 60 ? `${Math.max(1, Math.round(sec / 60))} daqiqa` : `${Math.round(sec / 360) / 10} soat`)
 
 export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<'downloaded' | 'all'>('downloaded')
   const job = usePartiesJob(open, () => onChanged())
-  const { gap, gapBusy, gapError, countGap } = job
+  const { gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan } = job
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
@@ -60,6 +61,36 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             </>
           )}
         </div>
+        <div className="ofs-actions">
+          <button className="btn btn-outline" disabled={planBusy || busy} onClick={() => void countPlan(scope)} title="Faqat sanaydi: bazani oʻqiydi, hech qaysi saytga soʻrov yubormaydi">
+            <span>{planBusy ? 'Sanalmoqda…' : 'Reja: qancha vaqt ketadi'}</span>
+          </button>
+        </div>
+        {planError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{planError}</div> : null}
+        {plan && !busy && (
+          <div className="ofs-note" role="status">
+            {plan.cases === 0 ? (
+              'Qilinadigan ish qolmagan.'
+            ) : (
+              <>
+                {n(plan.cases)} ta ish: soʻrovsiz {n(plan.free)} (sud sahifasi bazada, hamma tomon aniq) · faqat orginfo {n(plan.stored)} ({n(plan.names)} ta har xil nom) · avval sud sahifasi kerak {n(plan.fetch)} (taxminan {n(plan.fetchNames)} ta nom){' '}
+                · <b>taxminan {span(plan.seconds)}</b>. Eng arzonlari birinchi bajariladi.
+                {plan.fetch > plan.cases / 3 ? <div className="faint">Tezlatish: avval «shu raqamlar boʻyicha toʻldirish» ishini yurgizing, shunda sud sahifalari bazada boʻladi.</div> : null}
+              </>
+            )}
+          </div>
+        )}
+        <label className="faint ofs-hint" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={job.view?.settings.afterDownload === true}
+            onChange={(e) => void job.setAfterDownload(e.target.checked).then((err) => err && toast.error(err))}
+            style={{ marginTop: 3 }}
+          />
+          <span>
+            Yuklagandan keyin tomonlarni ham aniqlash: yuklangan qaror ishining tomonlari bazadagi maʼlumotdan darhol yoziladi (soʻrovsiz); yuklash yurishi tugagach, sayt kerak boʻlganlari oʻzi davom etadi (xuddi «Boshlash» bosilgandek, shu tezlikda).
+          </span>
+        </label>
         {st && st.phase !== 'idle' && (
           <div className="ofs-note" role="status">
             {st.phase === 'running' ? 'Oʻqilmoqda' : st.phase === 'stopped' ? 'Pauzada' : st.phase === 'error' ? 'Xato' : 'Tugadi'}: {n(st.done)} / {n(st.total)} ish

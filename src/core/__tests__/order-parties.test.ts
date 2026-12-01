@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, matchBrand, matchOrginfo, partiesOfDetail, searchTerms, splitParties } from '../order-parties'
+import { brandTerm, classifyParty, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -126,5 +126,39 @@ describe('the brand word, when the full name finds nothing on orginfo', () => {
     const two = [{ name: 'KAPITALBANK ALFA MCHJ', tin: '300000001', active: true }, { name: 'KAPITALBANK BETA MCHJ', tin: '300000002', active: true }]
     expect(matchBrand('КАПИТАЛБАНК АТ БАНКИ', two).kind).toBe('ambiguous')
     expect(matchBrand('ЗАРБДОР ТРЕЙД', live)).toEqual({ kind: 'none' })
+  })
+})
+
+describe('the plan: what a run costs, and which cases go first', () => {
+  const P = (name: string, tin = ''): PartyInput => ({ role: 'defendant', name, tin })
+  const free = (p: PartyInput) => !!p.tin || p.name === 'Karimov A.B.'
+  test('sorts free cases first, then those that only need orginfo, then those whose page must be fetched; keeps the given order inside a group', () => {
+    const cases = [
+      { caseNumber: 'fetch-1', parties: null },
+      { caseNumber: 'orginfo-1', parties: [P('ALFA MCHJ')] },
+      { caseNumber: 'free-1', parties: [P('BETA MCHJ', '111111111'), P('Karimov A.B.')] },
+      { caseNumber: 'fetch-2', parties: null },
+      { caseNumber: 'free-2', parties: [P('Karimov A.B.')] },
+      { caseNumber: 'orginfo-2', parties: [P('ALFA MCHJ'), P('GAMMA MCHJ')] },
+    ]
+    const { order, plan } = planOf(cases, free)
+    expect(order.map((i) => cases[i]!.caseNumber)).toEqual(['free-1', 'free-2', 'orginfo-1', 'orginfo-2', 'fetch-1', 'fetch-2'])
+    expect(plan).toMatchObject({ cases: 6, free: 2, stored: 2, fetch: 2 })
+  })
+  test('a name is counted once however many cases it is in', () => {
+    const cases = [1, 2, 3, 4].map((i) => ({ caseNumber: `c${i}`, parties: [P('ALFA MCHJ')] }))
+    expect(planOf(cases, free).plan.names).toBe(1)
+  })
+  test('the names a fetched case will bring are guessed from the stored ones; the time follows the job pace', () => {
+    const stored = [1, 2].map((i) => ({ caseNumber: `s${i}`, parties: [P(`NOM${i} MCHJ`)] })) // 2 stored cases, 2 names: 1 per case
+    const fetch = [1, 2, 3, 4].map((i) => ({ caseNumber: `f${i}`, parties: null }))
+    const { plan } = planOf([...stored, ...fetch], free)
+    expect(plan).toMatchObject({ names: 2, fetch: 4, fetchNames: 4 })
+    expect(plan.seconds).toBe(estimateSeconds({ fetch: 4, names: 2, fetchNames: 4 }))
+    expect(plan.seconds).toBe(Math.round(4 * SECONDS_PER_CASE_PAGE + 6 * SECONDS_PER_ORGINFO_NAME))
+  })
+  test('with nothing stored to learn from, 0.6 names per fetched case; no cases, no time', () => {
+    expect(planOf([{ caseNumber: 'f', parties: null }, { caseNumber: 'g', parties: null }], free).plan.fetchNames).toBe(1)
+    expect(planOf([], free).plan).toMatchObject({ cases: 0, seconds: 0 })
   })
 })
