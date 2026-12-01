@@ -13,12 +13,14 @@ import { usePartiesJob } from '@/hooks/use-parties-job'
 import { PARTY_CASE_GAP_MS } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
+const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
 const n = (v: number): string => v.toLocaleString('fr-FR').replace(/ | /g, ' ')
 
 export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<'downloaded' | 'all'>('downloaded')
   const job = usePartiesJob(open, () => onChanged())
+  const { gap, gapBusy, gapError, countGap } = job
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
@@ -77,6 +79,30 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             Bazada: {n(stats.cases)} ta ishning tomonlari ({n(stats.parties)} ta tomon, shundan {n(stats.withTin)} tasida STIR, {n(stats.unconfirmed)} tasi tasdiqlanmagan)
             {stats.absent ? ` · sudda sahifasi yoʻq: ${n(stats.absent)}` : ''}
             {stats.failed ? ` · keyinroq qayta uriniladigan: ${n(stats.failed)}` : ''}
+          </div>
+        )}
+        <div className="ofs-actions">
+          <button className="btn btn-outline" disabled={gapBusy} onClick={() => void countGap()} title="Faqat sanaydi: hech narsa qoʻshmaydi va hech qaysi saytga soʻrov yubormaydi">
+            <span>{gapBusy ? 'Sanalmoqda…' : 'Kompaniyalar boʻyicha: qarorlar koʻrsatgan yangi ishlar'}</span>
+          </button>
+        </div>
+        {gapError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{gapError}</div> : null}
+        {gap && (
+          <div className="ofs-note" role="status">
+            <div className="faint">
+              {n(gap.looked)} ta ish koʻrib chiqilgan asosida. «Yangi» = kompaniya tomon boʻlgan (STIR tasdiqlangan), lekin kompaniyaning roʻyxati, topilgan ishlari va toʻlovlarida yoʻq ish. Hech narsa qoʻshilmaydi.
+            </div>
+            {gap.companies.length === 0 ? (
+              <div>Hozircha hech bir kompaniya uchun mos ish topilmadi: avval «Tomonlar» ni ishga tushiring.</div>
+            ) : (
+              gap.companies.map((c) => (
+                <div key={c.tin} style={{ marginTop: 6 }}>
+                  <b>{c.name || 'Nomi nomaʼlum'}</b> · STIR {c.tin}: qarorlarda {n(c.inOrders)} ta ish · roʻyxatda bor {n(c.known)} · <b>yangi {n(c.missing)}</b>
+                  {c.missing > 0 ? ` (${Object.entries(c.missingByCourt).map(([k, v]) => `${COURT_UZ[k] ?? k} ${v}`).join(', ')})` : ''}
+                  {c.partialMissing > 0 ? <span className="faint"> · qisman mos nom boʻyicha yana {n(c.partialMissing)}</span> : null}
+                </div>
+              ))
+            )}
           </div>
         )}
       </div>

@@ -6,8 +6,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearPartiesJob, getPartiesJob, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
-import type { PartiesView } from '@/core/order-parties'
+import { clearPartiesJob, getPartiesGap, getPartiesJob, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
+import type { PartiesGap, PartiesView } from '@/core/order-parties'
 import { usePoll } from './use-poll'
 
 const POLL_MS = 4000
@@ -56,5 +56,19 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     const r = await clearPartiesJob()
     if (r.ok) apply(r.data)
   }, [apply])
-  return { view, running, start, stop, clear }
+
+  // the per-company count of cases the orders show that the company's own lists do not (a count only, asked by a click)
+  const [gap, setGap] = useState<PartiesGap | null>(null)
+  const [gapBusy, setGapBusy] = useState(false)
+  const [gapError, setGapError] = useState('')
+  const countGap = useCallback(async () => {
+    setGapBusy(true)
+    const r = await getPartiesGap()
+    setGapBusy(false)
+    if (r.ok) {
+      setGap(r.data)
+      setGapError('')
+    } else setGapError(r.error)
+  }, [])
+  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap }
 }

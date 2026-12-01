@@ -8,7 +8,7 @@
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
-import type { PartiesView } from '@/core/order-parties'
+import type { PartiesGap, PartiesView } from '@/core/order-parties'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
@@ -652,6 +652,16 @@ async function partiesCall(init?: RequestInit): Promise<ApiResult<PartiesView>> 
     const res = await fetch('/api/public-orders/parties-job', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
     const json = await res.json().catch(() => null)
     if (json?.ok === true && json.data?.state && typeof json.data.state.phase === 'string' && json.data.stats && typeof json.data.stats.cases === 'number') return { ok: true, data: json.data as PartiesView }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export async function getPartiesGap(): Promise<ApiResult<PartiesGap>> {
+  try {
+    const res = await fetch('/api/public-orders/parties-gap', { cache: 'no-store', headers: authHeaders() })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && json.data && Array.isArray(json.data.companies) && typeof json.data.looked === 'number') return { ok: true, data: json.data as PartiesGap }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
   } catch {
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }

@@ -196,3 +196,25 @@ export function partyLine(parties: readonly PartyView[], max = 3): string {
   const bits = parties.slice(0, max).map((p) => `${PARTY_ROLE_LABEL[p.role]}: ${short(p.name)}${p.tin ? ` (STIR ${p.tin})` : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? ' ?' : ''}`)
   return parties.length > max ? `${bits.join(' · ')} · +${parties.length - max}` : bits.join(' · ')
 }
+
+/** one scraped company and how many cases the ORDERS show for it that its own lists, found cases and bills do not (a count only: nothing is added) */
+export interface PartiesGapRow {
+  tin: string
+  name: string
+  /** distinct cases where this company is a party, its STIR confirmed (the court gave it, one of our companies, or the exact name on orginfo) */
+  inOrders: number
+  /** of those: already among the company's cases */
+  known: number
+  /** of those: NOT among its cases: what the orders would add */
+  missing: number
+  /** the missing ones by court type */
+  missingByCourt: Record<string, number>
+  /** cases where the STIR rests on a PARTIAL name match, not counted above (they would need a look first) */
+  partialMissing: number
+}
+
+export interface PartiesGap {
+  /** how many cases the parties job has looked at (what the count rests on) */
+  looked: number
+  companies: PartiesGapRow[]
+}
