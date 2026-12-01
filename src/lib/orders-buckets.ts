@@ -8,6 +8,7 @@ import { dataDir } from './public-orders/data-dir'
 import { readPdf, listPdfs } from './public-orders/pdf-store'
 import { readPurged } from './public-orders/purged-store'
 import { allChecked, allOrders } from './public-orders/store'
+import { eachPartyCase, partiesFingerprint } from './public-orders/party-store'
 
 /**
  * The downloaded court orders as backup buckets (the bot's «Qarorlar»). The orders are not in the database: the records are in
@@ -17,6 +18,8 @@ import { allChecked, allOrders } from './public-orders/store'
  *
  *   orders:<yy>      one line per order: [id, case number, instance, result, court, judge, category, pdf id, file name, size, court type, saved at (0 = not
  *                    downloaded)], then one line per CHECKED case with no order at all: ["k", case number, checked at (ms)] («tekshirilgan: qaror yoʻq»)
+ *   parties:<yy>     one line per CASE whose parties the app found (`lib/public-orders/party-store`): [case number, court, looked at (ms), [[role, name, STIR, how sure, kind,
+ *                    where the STIR came from, orginfo's name]]]; from the database, not the folder
  *   pdf:<pdf id>     the file itself
  *
  * They are rendered here, not in `db-buckets`, because they come from files (async), but they are named, merged and sealed like any bucket.
@@ -81,6 +84,21 @@ export async function orderBuckets(): Promise<Map<string, ExtraBucket>> {
     const text = Buffer.from(lines.join('\n') + '\n')
     out.set(ordersBucketName(y), { rows: lines.length, render: async () => text })
   }
+  // the parties of the cases, by the case's registration year (one line per case, in case-number order: the order `mergeBucketText` writes)
+  const partyYears = new Map<number, string[]>()
+  try {
+    for (const c of eachPartyCase()) {
+      const y = orderYear(c.caseNumber)
+      const lines = partyYears.get(y) ?? partyYears.set(y, []).get(y)!
+      lines.push(JSON.stringify([c.caseNumber, c.court, Math.round(c.at), c.parties]))
+    }
+  } catch {
+    /* no database yet: no parties */
+  }
+  for (const y of [...partyYears.keys()].sort((a, b) => a - b)) {
+    const text = Buffer.from(partyYears.get(y)!.join('\n') + '\n')
+    out.set(`parties:${y}`, { rows: partyYears.get(y)!.length, render: async () => text })
+  }
   for (const pid of [...linked].sort()) {
     out.set(pdfBucketName(pid), { rows: 1, render: async () => { const b = await readPdf(pid); return b ? Buffer.from(b) : null } })
   }
@@ -121,6 +139,7 @@ export function ordersFingerprint(): string {
   } catch {
     /* none removed */
   }
+  h.update(`${partiesFingerprint()}\n`)
   try {
     h.update(`checked:${fs.statSync(path.join(dir, 'checked.jsonl')).size}\n`)
   } catch {

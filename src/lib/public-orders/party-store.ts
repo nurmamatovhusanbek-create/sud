@@ -98,3 +98,72 @@ export function partiesStats(): PartiesStats {
     names: one('SELECT COUNT(*) n FROM party_names'),
   }
 }
+
+// ---- the backup (`parties:<yy>` buckets: lib/orders-buckets) -----------------------------------------------------------
+
+/** a case's parties as one line of a `parties:<yy>` bucket: [case, court, looked at, [[role, name, STIR, how sure, kind, source, orginfo's name]]] */
+export interface PartyLineCase {
+  caseNumber: string
+  court: string
+  at: number
+  parties: Array<[PartyRoleKey, string, string, PartyConf, PartyKind, TinSource, string]>
+}
+
+/** every case that was looked at AND has parties, in case-number order, read in pages (the table is never held whole by one query) */
+export function* eachPartyCase(pageRows = 20_000): Generator<PartyLineCase> {
+  const db = getDb()
+  let after = ''
+  for (;;) {
+    const rows = db
+      .prepare(
+        `SELECT c.case_number, c.court, c.at, p.role, p.name, p.tin, p.conf, p.kind, p.tin_src, p.org_name FROM order_party_cases c JOIN order_parties p ON p.case_number = c.case_number
+         WHERE c.state = 'done' AND c.case_number > ? ORDER BY c.case_number, p.role DESC, p.idx LIMIT ?`,
+      )
+      .all(after, pageRows)
+    if (!rows.length) return
+    const complete = rows.length < pageRows
+    // a page may end inside a case: that case is read again from the next page
+    const lastCase = String(rows[rows.length - 1]!.case_number)
+    let cur: PartyLineCase | null = null
+    for (const r of rows) {
+      const n = String(r.case_number)
+      if (!complete && n === lastCase) break
+      if (!cur || cur.caseNumber !== n) {
+        if (cur) yield cur
+        cur = { caseNumber: n, court: String(r.court), at: Number(r.at), parties: [] }
+      }
+      cur.parties.push([String(r.role) as PartyRoleKey, String(r.name), String(r.tin), String(r.conf) as PartyConf, String(r.kind) as PartyKind, String(r.tin_src) as TinSource, String(r.org_name)])
+    }
+    if (cur) yield cur
+    if (complete) return
+    after = rows.findLast((r) => String(r.case_number) !== lastCase)?.case_number as string
+    if (!after) return // one case with more parties than a page: cannot happen with real data
+  }
+}
+
+/** a small signature of what the bucket would hold (the automatic backup asks it every few minutes): how many cases were looked at and when the last one was */
+export function partiesFingerprint(): string {
+  try {
+    const r = getDb().prepare("SELECT COUNT(*) n, COALESCE(MAX(at), 0) t FROM order_party_cases WHERE state = 'done'").get()
+    return `parties:${Number(r?.n ?? 0)}:${Number(r?.t ?? 0)}`
+  } catch {
+    return ''
+  }
+}
+
+/** put one case from a backup into the database unless this computer has looked at it LATER (then it is left alone) */
+export function importPartyCase(c: PartyLineCase): boolean {
+  const mine = caseState(c.caseNumber)
+  if (mine && mine.state === 'done' && mine.at >= c.at) return false
+  saveCase(
+    c.caseNumber,
+    c.court,
+    c.parties.map(([role, name, tin, conf, kind, tinSrc, orgName], idx) => ({ role, name, tin, fold: '', idx, kind, tinSrc, conf, orgName })).map((p) => ({ ...p, fold: foldOf(p.name) })),
+    'done',
+    'zaxiradan',
+    c.at,
+  )
+  return true
+}
+
+const foldOf = (name: string): string => distinctiveName(name) || name.toLowerCase().slice(0, 100)

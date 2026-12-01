@@ -102,6 +102,7 @@ fn order_query(q: &HashMap<String, String>) -> crate::orders::Query {
         court_name: get(q, "courtName").chars().take(200).collect(),
         category: get(q, "category").chars().take(200).collect(),
         judge: get(q, "judge").chars().take(200).collect(),
+        party: get(q, "party").chars().take(200).collect(),
     }
 }
 

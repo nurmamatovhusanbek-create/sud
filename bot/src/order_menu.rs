@@ -155,7 +155,7 @@ mod tests {
     use super::*;
 
     fn o(n: usize, court: &str, inst: &str, saved: bool) -> Order {
-        Order { id: format!("o{n}"), case: format!("2-1004-2603/{n}"), instance: inst.into(), result: "FULFILLED".into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{n}"), pdf_name: String::new(), size: 2048, saved, court_type: court.into(), saved_at: i64::from(saved) }
+        Order { id: format!("o{n}"), case: format!("2-1004-2603/{n}"), instance: inst.into(), result: "FULFILLED".into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{n}"), pdf_name: String::new(), size: 2048, saved, court_type: court.into(), saved_at: i64::from(saved), parties: Vec::new() }
     }
 
     #[test]

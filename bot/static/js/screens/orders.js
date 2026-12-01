@@ -11,13 +11,16 @@ import { COURT } from './common.js'
 
 const debounce = (fn, ms = 300) => { let t = 0; return (v) => { clearTimeout(t); t = setTimeout(() => fn(v), ms) } }
 
+/** «Daʼvogar: ANOR BANK AJ (STIR 207275139) · Javobgar: …» in Latin: the first two parties of the order's case, when the app has looked at it */
+export const partiesText = (o) => (o.parties || []).slice(0, 2).map((p) => `${p.roleWord}: ${d(p.name)}${p.tin ? ` (STIR ${p.tin})` : ''}`).join(' · ')
+
 /** one order as a list row; `withCase` puts the case number first (lists across cases), otherwise the instance is the title (inside one case) */
 export function orderRow(o, { withCase = true } = {}) {
   // «yuklanmagan» is a word of the line, not a pill beside the title: a pill takes a third of a narrow phone's row and wraps everything else
   const sub = [withCase ? o.instanceWord : '', o.resultWord, o.saved ? o.sizeLabel : 'yuklanmagan'].filter(Boolean).join(' · ')
   return Row({
     icon: 'order', title: withCase ? o.caseNumber : o.instanceWord,
-    sub, sub2: d(o.court) || undefined,
+    sub, sub2: partiesText(o) || d(o.court) || undefined,
     onOpen: () => go({ name: 'order', key: o.pdfId, case: o.caseNumber }),
   })
 }
@@ -31,7 +34,7 @@ const companyName = (c) => d(c.name) || c.tin
  */
 export function ordersTab(route, { signal }, opts = {}) {
   const where = opts.where || { name: 'home', tab: 'orders' }
-  const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '', courtName: route.courtName || '', category: route.category || '', judge: route.judge || '' }
+  const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '', courtName: route.courtName || '', category: route.category || '', judge: route.judge || '', party: route.party || '' }
   const cardsHost = h('div', {})
   const selectsHost = h('div', { class: 'hidden' })
   const resetHost = h('div', {})
@@ -41,7 +44,7 @@ export function ordersTab(route, { signal }, opts = {}) {
   let size = pageSize()
 
   // the drop-downs live behind the funnel button (open at once when one of them is already on); the number on the button says how many are
-  const FACETS = ['instance', 'result', 'year', 'court', 'saved', 'courtName', 'category', 'judge']
+  const FACETS = ['instance', 'result', 'year', 'court', 'saved', 'courtName', 'category', 'judge', 'party']
   const facetCount = () => FACETS.filter((k) => st[k] !== '').length
   let open = facetCount() > 0
   const toggle = FilterToggle({ onToggle: (o) => { open = o; selectsHost.classList.toggle('hidden', !open) } })
@@ -65,10 +68,12 @@ export function ordersTab(route, { signal }, opts = {}) {
       one('court', 'Sud turi', 'Hammasi', Object.entries(f.courts).map(([k, n]) => ({ value: k, label: withCount(COURT[k] || k, n) }))),
       one('saved', 'Fayl', 'Hammasi', [{ value: '1', label: withCount('Yuklangan', f.saved) }, { value: '0', label: withCount('Yuklanmagan', f.unsaved) }])),
     // the named court, the category and the judge are long lists: a bar with the current choice and a list with a search field (like the company choice)
-    ...[['courtName', 'Sud', f.courtNames], ['category', 'Kategoriya', f.categories], ['judge', 'Sudya', f.judges]]
+    // «Tomon»: the companies that are a party of the orders' cases (the app's «Tomonlar»): the name, its STIR under it; the value sent back is the STIR (else the name)
+    ...[['courtName', 'Sud', f.courtNames], ['category', 'Kategoriya', f.categories], ['judge', 'Sudya', f.judges], ['party', 'Tomon', f.parties]]
       .filter(([key, , list]) => (list && list.length) || st[key])
       .map(([key, label, list]) => Picker({ label, value: st[key], searchAt: 6, searchPlaceholder: `${label} qidirish…`, onPick: (v) => pick(key, v),
-        items: [{ value: '', title: 'Hammasi', big: '' }, ...(st[key] && !list.some((x) => x.value === st[key]) ? [{ value: st[key], title: d(st[key]), big: '0' }] : []), ...list.map((x) => ({ value: x.value, title: d(x.value), big: num(x.count) }))] })))
+        items: [{ value: '', title: 'Hammasi', big: '' }, ...(st[key] && !list.some((x) => x.value === st[key]) ? [{ value: st[key], title: d(st[key]), big: '0' }] : []),
+          ...list.map((x) => ({ value: x.value, title: d(x.label ?? x.value), sub: x.tin ? `STIR ${x.tin}` : undefined, big: num(x.count) }))] })))
     syncToggle()
     resetHost.replaceChildren(any() ? h('button', { type: 'button', class: 'btn btn--small', on: { click: () => { for (const k of Object.keys(st)) if (!(k === 'tin' && opts.tin)) st[k] = ''; page = 1; field.input.value = ''; field.el.classList.remove('field--filled'); keep(); load(true) } } }, 'Filtrlarni tozalash') : '')
   }
@@ -97,7 +102,7 @@ export function ordersTab(route, { signal }, opts = {}) {
     }
   }
 
-  const field = Field({ placeholder: 'Ish raqami, sud, sudya…', value: st.q, compact: true, onInput: debounce((v) => { st.q = v.trim(); page = 1; keep(); load(true) }) })
+  const field = Field({ placeholder: 'Ish raqami, sud, tomon…', value: st.q, compact: true, onInput: debounce((v) => { st.q = v.trim(); page = 1; keep(); load(true) }) })
   load(true)
   return h('div', { class: 'stack' }, h('div', { class: 'filterrow' }, field.el, toggle), cardsHost, selectsHost, resetHost, results)
 }

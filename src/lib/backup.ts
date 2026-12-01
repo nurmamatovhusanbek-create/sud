@@ -588,8 +588,8 @@ async function runRestore(passphrase: string, token: string, chat: string): Prom
   const dest = path.join(path.dirname(dbPath()), `sud.restored-${new Date().toISOString().replace(/[:.]/g, '-')}.db`)
   if (m.v === 1) return restoreV1(m, key, token, dest)
 
-  const orderRefs = m.buckets.filter((b) => { const k = parseBucket(b.name)?.kind; return k === 'orders' || k === 'pdf' }).sort((a, b) => Number(a.name.startsWith('pdf:')) - Number(b.name.startsWith('pdf:')))
-  const buckets = m.buckets.filter((b) => { const k = parseBucket(b.name)?.kind; return k !== 'index' && k !== 'lists' && k !== 'hearings' && k !== 'orders' && k !== 'pdf' }) // locators and court lists are for the search and the bot, not for a database
+  const orderRefs = m.buckets.filter((b) => { const k = parseBucket(b.name)?.kind; return k === 'orders' || k === 'pdf' || k === 'parties' }).sort((a, b) => Number(a.name.startsWith('pdf:')) - Number(b.name.startsWith('pdf:')))
+  const buckets = m.buckets.filter((b) => { const k = parseBucket(b.name)?.kind; return k !== 'index' && k !== 'lists' && k !== 'hearings' && k !== 'orders' && k !== 'pdf' && k !== 'parties' }) // locators and court lists are for the search and the bot, not for a database
   const total = buckets.length
   set({ phase: 'download', done: 0, total, message: `Yuklab olinmoqda: 0/${total}` })
   let target: ReturnType<typeof openDbFile> | null = null
@@ -637,7 +637,7 @@ async function runRestore(passphrase: string, token: string, chat: string): Prom
         set({ done: n + 1, message: `Qarorlar tiklanmoqda: ${n + 1}/${orderRefs.length}` })
       }
     }
-    const ordersNote = orders ? `; qarorlar: ${orders.records} yozuv, ${orders.pdfs} PDF tiklandi${orders.failed ? `, ${orders.failed} ta boʻlak oʻqilmadi` : ''}` : ''
+    const ordersNote = orders ? `; qarorlar: ${orders.records} yozuv, ${orders.pdfs} PDF${orders.parties ? `, ${orders.parties} ta ishning tomonlari` : ''} tiklandi${orders.failed ? `, ${orders.failed} ta boʻlak oʻqilmadi` : ''}` : ''
     set({
       phase: 'done',
       finishedAt: Date.now(),

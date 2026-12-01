@@ -43,7 +43,7 @@ const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ')
 const WITH_CASE = "case_number IS NOT NULL AND case_number != ''"
 const yearOfMs = (c: string) => `CAST(strftime('%Y', ${c} / 1000, 'unixepoch') AS INTEGER)`
 
-export type BucketKind = 'bills' | 'found' | 'details' | 'tried' | 'state' | 'index' | 'lists' | 'hearings' | 'orders' | 'pdf'
+export type BucketKind = 'bills' | 'found' | 'details' | 'tried' | 'state' | 'index' | 'lists' | 'hearings' | 'orders' | 'pdf' | 'parties'
 export interface BucketName {
   kind: BucketKind
   tin: string | null
@@ -65,6 +65,7 @@ export function parseBucket(name: string): BucketName | null {
     case 'lists': return p.length === 2 ? { kind: 'lists', tin: p[1]!, court: null, year: null } : null
     case 'hearings': return p.length === 2 ? { kind: 'hearings', tin: p[1]!, court: null, year: null } : null
     case 'orders': return p.length === 2 && /^\d{1,2}$/.test(p[1]!) ? { kind: 'orders', tin: null, court: null, year: Number(p[1]) } : null
+    case 'parties': return p.length === 2 && /^\d{1,2}$/.test(p[1]!) ? { kind: 'parties', tin: null, court: null, year: Number(p[1]) } : null
     case 'pdf': return p.length === 2 && /^[A-Za-z0-9_-]{4,80}$/.test(p[1]!) ? { kind: 'pdf', tin: null, court: null, year: null, key: p[1]! } : null
     default: return null
   }
@@ -138,7 +139,7 @@ export interface RenderedBucket {
 /** the bytes of one bucket (deterministic), or null when it is empty or the name is not one of ours */
 export function renderBucket(name: string, db: Db = getDb()): RenderedBucket | null {
   const b = parseBucket(name)
-  if (!b || b.kind === 'orders' || b.kind === 'pdf') return null // those come from the orders folder (`lib/orders-buckets`), not from the database
+  if (!b || b.kind === 'orders' || b.kind === 'pdf' || b.kind === 'parties') return null // those come from the orders folder (`lib/orders-buckets`), not from the database
   const lines: string[] = []
   const take = (rows: Record<string, unknown>[], cols: readonly string[], fix?: (c: string, v: unknown) => unknown) => {
     for (const r of rows) lines.push(line(cols.map((c) => (fix ? fix(c, r[c]) : r[c] ?? null))))
@@ -229,7 +230,7 @@ function importLists(tin: string, text: Uint8Array): number {
 export function importBucket(name: string, text: Uint8Array, db: Db = getDb(), opts: { bills?: 'replace' | 'keep' } = {}): number {
   const b = parseBucket(name)
   if (!b) throw new Error(`noma'lum bo'lak: ${name.slice(0, 40)}`)
-  if (b.kind === 'index' || b.kind === 'hearings' || b.kind === 'orders' || b.kind === 'pdf') return 0 // a locator, the hearings and the orders are read by the search / the bot, never imported
+  if (b.kind === 'index' || b.kind === 'hearings' || b.kind === 'orders' || b.kind === 'pdf' || b.kind === 'parties') return 0 // a locator, the hearings and the orders are read by the search / the bot, never imported
   if (b.kind === 'lists') return importLists(b.tin!, text) // the court lists go back into the company's stored feeds (files, not the database)
   const rows = Buffer.from(text).toString('utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as SqlValue[])
   let n = 0
@@ -287,6 +288,8 @@ function rowKey(kind: BucketKind, r: unknown[]): { key: string; t: number | null
     case 'tried': return { key: String(r[1]), t: Number(r[2]) || 0 }
     case 'index': return { key: `${r[0]}:${r[1]}`, t: null }
     case 'lists': return { key: `${r[0]}:${r[1]}`, t: null }
+    // one line per CASE: [case number, court, looked at (ms), [[role, name, STIR, how sure, kind, where the STIR came from, orginfo's name]]]; the later look wins
+    case 'parties': return { key: String(r[0]), t: Number(r[2]) || 0 }
     case 'hearings': return { key: String(r[0]), t: Number(r[8]) || 0 } // one row per case: the newer one is the case's current hearing
     // one row per order id (the copy that HAS the PDF wins: saved at 0 = not downloaded); a «checked» line is per case, the later check wins
     // a tombstone ("x", pdf id, when) is an order the app removed because its file can never be downloaded: it is per file id and outlives the record

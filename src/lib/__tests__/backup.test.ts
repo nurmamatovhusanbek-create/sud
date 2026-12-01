@@ -963,7 +963,7 @@ describe('downloaded court orders travel with the backup (for the bot)', () => {
     backup.startRestore(PASS)
     const r = await finished()
     expect(r.phase).toBe('done')
-    expect(r.result!.orders).toEqual({ records: 2, pdfs: 1, checks: 3, failed: 0 }) // two cases that have orders + the one checked with none
+    expect(r.result!.orders).toEqual({ records: 2, pdfs: 1, checks: 3, parties: 0, failed: 0 }) // two cases that have orders + the one checked with none
     expect(r.message).toContain('qarorlar: 2 yozuv, 1 PDF tiklandi')
     expect((await allOrders()).map((o) => o.id).sort()).toEqual(['o1', 'o2'])
     expect(Buffer.from((await readPdf(ID1))!).equals(bytes)).toBe(true)
@@ -977,7 +977,7 @@ describe('downloaded court orders travel with the backup (for the bot)', () => {
     const before = lines()
     backup.startRestore(PASS)
     const again = await finished()
-    expect(again.result!.orders).toEqual({ records: 0, pdfs: 0, checks: 0, failed: 0 })
+    expect(again.result!.orders).toEqual({ records: 0, pdfs: 0, checks: 0, parties: 0, failed: 0 })
     expect(lines()).toBe(before)
   })
 

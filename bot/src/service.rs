@@ -326,13 +326,42 @@ impl Shared {
         Ok(HearingPage { today, days, total, rows, companies, ranges })
     }
 
+    /// The parties of the cases of these registration years (all years when `None`), from the `parties:<yy>` buckets the app's «Tomonlar» job writes: normalised case number → parties.
+    async fn parties_of_years(&self, years: Option<&std::collections::BTreeSet<u32>>) -> std::collections::HashMap<String, Vec<orders::Party>> {
+        let names: Vec<String> = {
+            self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.strip_prefix("parties:").and_then(|y| y.parse::<u32>().ok()).is_some_and(|y| years.is_none_or(|ys| ys.contains(&y)))).map(|b| b.name.clone()).collect()).unwrap_or_default()
+        };
+        let mut out = std::collections::HashMap::new();
+        for n in names {
+            if let Ok(Some(t)) = self.bucket_text(&n).await {
+                out.extend(orders::parse_parties(&t));
+            }
+        }
+        out
+    }
+
+    /// the orders with their cases' parties filled in (an order of a case the app has not looked at keeps none)
+    async fn with_parties(&self, mut v: Vec<Order>, years: Option<&std::collections::BTreeSet<u32>>) -> Vec<Order> {
+        let map = self.parties_of_years(years).await;
+        if map.is_empty() {
+            return v;
+        }
+        for o in &mut v {
+            if let Some(ps) = map.get(&orders::norm(&o.case)) {
+                o.parties = ps.clone();
+            }
+        }
+        v
+    }
+
     /// Every found order of ONE case (downloaded or not): all its instances (first, appeal, cassation, …) and every order within an instance, first instance first.
     /// They are `orders:<yy>` records of the case's registration year; empty when the app has downloaded none.
     pub async fn orders_of_case(&self, num: &str) -> AppResult<Vec<Order>> {
         let n = orders::norm(num);
         let Some(yy) = orders::year_of(&n) else { return Ok(Vec::new()) };
         let Some(t) = self.bucket_text(&format!("orders:{yy}")).await.map_err(Self::upstream)? else { return Ok(Vec::new()) };
-        Ok(orders::sorted(orders::parse(&t).into_iter().filter(|o| orders::norm(&o.case) == n).collect()))
+        let found: Vec<Order> = orders::parse(&t).into_iter().filter(|o| orders::norm(&o.case) == n).collect();
+        Ok(orders::sorted(self.with_parties(found, Some(&std::collections::BTreeSet::from([yy]))).await))
     }
 
     /// When the app checked this case and found no published order (ms), if it did: the bot says «tekshirilgan, qaror eʼlon qilinmagan» instead of «unknown».
@@ -354,7 +383,7 @@ impl Shared {
                 out.extend(orders::parse(&t).into_iter().filter(|o| wanted.contains(&orders::norm(&o.case))));
             }
         }
-        Ok(orders::newest_case_first(out))
+        Ok(orders::newest_case_first(self.with_parties(out, Some(&{ let ys: std::collections::BTreeSet<u32> = wanted.iter().filter_map(|n| orders::year_of(n)).collect(); ys })).await))
     }
 
     /// Every order the backup knows, the newest case first (the Qarorlar tab). The `orders:<yy>` buckets are small (one per registration year) and cached.
@@ -367,7 +396,7 @@ impl Shared {
                 out.extend(orders::parse(&t));
             }
         }
-        Ok(orders::newest_case_first(out))
+        Ok(orders::newest_case_first(self.with_parties(out, None).await))
     }
 
     /// One page of the filtered orders, with the counts behind the filter chips (of everything that matches the other filters).
@@ -395,6 +424,7 @@ impl Shared {
         let q_cname = without(&|c| c.court_name.clear());
         let q_category = without(&|c| c.category.clear());
         let q_judge = without(&|c| c.judge.clear());
+        let q_party = without(&|c| c.party.clear());
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut results: BTreeMap<String, usize> = BTreeMap::new();
         let mut instances: BTreeMap<String, usize> = BTreeMap::new();
@@ -432,6 +462,7 @@ impl Shared {
         let court_names = orders::top_values(all.iter().filter(|o| q_cname.matches(o)).map(|o| o.court.as_str()), TOP);
         let categories = orders::top_values(all.iter().filter(|o| q_category.matches(o)).map(|o| o.category.as_str()), TOP);
         let judges = orders::top_values(all.iter().filter(|o| q_judge.matches(o)).map(|o| o.judge.as_str()), TOP);
+        let party_list: Vec<Value> = orders::party_values(all.iter().filter(|o| q_party.matches(o)), TOP).into_iter().map(|(value, label, tin, n)| serde_json::json!({ "value": value, "label": label, "tin": tin, "count": n })).collect();
         let values = |v: Vec<(String, usize)>| v.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "count": n })).collect::<Vec<_>>();
         let rows: Vec<&Order> = all.iter().filter(|o| q.matches(o)).collect();
         let mut years: Vec<(u32, usize)> = years.into_iter().collect();
@@ -442,7 +473,7 @@ impl Shared {
             "courts": courts,
             "results": results.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::result_word(&k), "count": n })).collect::<Vec<_>>(),
             "instances": instances.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::instance_word(&k), "count": n })).collect::<Vec<_>>(),
-            "courtNames": values(court_names), "categories": values(categories), "judges": values(judges),
+            "courtNames": values(court_names), "categories": values(categories), "judges": values(judges), "parties": party_list,
             "companies": by_company,
             "rows": rows.iter().skip(offset).take(limit).map(|o| orders::to_json(o)).collect::<Vec<_>>(),
         }))

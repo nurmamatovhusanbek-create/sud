@@ -3,6 +3,7 @@ import type { StoredOrder } from '@/core/public-orders'
 import { parseBucket } from './db-buckets'
 import { allChecked, allOrders, appendOrders, markChecked } from './public-orders/store'
 import { readPdf, writePdf } from './public-orders/pdf-store'
+import { importPartyCase } from './public-orders/party-store'
 import { activePurged, purgeOrders, restorePurged } from './public-orders/purged-store'
 
 /**
@@ -21,13 +22,15 @@ export interface OrdersRestored {
   pdfs: number
   /** check records added («checked, nothing published», or the cases whose orders were restored) */
   checks: number
+  /** cases whose parties were put into the database (the «Tomonlar» job's results) */
+  parties: number
   /** buckets that could not be downloaded or read */
   failed: number
 }
 
-export const NONE: OrdersRestored = { records: 0, pdfs: 0, checks: 0, failed: 0 }
+export const NONE: OrdersRestored = { records: 0, pdfs: 0, checks: 0, parties: 0, failed: 0 }
 
-export const sum = (a: OrdersRestored, b: Partial<OrdersRestored>): OrdersRestored => ({ records: a.records + (b.records ?? 0), pdfs: a.pdfs + (b.pdfs ?? 0), checks: a.checks + (b.checks ?? 0), failed: a.failed + (b.failed ?? 0) })
+export const sum = (a: OrdersRestored, b: Partial<OrdersRestored>): OrdersRestored => ({ records: a.records + (b.records ?? 0), pdfs: a.pdfs + (b.pdfs ?? 0), checks: a.checks + (b.checks ?? 0), parties: a.parties + (b.parties ?? 0), failed: a.failed + (b.failed ?? 0) })
 
 const iso = (ms: number): string => new Date(ms > 0 ? ms : Date.now()).toISOString()
 
@@ -45,6 +48,19 @@ export async function importOrdersBucket(name: string, text: Uint8Array): Promis
     } catch {
       return { failed: 1 } // not an order file id, or the disk refused
     }
+  }
+  if (b.kind === 'parties') {
+    let n = 0
+    for (const l of Buffer.from(text).toString('utf8').split('\n')) {
+      if (!l) continue
+      try {
+        const r = JSON.parse(l) as unknown[]
+        if (typeof r[0] !== 'string' || typeof r[1] !== 'string' || !Array.isArray(r[3])) continue
+        const parties = (r[3] as unknown[][]).filter((p) => Array.isArray(p) && typeof p[1] === 'string' && p[1])
+        if (importPartyCase({ caseNumber: r[0], court: r[1], at: Number(r[2]) || 0, parties: parties as never })) n++
+      } catch { /* a damaged line costs that case only */ }
+    }
+    return { parties: n }
   }
   if (b.kind !== 'orders') return {}
   const have = new Set((await allOrders()).map((o) => o.id))

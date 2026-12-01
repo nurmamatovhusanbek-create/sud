@@ -75,3 +75,36 @@ describe('the party in the Qarorlar list', () => {
     expect(partyLine([v('plaintiff', 'A'), v('plaintiff', 'B'), v('defendant', 'C'), v('defendant', 'D')])).toContain('· +1')
   })
 })
+
+describe('the parties in a backup', () => {
+  test('every case with parties is one line of its year\'s bucket, in case order, and a bucket read back puts the cases in the database (a later local look wins)', async () => {
+    const { eachPartyCase, importPartyCase, partiesFingerprint } = store
+    store.saveCase('4-1001-2611/7', 'economic', [P('plaintiff', 'ALFA MCHJ', 'alfa', { tin: '300000011', tinSrc: 'orginfo', conf: 'exact', orgName: 'ALFA MCHJ' })], 'done', '', 1000)
+    const all = [...eachPartyCase()]
+    const c = all.find((x) => x.caseNumber === '4-1001-2611/7')!
+    expect(c).toMatchObject({ court: 'economic', at: 1000 })
+    expect(c.parties).toEqual([['plaintiff', 'ALFA MCHJ', '300000011', 'exact', 'company', 'orginfo', 'ALFA MCHJ']])
+    expect(all.map((x) => x.caseNumber)).toEqual([...all.map((x) => x.caseNumber)].sort())
+    expect(all.every((x) => x.parties.length > 0)).toBe(true) // a case with no parties is no line
+    // from another computer: an older look is ignored, a newer one replaces, an unseen case is added
+    expect(importPartyCase({ caseNumber: '4-1001-2611/7', court: 'economic', at: 500, parties: [['plaintiff', 'OLD MCHJ', '', '', 'company', '', '']] })).toBe(false)
+    expect(importPartyCase({ caseNumber: '4-1001-2611/7', court: 'economic', at: 2000, parties: [['plaintiff', 'NEW MCHJ', '', 'none', 'company', '', '']] })).toBe(true)
+    expect(store.partiesOfCases(['4-1001-2611/7']).get('4-1001-2611/7')![0]!.name).toBe('NEW MCHJ')
+    expect(importPartyCase({ caseNumber: '4-1001-2699/1', court: 'economic', at: 5, parties: [['defendant', 'ZETA MCHJ', '', '', 'company', '', '']] })).toBe(true)
+    expect([...store.casesOfParty('zeta')]).toEqual(['4-1001-2699/1']) // imported rows are searchable (the fold is rebuilt)
+    expect(partiesFingerprint()).toMatch(/^parties:\d+:\d+$/)
+  })
+})
+
+describe('merging two copies of a parties bucket', () => {
+  test('one line per case, the later look wins, both computers\' cases are kept, in case order', async () => {
+    const { mergeBucketText, parseBucket } = await import('../../db-buckets')
+    expect(parseBucket('parties:26')).toMatchObject({ kind: 'parties', year: 26 })
+    expect(parseBucket('parties:2026')).toBeNull()
+    const line = (c: string, at: number, name: string) => JSON.stringify([c, 'economic', at, [['plaintiff', name, '', '', 'company', '', '']]])
+    const base = Buffer.from([line('4-1001-2600/2', 10, 'B OLD'), line('4-1001-2600/1', 10, 'A')].join('\n') + '\n')
+    const local = Buffer.from([line('4-1001-2600/2', 20, 'B NEW'), line('4-1001-2600/3', 5, 'C')].join('\n') + '\n')
+    const merged = mergeBucketText('parties:26', base, local).toString('utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(merged.map((r) => [r[0], r[3][0][1]])).toEqual([['4-1001-2600/1', 'A'], ['4-1001-2600/2', 'B NEW'], ['4-1001-2600/3', 'C']])
+  })
+})

@@ -27,6 +27,113 @@ pub struct Order {
     pub court_type: String,
     /// when the PDF was saved on the computer (ms); 0 = not downloaded
     pub saved_at: i64,
+    /// the parties of the order's case (the app's «Tomonlar» job: `parties:<yy>` buckets); empty when the app has not looked at the case
+    pub parties: Vec<Party>,
+}
+
+/// One party of a case. `tin` is empty when no company could be chosen (`conf` says why: `ambiguous` / `none`) or the party is a person.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Party {
+    /// plaintiff | defendant | third
+    pub role: String,
+    pub name: String,
+    pub tin: String,
+    /// exact | partial | ambiguous | none | given | known | empty
+    pub conf: String,
+    /// company | person | other
+    pub kind: String,
+}
+
+/// the parties of one `parties:<yy>` bucket: normalised case number → its parties (a line is `[case, court, looked at, [[role, name, STIR, conf, kind, source, orginfo name]]]`; a damaged one is skipped)
+pub fn parse_parties(bytes: &[u8]) -> Vec<(String, Vec<Party>)> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Vec<Value>>(l).ok())
+        .filter_map(|r| {
+            let case = norm(r.first()?.as_str()?);
+            let ps: Vec<Party> = r
+                .get(3)?
+                .as_array()?
+                .iter()
+                .filter_map(|p| {
+                    let p = p.as_array()?;
+                    let party = Party { role: text(p, 0), name: text(p, 1), tin: text(p, 2), conf: text(p, 3), kind: text(p, 4) };
+                    (!party.name.is_empty() && matches!(party.role.as_str(), "plaintiff" | "defendant" | "third") && (party.tin.is_empty() || (party.tin.len() == 9 && party.tin.chars().all(|c| c.is_ascii_digit())))).then_some(party)
+                })
+                .collect();
+            (!case.is_empty() && !ps.is_empty()).then_some((case, ps))
+        })
+        .collect()
+}
+
+/// a name in the one spelling the search compares: Latin, lower case, letters and digits only, one space between words («"ИПОТЕКА БАНК" АЖ» and «Ipoteka bank AJ» meet)
+pub fn fold_name(s: &str) -> String {
+    crate::translit::to_latin(s)
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// does this party match what the person typed or picked: a nine-digit STIR exactly, or the words of a name (three letters at least)
+pub fn party_matches(p: &Party, want: &str) -> bool {
+    let w = want.trim();
+    if w.len() == 9 && w.chars().all(|c| c.is_ascii_digit()) {
+        return p.tin == w;
+    }
+    let f = fold_name(w);
+    f.chars().count() >= 3 && fold_name(&p.name).contains(&f)
+}
+
+pub fn role_word(r: &str) -> &'static str {
+    match r {
+        "plaintiff" => "Daʼvogar",
+        "defendant" => "Javobgar",
+        _ => "Uchinchi shaxs",
+    }
+}
+
+/// «Daʼvogar: X (STIR …) · Javobgar: Y ?»: a name whose STIR could not be chosen carries «?», a person neither
+pub fn party_line(parties: &[Party], max: usize) -> String {
+    let short = |s: &str| -> String { if s.chars().count() > 50 { format!("{}…", s.chars().take(49).collect::<String>()) } else { s.to_string() } };
+    let mut bits: Vec<String> = parties
+        .iter()
+        .take(max)
+        .map(|p| {
+            let tail = if !p.tin.is_empty() { format!(" (STIR {})", p.tin) } else if p.kind != "person" && (p.conf == "ambiguous" || p.conf == "none") { " ?".to_string() } else { String::new() };
+            format!("{}: {}{}", role_word(&p.role), esc(&short(&crate::translit::to_latin(&p.name))), tail)
+        })
+        .collect();
+    if parties.len() > max {
+        bits.push(format!("+{}", parties.len() - max));
+    }
+    bits.join(" · ")
+}
+
+/// The parties the Qarorlar filter offers: companies and bodies (not people), one entry per STIR (or per name when there is none), with the number of ORDERS they appear in.
+/// `value` is what the filter sends back (the STIR, else the name); the commonest first.
+pub fn party_values<'a>(orders: impl Iterator<Item = &'a Order>, n: usize) -> Vec<(String, String, String, usize)> {
+    let mut seen: std::collections::HashMap<String, (String, String, String, usize)> = std::collections::HashMap::new();
+    for o in orders {
+        let mut once = std::collections::HashSet::new();
+        for p in &o.parties {
+            if p.kind == "person" {
+                continue;
+            }
+            let key = if p.tin.is_empty() { format!("n:{}", fold_name(&p.name)) } else { format!("t:{}", p.tin) };
+            if once.insert(key.clone()) {
+                let e = seen.entry(key).or_insert_with(|| (if p.tin.is_empty() { p.name.clone() } else { p.tin.clone() }, p.name.clone(), p.tin.clone(), 0));
+                e.3 += 1;
+            }
+        }
+    }
+    let mut out: Vec<(String, String, String, usize)> = seen.into_values().collect();
+    out.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1)));
+    out.truncate(n);
+    out
 }
 
 fn text(v: &[Value], i: usize) -> String {
@@ -40,7 +147,7 @@ pub fn parse(bytes: &[u8]) -> Vec<Order> {
     let gone: std::collections::HashSet<String> = rows.iter().filter(|r| r.first().and_then(Value::as_str) == Some("x") && r.get(4).and_then(Value::as_i64) != Some(1)).filter_map(|r| r.get(1).and_then(Value::as_str)).map(str::to_lowercase).collect();
     rows.into_iter()
         .filter_map(|r| {
-            let o = Order { id: text(&r, 0), case: text(&r, 1), instance: text(&r, 2), result: text(&r, 3), court: text(&r, 4), judge: text(&r, 5), category: text(&r, 6), pdf_id: text(&r, 7), pdf_name: text(&r, 8), size: r.get(9).and_then(Value::as_u64).unwrap_or(0), saved: r.get(11).and_then(Value::as_i64).unwrap_or(1) > 0, court_type: text(&r, 10), saved_at: r.get(11).and_then(Value::as_i64).unwrap_or(0).max(0) };
+            let o = Order { id: text(&r, 0), case: text(&r, 1), instance: text(&r, 2), result: text(&r, 3), court: text(&r, 4), judge: text(&r, 5), category: text(&r, 6), pdf_id: text(&r, 7), pdf_name: text(&r, 8), size: r.get(9).and_then(Value::as_u64).unwrap_or(0), saved: r.get(11).and_then(Value::as_i64).unwrap_or(1) > 0, court_type: text(&r, 10), saved_at: r.get(11).and_then(Value::as_i64).unwrap_or(0).max(0) , parties: Vec::new() };
             (!o.id.is_empty() && is_pdf_id(&o.pdf_id) && !o.case.is_empty() && !gone.contains(&o.pdf_id.to_lowercase())).then_some(o)
         })
         .collect()
@@ -150,6 +257,7 @@ pub fn to_json(o: &Order) -> Value {
         "id": o.id, "caseNumber": o.case, "instance": o.instance, "instanceWord": instance_word(&o.instance), "result": o.result, "resultWord": result_word(&o.result),
         "court": o.court, "judge": o.judge, "category": o.category, "courtType": o.court_type.to_lowercase(), "pdfId": o.pdf_id, "name": file_name(o),
         "size": o.size, "sizeLabel": size_label(o.size), "saved": o.saved, "savedAt": o.saved_at,
+        "parties": o.parties.iter().map(|p| json!({ "role": p.role, "roleWord": role_word(&p.role), "name": p.name, "tin": p.tin, "conf": p.conf, "kind": p.kind })).collect::<Vec<_>>(),
     })
 }
 
@@ -176,6 +284,8 @@ pub struct Query {
     pub category: String,
     /// one judge, the whole name
     pub judge: String,
+    /// a party of the order's case: a nine-digit STIR, or the words of a name (the app's «Tomonlar»)
+    pub party: String,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -216,11 +326,14 @@ impl Query {
         if (!self.court_name.is_empty() && !same(&o.court, &self.court_name)) || (!self.category.is_empty() && !same(&o.category, &self.category)) || (!self.judge.is_empty() && !same(&o.judge, &self.judge)) {
             return false;
         }
+        if !self.party.is_empty() && !o.parties.iter().any(|p| party_matches(p, &self.party)) {
+            return false;
+        }
         if self.saved.is_some_and(|s| s != o.saved) || self.year.is_some_and(|y| year_of(&o.case) != Some(y)) {
             return false;
         }
         let q = self.q.trim().to_lowercase();
-        q.is_empty() || o.case.to_lowercase().contains(&q) || crate::translit::to_latin(&format!("{} {} {}", o.court, o.judge, o.category)).to_lowercase().contains(&crate::translit::to_latin(&q).to_lowercase())
+        q.is_empty() || o.case.to_lowercase().contains(&q) || crate::translit::to_latin(&format!("{} {} {}", o.court, o.judge, o.category)).to_lowercase().contains(&crate::translit::to_latin(&q).to_lowercase()) || o.parties.iter().any(|p| party_matches(p, &self.q))
     }
 }
 
@@ -266,6 +379,9 @@ fn line(o: &Order, label: &str, with_case: bool) -> String {
     }
     if !o.category.is_empty() {
         out.push_str(&format!("<i>{}</i>\n", esc(&o.category)));
+    }
+    if !o.parties.is_empty() {
+        out.push_str(&format!("{}\n", party_line(&o.parties, 3)));
     }
     if !o.saved {
         out.push_str("⏳ <i>PDF hali yuklanmagan</i>\n");
@@ -335,7 +451,45 @@ mod tests {
     use super::*;
 
     fn o(id: &str, case: &str, inst: &str, result: &str) -> Order {
-        Order { id: id.into(), case: case.into(), instance: inst.into(), result: result.into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{id}"), pdf_name: "qaror.pdf".into(), size: 412 * 1024, saved: true, court_type: "ECONOMIC".into(), saved_at: 1 }
+        Order { id: id.into(), case: case.into(), instance: inst.into(), result: result.into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{id}"), pdf_name: "qaror.pdf".into(), size: 412 * 1024, saved: true, court_type: "ECONOMIC".into(), saved_at: 1, parties: Vec::new() }
+    }
+
+    #[test]
+    fn parties_parse_and_match_by_stir_or_by_name_in_either_script() {
+        let text = concat!(
+            r#"["2-1004-2503/8020","economic",1700000000000,[["plaintiff","«ИПОТЕКА БАНК» АЖ","202858483","exact","company","orginfo","IPOTEKA BANK AJ"],["defendant","KARIMOV A.","","","person","",""],["foo","BAD ROLE","","","",""]]]"#, "\n",
+            r#"["2-1004-2503/8021","economic",1,[["defendant","X MCHJ","12345","","company","",""]]]"#, "\n", // a STIR that is not nine digits drops the party, and a case with none left is no line
+            "not json\n",
+        );
+        let v = parse_parties(text.as_bytes());
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].0, norm("2-1004-2503/8020"));
+        assert_eq!(v[0].1.len(), 2);
+        let bank = &v[0].1[0];
+        assert!(party_matches(bank, "202858483") && !party_matches(bank, "202858484"));
+        assert!(party_matches(bank, "ipoteka bank") && party_matches(bank, "Ипотека банк") && party_matches(bank, "«IPOTEKA»"));
+        assert!(!party_matches(bank, "ip") && !party_matches(bank, "anor bank"), "two letters mean nothing; another bank is not this one");
+    }
+
+    #[test]
+    fn the_filter_and_the_search_box_use_the_parties_and_the_choice_list_skips_people() {
+        let mut a = o("1", "2-1004-2503/8020", "FIRST", "FULFILLED");
+        a.parties = vec![
+            Party { role: "plaintiff".into(), name: "IPOTEKA BANK AJ".into(), tin: "202858483".into(), conf: "exact".into(), kind: "company".into() },
+            Party { role: "defendant".into(), name: "KARIMOV A.".into(), tin: String::new(), conf: String::new(), kind: "person".into() },
+        ];
+        let mut b = o("2", "2-1004-2503/8020", "APPEAL", "REFUSED");
+        b.parties = a.parties.clone();
+        let c = o("3", "2-1004-2503/8021", "FIRST", "FULFILLED"); // not looked at
+        let q = Query { party: "202858483".into(), ..Query::default() };
+        assert!(q.matches(&a) && q.matches(&b) && !q.matches(&c));
+        assert!(Query { q: "ipoteka".into(), ..Query::default() }.matches(&a));
+        assert!(!Query { q: "ipoteka".into(), ..Query::default() }.matches(&c));
+        let v = party_values([&a, &b, &c].into_iter(), 10);
+        assert_eq!(v, vec![("202858483".to_string(), "IPOTEKA BANK AJ".to_string(), "202858483".to_string(), 2)], "one entry per company, counted in orders; the person is not offered");
+        // the chat line: roles, the STIR, «?» for an unchosen company, the names in Latin
+        let line = party_line(&[Party { role: "plaintiff".into(), name: "«ИПОТЕКА БАНК» АЖ".into(), tin: "202858483".into(), conf: "exact".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "ULTRA MAX MCHJ".into(), tin: String::new(), conf: "none".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "KARIMOV A.".into(), tin: String::new(), conf: String::new(), kind: "person".into() }], 2);
+        assert!(line.contains("Daʼvogar: ") && line.contains("(STIR 202858483)") && line.contains("Javobgar: ULTRA MAX MCHJ ?") && line.ends_with("+1"), "{line}");
     }
 
     #[test]

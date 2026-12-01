@@ -1251,6 +1251,49 @@ mod orders {
         assert_eq!(count(&get(&sh, "/api/orders?courtName=Andijon+tumanlararo+iqtisodiy+sudi&saved=0", Some(&me)).await.1), 1, "filters combine");
     }
 
+    #[tokio::test]
+    async fn the_parties_the_app_found_filter_the_orders_in_either_script_and_show_in_the_chat() {
+        let b = backup();
+        let mut all = buckets(false);
+        all.extend(orders_buckets());
+        let rows = vec![
+            json!([CASE, "economic", 1_774_000_000_000_i64, [["plaintiff", "«ИПОТЕКА БАНК» АЖ", "202858483", "exact", "company", "orginfo", "IPOTEKA BANK AJ"], ["defendant", "KARIMOV A.", "", "", "person", "", ""]]]),
+            json!(["2-1004-2503/8021", "economic", 1_774_000_000_000_i64, [["defendant", "ULTRA MAX MCHJ", "", "none", "company", "", ""]]]),
+            json!(["not a case"]),
+        ];
+        all.push(("parties:25".to_string(), rows.iter().map(|r| r.to_string()).collect::<Vec<_>>().join("\n") + "\n"));
+        publish(&b.channel, MAIN, &b.pass, 2, &all);
+        let sh = bot(&b);
+        sh.sync().await.unwrap();
+        let me = signed(4242);
+        let total = |j: &Value| j["orders"]["total"].as_i64().unwrap();
+        // the STIR, and the name in the other script: the same case's three orders
+        assert_eq!(total(&get(&sh, "/api/orders?party=202858483", Some(&me)).await.1), 3);
+        assert_eq!(total(&get(&sh, "/api/orders?party=ipoteka+bank", Some(&me)).await.1), 3);
+        assert_eq!(total(&get(&sh, "/api/orders?party=202858484", Some(&me)).await.1), 0);
+        // the search box finds a party too (a case number, a word of the court or a party)
+        assert_eq!(total(&get(&sh, "/api/orders?q=ultra", Some(&me)).await.1), 1);
+        assert_eq!(total(&get(&sh, "/api/orders?q=202858483", Some(&me)).await.1), 3);
+        // the choice list: companies only (a person is not offered), the STIR as the value when there is one, the commonest first; a list ignores its own filter
+        let (_, j) = get(&sh, "/api/orders?party=202858483", Some(&me)).await;
+        let list = j["orders"]["parties"].as_array().unwrap();
+        assert_eq!(list[0], json!({ "value": "202858483", "label": "«ИПОТЕКА БАНК» АЖ", "tin": "202858483", "count": 3 }));
+        assert!(list.iter().any(|p| p["value"] == "ULTRA MAX MCHJ" && p["count"] == 1), "{list:?}");
+        assert!(!list.iter().any(|p| p["label"] == "KARIMOV A."));
+        // every row carries its parties
+        let ps = j["orders"]["rows"][0]["parties"].as_array().unwrap();
+        assert_eq!((ps[0]["roleWord"].as_str(), ps[0]["tin"].as_str()), (Some("Daʼvogar"), Some("202858483")));
+        // the chat's list of the case says who the parties are, in Latin, with the STIR; a case nobody looked at says nothing
+        handle_update(sh.clone(), message(4242, &format!("/orders {CASE}"))).await;
+        let t = &sh.outbox.captured()[0].text;
+        assert!(t.contains("Daʼvogar: IPOTEKA BANK AJ") || t.contains("Daʼvogar: «IPOTEKA BANK» AJ"), "{t}");
+        assert!(t.contains("(STIR 202858483)") && t.contains("Javobgar: KARIMOV A."), "{t}");
+        // a backup with no parties bucket still reads, and filters to nothing
+        let (sh2, _b2) = with_orders().await;
+        assert_eq!(total(&get(&sh2, "/api/orders?party=202858483", Some(&me)).await.1), 0);
+        assert_eq!(get(&sh2, "/api/orders", Some(&me)).await.1["orders"]["parties"], json!([]));
+    }
+
     #[test]
     fn the_commonest_values_come_first_with_one_spelling() {
         let v = crate::orders::top_values(["Toshkent", "toshkent ", "", "Andijon", "Andijon", "Buxoro", "  "].into_iter(), 2);
