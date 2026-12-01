@@ -1,7 +1,7 @@
 // The «Qarorlar» tab: every court order the backup knows (found by the app on public.sud.uz), newest case first, narrowed by text, by what was downloaded, by court,
 // by result and by the case's year. A row opens the order's own screen (send to chat / ask for the download). Also the row and the pane the case and company screens reuse.
 import { h } from '../ui/h.js'
-import { Empty, ErrorBox, Field, FilterToggle, Pager, Picker, Row, Select, Skeletons } from '../ui/components.js'
+import { Chips, Empty, ErrorBox, Field, FilterToggle, Pager, Picker, Row, Select, Skeletons } from '../ui/components.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
 import { num } from '../core/format.js'
@@ -11,15 +11,15 @@ import { COURT } from './common.js'
 
 const debounce = (fn, ms = 300) => { let t = 0; return (v) => { clearTimeout(t); t = setTimeout(() => fn(v), ms) } }
 
-/** «Daʼvogar: ANOR BANK AJ (STIR 207275139) · Javobgar: …» in Latin: the first two parties of the order's case, when the app has looked at it */
-export const partiesText = (o) => (o.parties || []).slice(0, 2).map((p) => `${p.roleWord}: ${d(p.name)}${p.tin ? ` (STIR ${p.tin})` : ''}`).join(' · ')
+/** «Daʼvogar: ANOR BANK AJ · Javobgar: …» in Latin: the first two parties of the order's case, when the app has looked at it */
+export const partiesText = (o) => (o.parties || []).slice(0, 2).map((p) => `${p.roleWord}: ${d(p.name)}`).join(' · ') // the STIR is on the order's own screen: a list line holds both parties instead
 
 /** one order as a list row; `withCase` puts the case number first (lists across cases), otherwise the instance is the title (inside one case) */
 export function orderRow(o, { withCase = true } = {}) {
   // «yuklanmagan» is a word of the line, not a pill beside the title: a pill takes a third of a narrow phone's row and wraps everything else
   const sub = [withCase ? o.instanceWord : '', o.resultWord, o.saved ? o.sizeLabel : 'yuklanmagan'].filter(Boolean).join(' · ')
   return Row({
-    icon: 'order', title: withCase ? o.caseNumber : o.instanceWord,
+    icon: 'order', muted: !o.saved, plain: !withCase, title: withCase ? o.caseNumber : o.instanceWord,
     sub, sub2: partiesText(o) || d(o.court) || undefined,
     onOpen: () => go({ name: 'order', key: o.pdfId, case: o.caseNumber }),
   })
@@ -36,6 +36,7 @@ export function ordersTab(route, { signal }, opts = {}) {
   const where = opts.where || { name: 'home', tab: 'orders' }
   const st = { q: route.q || '', tin: opts.tin ?? (route.tin || ''), saved: route.saved || '', court: route.court || '', instance: route.instance || '', result: route.result || '', year: route.year || '', courtName: route.courtName || '', category: route.category || '', judge: route.judge || '', party: route.party || '' }
   const cardsHost = h('div', {})
+  const fileHost = h('div', {}) // «Hammasi / Yuklangan / Yuklanmagan» with their counts: the most used filter is one tap, not behind the funnel
   const selectsHost = h('div', { class: 'hidden' })
   const resetHost = h('div', {})
   const results = h('div', { class: 'stack pager-anchor' })
@@ -44,7 +45,7 @@ export function ordersTab(route, { signal }, opts = {}) {
   let size = pageSize()
 
   // the drop-downs live behind the funnel button (open at once when one of them is already on); the number on the button says how many are
-  const FACETS = ['instance', 'result', 'year', 'court', 'saved', 'courtName', 'category', 'judge', 'party']
+  const FACETS = ['instance', 'result', 'year', 'court', 'courtName', 'category', 'judge', 'party']
   const facetCount = () => FACETS.filter((k) => st[k] !== '').length
   let open = facetCount() > 0
   const toggle = FilterToggle({ onToggle: (o) => { open = o; selectsHost.classList.toggle('hidden', !open) } })
@@ -65,8 +66,7 @@ export function ordersTab(route, { signal }, opts = {}) {
       one('instance', 'Instansiya', 'Hammasi', f.instances.map((x) => ({ value: x.value, label: withCount(x.word, x.count) }))),
       one('result', 'Natija', 'Hammasi', f.results.map((x) => ({ value: x.value, label: withCount(x.word, x.count) }))),
       one('year', 'Yil', 'Hammasi', f.years.map((x) => ({ value: String(x.value), label: withCount(`20${x.value}`, x.count) }))),
-      one('court', 'Sud turi', 'Hammasi', Object.entries(f.courts).map(([k, n]) => ({ value: k, label: withCount(COURT[k] || k, n) }))),
-      one('saved', 'Fayl', 'Hammasi', [{ value: '1', label: withCount('Yuklangan', f.saved) }, { value: '0', label: withCount('Yuklanmagan', f.unsaved) }])),
+      one('court', 'Sud turi', 'Hammasi', Object.entries(f.courts).map(([k, n]) => ({ value: k, label: withCount(COURT[k] || k, n) })))),
     // the named court, the category and the judge are long lists: a bar with the current choice and a list with a search field (like the company choice)
     // «Tomon»: the companies that are a party of the orders' cases (the app's «Tomonlar»): the name, its STIR under it; the value sent back is the STIR (else the name)
     ...[['courtName', 'Sud', f.courtNames], ['category', 'Kategoriya', f.categories], ['judge', 'Sudya', f.judges], ['party', 'Tomon', f.parties]]
@@ -86,13 +86,14 @@ export function ordersTab(route, { signal }, opts = {}) {
       const pages = Math.max(1, Math.ceil(r.total / size))
       if (page > pages) { page = pages; keep(); return load(facets) } // the list got shorter than the page asked for
       if (facets || !selectsHost.firstChild) drawFacets(r)
+      fileHost.replaceChildren(Chips([{ value: '', label: "Hammasi" }, { value: '1', label: `Yuklangan · ${num(r.saved)}` }, { value: '0', label: `Yuklanmagan · ${num(r.unsaved)}` }], st.saved, (v) => pick('saved', v), { scroll: true }))
       results.replaceChildren()
       if (!r.rows.length) { results.append(Empty(any() ? 'Bu filtr boʻyicha qaror yoʻq.' : 'Zaxirada qarorlar yoʻq. Ilovada ishning «Qarorlar» tugmasini bosib tekshiring, soʻng zaxira oling.')); return }
       const turn = (n) => { page = n; keep(); load(false); results.scrollIntoView({ block: 'start' }) }
       const resize = (n) => { size = n; setPageSize(n); page = 1; keep(); load(false) }
       const pager = (end = false) => Pager({ end, page, size, total: r.total, onPage: turn, onSize: resize })
       results.append(
-        h('div', { class: 'section-label' }, `${num(r.total)} ta qaror · yuklangan ${num(r.saved)} · yuklanmagan ${num(r.unsaved)}`),
+        h('div', { class: 'section-label' }, `${num(r.total)} ta qaror`),
         pager(),
         h('div', { class: 'list' }, ...r.rows.map((o) => orderRow(o))),
         pager(true))
@@ -104,5 +105,5 @@ export function ordersTab(route, { signal }, opts = {}) {
 
   const field = Field({ placeholder: 'Ish raqami, sud, tomon…', value: st.q, compact: true, onInput: debounce((v) => { st.q = v.trim(); page = 1; keep(); load(true) }) })
   load(true)
-  return h('div', { class: 'stack' }, h('div', { class: 'filterrow' }, field.el, toggle), cardsHost, selectsHost, resetHost, results)
+  return h('div', { class: 'stack' }, h('div', { class: 'filterrow' }, field.el, toggle), fileHost, cardsHost, selectsHost, resetHost, results)
 }

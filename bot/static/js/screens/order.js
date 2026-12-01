@@ -62,7 +62,8 @@ export async function orderScreen(route, { signal }) {
       Kv('Sud', d(o.court)), Kv('Sudya', d(o.judge)), Kv('Turkum', d(o.category)), Kv('Natija', o.resultWord),
       o.saved && Kv('Hajmi', o.sizeLabel, { raw: true }), o.saved && o.savedAt > 1e11 && Kv('Yuklangan', dmy(o.savedAt), { raw: true }),
       action),
-    o.parties?.length > 0 && Card({ title: 'Tomonlar' }, ...o.parties.map((p) => Kv(p.roleWord, `${d(p.name)}${p.tin ? ` · STIR ${p.tin}` : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? ' · STIR aniqlanmadi' : ''}`, { raw: true }))),
+    o.parties?.length > 0 && Card({ title: 'Tomonlar' }, ...o.parties.map((p) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, p.roleWord),
+      h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono' }, `STIR ${p.tin}`) : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? h('span', { class: 'kv__sub' }, 'STIR aniqlanmadi') : null)))),
     !o.saved && h('p', { class: 'muted small hint' }, 'Sud saytidan yuklashni ilova bajaradi (u yoqilgan va botga ulangan boʻlishi kerak). Yuklangach bot faylni oʻzi chatga yuboradi, bu sahifa ham yangilanib «Botga yuborish» chiqadi (sahifa ochiq tursa).'),
     others.length > 0 && [SectionLabel(`Shu ishning boshqa qarorlari (${others.length})`), List(...others.map((x) => orderRow(x, { withCase: false })))])
 }

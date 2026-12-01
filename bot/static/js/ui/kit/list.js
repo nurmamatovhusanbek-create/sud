@@ -2,12 +2,13 @@
 import { h } from '../h.js'
 import { icon } from '../icons.js'
 import { SIZES } from '../../core/page-size.js'
+import { num } from '../../core/format.js'
 
-/** a row: an icon, a title (mono), up to two sub lines (the second is clamped to two lines), a tag and a chevron */
-export const Row = ({ icon: ic, title, sub, sub2, tag, onOpen }) =>
-  h('div', { class: 'row', role: 'button', tabindex: '0', on: { click: onOpen, keydown: (e) => { if (e.key === 'Enter') onOpen() } } },
+/** a row: an icon, a title (mono), up to two sub lines (the second is clamped to two lines), a tag and a chevron; `muted` takes the colour out of the icon (a thing that is not there yet); `plain` sets the title in the text font (words, not an identifier) */
+export const Row = ({ icon: ic, title, sub, sub2, tag, muted, plain, onOpen }) =>
+  h('div', { class: muted ? 'row row--muted' : 'row', role: 'button', tabindex: '0', on: { click: onOpen, keydown: (e) => { if (e.key === 'Enter') onOpen() } } },
     ic && h('span', { class: 'row__icon' }, icon(ic)),
-    h('div', { class: 'row__main' }, h('div', { class: 'row__title' }, title), sub != null && h('div', { class: 'row__sub' }, sub), sub2 && h('div', { class: 'row__sub row__sub--clamp' }, sub2)),
+    h('div', { class: 'row__main' }, h('div', { class: plain ? 'row__title row__title--plain' : 'row__title' }, title), sub != null && h('div', { class: 'row__sub' }, sub), sub2 && h('div', { class: 'row__sub row__sub--clamp' }, sub2)),
     tag && h('span', { class: 'tag' }, tag),
     h('span', { class: 'row__chev' }, icon('chevron', 18)))
 
@@ -24,14 +25,14 @@ export function Pager({ page, size, total, onPage, onSize, end = false }) {
   const go = (n, label, text, off) => h('button', { type: 'button', class: 'pager__btn', 'aria-label': label, disabled: off, on: { click: () => onPage(n) } }, text)
   const sel = h('select', { class: 'pager__size', 'aria-label': 'Sahifadagi qatorlar soni', on: { change: () => onSize(Number(sel.value)) } },
     ...SIZES.map((n) => h('option', { value: String(n), selected: n === size }, String(n))))
-  if (total <= SIZES[0]) return end ? document.createDocumentFragment() : h('div', { class: 'pager pager--min' }, h('span', { class: 'pager__range muted small' }, `${from}–${to} / ${total}`))
+  if (total <= SIZES[0]) return end ? document.createDocumentFragment() : h('div', { class: 'pager pager--min' }, h('span', { class: 'pager__range muted small' }, `${num(from)}–${num(to)} / ${num(total)}`))
   return h('div', { class: 'pager' },
     h('label', { class: 'pager__sizebox' }, h('span', { class: 'muted small' }, 'Sahifada'), sel),
-    h('span', { class: 'pager__range muted small' }, `${from}–${to} / ${total}`),
+    h('span', { class: 'pager__range muted small' }, `${num(from)}–${num(to)} / ${num(total)}`),
     h('span', { class: 'pager__nav' },
       go(1, 'Birinchi sahifa', icon('first', 18), page <= 1),
       go(page - 1, 'Oldingi sahifa', icon('back', 18), page <= 1),
-      h('span', { class: 'pager__page mono' }, `${page} / ${pages}`),
+      h('span', { class: 'pager__page mono' }, `${num(page)} / ${num(pages)}`),
       go(page + 1, 'Keyingi sahifa', icon('chevron', 18), page >= pages),
       go(pages, 'Oxirgi sahifa', icon('last', 18), page >= pages)))
 }

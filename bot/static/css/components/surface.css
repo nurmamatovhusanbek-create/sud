@@ -9,6 +9,7 @@
 .kv:first-of-type { border-top: 0; }
 .kv__k { flex: none; max-width: 42%; color: var(--text-2); }
 .kv__v { text-align: right; word-break: break-word; }
+.kv__sub { display: block; margin-top: 1px; color: var(--text-2); font-size: var(--text-xs); white-space: nowrap; }
 
 /* the headline of a screen: a small caption, the identifier (a number in mono, a name in sans), a line under it */
 .hero { position: relative; overflow: hidden; margin: 0 0 var(--space-3); padding: var(--space-6) var(--space-5); border-radius: var(--radius-hero); background: var(--hero); color: var(--hero-ink); }
