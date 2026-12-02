@@ -328,6 +328,13 @@ describe('«Kuzatuvga olish» / «Kuzatuvdan olish» from the bot', () => {
     expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).not.toContain('207275139')
     expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })).toEqual(['300000001'])
     expect(cm.readCompany('207275139')).not.toBeNull() // the data stays
+    // the open page is told (the app's company lists are the browser's registry): one entry per company, the latest wins, taking empties it
+    const ib = await import('../registry-inbox')
+    expect(ib.takeInbox().map((e) => [e.tin, e.on])).toEqual([['207275139', false]])
+    expect(ib.takeInbox()).toEqual([])
+    ib.pushInbox({ tin: '300000001', on: true, name: 'X MCHJ' })
+    ib.pushInbox({ tin: '300000001', on: false })
+    expect(ib.takeInbox().map((e) => [e.tin, e.on])).toEqual([['300000001', false]]) // the latest wins
     // a chosen list loses it too
     ws.saveWatchConfig({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })
     await bl.watchCompany('207275139', false)

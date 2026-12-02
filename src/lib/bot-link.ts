@@ -18,6 +18,8 @@ import { readTelegram } from './telegram-config'
 import { watchRunning } from './watch'
 import { readWatchConfig, saveWatchConfig, setUnwatched, unwatchedTins } from './watch-store'
 import { ensureCompany } from './company-meta'
+import { companyNameOf } from './db-buckets'
+import { partyNameOf, pushInbox } from './registry-inbox'
 import { logger } from '@/infra/logger'
 
 /**
@@ -269,6 +271,8 @@ async function refreshCompany(tin: string): Promise<{ ok: boolean; note: string 
 export async function watchCompany(tin: string, on: boolean): Promise<{ ok: boolean; note: string }> {
   try {
     const cfg = readWatchConfig()
+    const name = companyNameOf(tin) ?? partyNameOf(tin)
+    pushInbox({ tin, on, name }) // the open page flips its own registry (the company lists of the app live in the browser)
     if (!on) {
       setUnwatched(tin, true)
       if (cfg.tins) saveWatchConfig({ ...cfg, tins: cfg.tins.filter((t) => t !== tin) })

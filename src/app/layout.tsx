@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import { PresenceBeat } from "@/components/shell/presence-beat";
+import { RegistryInbox } from "@/components/shell/registry-inbox";
 import { LOOK_BOOT_SCRIPT, MOTION_BOOT_SCRIPT, THEME_BOOT_SCRIPT } from "@/lib/theme-boot";
 // v18 faces (Plus Jakarta Sans for the UI, IBM Plex Mono for figures) are self-hosted: fonts.css + ./fonts/*.woff2.
 // Not next/font/google: that downloads from Google at dev/build time and fails offline or behind a firewall.
@@ -41,6 +42,7 @@ export default function RootLayout({
       <body className="antialiased bg-background text-foreground">
         {children}
         <PresenceBeat />
+        <RegistryInbox />
         <Toaster position="bottom-right" closeButton expand visibleToasts={4} gap={8} offset={20} mobileOffset={12} />
       </body>
     </html>
