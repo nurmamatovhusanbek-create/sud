@@ -148,6 +148,7 @@ export function createDownloadJob(deps: JobDeps) {
               break
             }
             st.note = `VLM kvotasi tugagan: ${hhmm(back)} da oʻzi davom etadi (${ids.length - i} ta qaror qoldi). Toʻxtatish uchun «Toʻxtatish» ni bosing`
+            console.log(`[orders-download] ${st.note}`)
             const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
             while (!stopFlag && now() < back + 5_000) await sleep(Math.min(5_000, Math.max(1, back + 5_000 - now())))
             st.resumeAt = 0
@@ -156,6 +157,7 @@ export function createDownloadJob(deps: JobDeps) {
               st.phase = 'stopped'
               break
             }
+            console.log('[orders-download] VLM kvotasi tiklandi: yuklash davom etmoqda')
             i-- // the same order again, now that the quota is back
             continue
           }
@@ -163,6 +165,7 @@ export function createDownloadJob(deps: JobDeps) {
           if (READER_MISSED_RE.test(message)) {
             // the local reader could not solve this order's captcha and every model is out: the order is saved as «to try later» (the report lists it; the schedule leaves it out for
             // a while) and the job goes on with the NEXT order, which may get a picture the reader can read. This is not the site's fault and not the same failure for every order.
+            console.log(`[orders-download] ${d.caseNumber || id}: mahalliy oʻqigich captchani yecha olmadi, keyingisiga oʻtildi`)
             st.done++
             continue
           }

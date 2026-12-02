@@ -536,6 +536,8 @@ export function OrdersView() {
                   {status === 'never' ? 'Yuklanmagan' : 'Fayli oʻchirilgan'} qarorlar: <b>{status === 'never' ? counts.never : counts.gone} ta</b>
                   {filtered ? ' (filtr boʻyicha)' : ''}
                   {bulk ? ` · yuklanmoqda ${bulk.done}/${bulk.total}` : ''}
+                  {/* what the job is doing now: the order in hand, or WHY it is waiting (the captcha readers' quota): a silent screen looked like a hang */}
+                  {bulk && dl.job?.note ? <div style={{ color: 'var(--warn-text, var(--neg-text))', fontSize: 12.5, marginTop: 4 }} role="status">{dl.job.note}</div> : bulk && dl.job?.current ? <div className="faint" style={{ fontSize: 12.5, marginTop: 4 }}>Hozir: <span className="mono">{dl.job.current}</span></div> : null}
                 </span>
                 <span style={{ display: 'flex', gap: 8 }}>
                   {bulk && (
