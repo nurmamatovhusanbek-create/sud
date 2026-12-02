@@ -182,6 +182,72 @@ pub fn year_of(case: &str) -> Option<u32> {
 }
 
 /// cases compare case- and space-insensitively
+/// a company the PUBLISHED ORDERS name as a party (the app's «Tomonlar» job): the Kompaniyalar tab lists them next to the watched companies, so the bot can help with ANY company that
+/// is in a court order, not only the few the app scrapes
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyCompany {
+    pub tin: String,
+    /// the name the courts wrote most often
+    pub name: String,
+    /// distinct orders and distinct cases
+    pub orders: usize,
+    pub cases: usize,
+    /// distinct cases per role
+    pub plaintiff: usize,
+    pub defendant: usize,
+    pub third: usize,
+}
+
+/// a STIR the app is sure of (the court gave it, one of its own companies, or the exact name on orginfo): the only kind that makes a party «this company»
+pub fn is_sure(conf: &str) -> bool {
+    matches!(conf, "exact" | "given" | "known")
+}
+
+/// every company with a sure STIR among the parties of the orders, the busiest first
+pub fn party_companies(all: &[Order]) -> Vec<PartyCompany> {
+    use std::collections::{BTreeMap, BTreeSet};
+    #[derive(Default)]
+    struct Acc {
+        names: BTreeMap<String, usize>,
+        orders: BTreeSet<String>,
+        cases: BTreeSet<String>,
+        by_role: [BTreeSet<String>; 3],
+    }
+    let mut by: BTreeMap<String, Acc> = BTreeMap::new();
+    for o in all {
+        let case = norm(&o.case);
+        for p in o.parties.iter().filter(|p| p.kind == "company" && p.tin.len() == 9 && is_sure(&p.conf)) {
+            let a = by.entry(p.tin.clone()).or_default();
+            if !p.name.trim().is_empty() {
+                *a.names.entry(p.name.trim().to_string()).or_default() += 1;
+            }
+            a.orders.insert(o.id.clone());
+            a.cases.insert(case.clone());
+            let i = match p.role.as_str() {
+                "plaintiff" => 0,
+                "defendant" => 1,
+                _ => 2,
+            };
+            a.by_role[i].insert(case.clone());
+        }
+    }
+    let mut out: Vec<PartyCompany> = by
+        .into_iter()
+        .map(|(tin, a)| PartyCompany {
+            name: a.names.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(n, _)| n.clone()).unwrap_or_default(),
+            tin,
+            orders: a.orders.len(),
+            cases: a.cases.len(),
+            plaintiff: a.by_role[0].len(),
+            defendant: a.by_role[1].len(),
+            third: a.by_role[2].len(),
+        })
+        .collect();
+    out.sort_by(|a, b| b.orders.cmp(&a.orders).then(a.tin.cmp(&b.tin)));
+    out
+}
+
 pub fn norm(case: &str) -> String {
     case.split_whitespace().collect::<String>().to_uppercase()
 }

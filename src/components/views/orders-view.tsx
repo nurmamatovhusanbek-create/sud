@@ -16,7 +16,7 @@
 
 import { CopyText } from '@/components/ui-custom/copy-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ChevronLeft, ChevronRight, Download, FileText, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, FileText, Loader2, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { toast } from '@/lib/notify'
 import { EmptyBlock, Seg, SkRows } from '@/components/proto/primitives'
 import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-handover'
@@ -580,9 +580,11 @@ export function OrdersView() {
                       <option key={n} value={n}>{n} tadan</option>
                     ))}
                   </SelectField>
+                  <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part <= 1} onClick={() => setBatchPart(1)} aria-label="Birinchi qism"><ChevronsLeft /></button>
                   <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part <= 1} onClick={() => setBatchPart(b.part - 1)} aria-label="Oldingi qism"><ChevronLeft /></button>
                   <span className="mono">{b.part} / {b.parts}</span>
                   <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part >= b.parts} onClick={() => setBatchPart(b.part + 1)} aria-label="Keyingi qism"><ChevronRight /></button>
+                  <button className="btn btn-outline btn-xs" disabled={!!bulk || b.part >= b.parts} onClick={() => setBatchPart(b.parts)} aria-label="Oxirgi qism"><ChevronsRight /></button>
                   <button className="btn btn-primary btn-sm" disabled={!!bulk} onClick={() => void downloadPart(status, total)} title="Faqat shu oraliqdagi qarorlarni yuklaydi; qolganlariga tegmaydi">
                     {bulk ? <Loader2 className="spin" /> : <Download />}
                     <span>Yuklash: {b.from}–{b.to} ({b.count} ta)</span>

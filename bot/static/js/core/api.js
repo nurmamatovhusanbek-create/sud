@@ -85,6 +85,8 @@ export const api = {
   adminUser: (body, o) => post('/api/admin/user', body, o),
   adminRequest: (body, o) => post('/api/admin/request', body, o),
   companies: (o) => get('/api/companies', o),
+  /** the companies the published orders name as a party and the backup does not scrape: { q, offset, limit } → { total, rows: [{ tin, name, orders, cases, plaintiff, defendant, third }] } */
+  partyCompanies: (p, o) => get(`/api/party-companies?${q(p)}`, o),
   search: (text, o) => get(`/api/search?${q({ q: text })}`, o),
   caseOf: (num, o) => get(`/api/case?${q({ num })}`, o),
   bill: (num, o) => get(`/api/bill?${q({ num })}`, o),

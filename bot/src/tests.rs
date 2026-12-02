@@ -707,6 +707,7 @@ mod chat {
             cases: 40_000 + i,
             courts: Default::default(),
             by_year: vec![],
+            party: None,
         }
     }
 
@@ -1322,6 +1323,48 @@ mod orders {
         let (sh2, _b2) = with_orders().await;
         assert_eq!(total(&get(&sh2, "/api/orders?party=202858483", Some(&me)).await.1), 0);
         assert_eq!(get(&sh2, "/api/orders", Some(&me)).await.1["orders"]["parties"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn the_companies_the_orders_name_are_listed_searched_and_opened_though_the_backup_does_not_scrape_them() {
+        let b = backup();
+        let mut all = buckets(false);
+        all.extend(orders_buckets());
+        let rows = vec![json!([CASE, "economic", 1_774_000_000_000_i64, [["plaintiff", "«ИПОТЕКА БАНК» АЖ", "202858483", "exact", "company", "orginfo", "IPOTEKA BANK AJ"], ["defendant", "ULTRA MAX MCHJ", "300000009", "partial", "company", "orginfo", "ULTRA MAX MCHJ X"]]])];
+        all.push(("parties:25".to_string(), rows.iter().map(|r| r.to_string()).collect::<Vec<_>>().join("\n") + "\n"));
+        publish(&b.channel, MAIN, &b.pass, 2, &all);
+        let sh = bot(&b);
+        sh.sync().await.unwrap();
+        let me = signed(4242);
+        // the list: only a SURE STIR makes a company (the weak «partial» one is left out), with its figures; a name in either script and a STIR prefix find it, a stranger finds nothing
+        let (_, j) = get(&sh, "/api/party-companies", Some(&me)).await;
+        assert_eq!(j["total"], 1, "{j}");
+        let c = &j["rows"][0];
+        assert_eq!((c["tin"].as_str(), c["orders"].as_u64(), c["cases"].as_u64(), c["plaintiff"].as_u64(), c["defendant"].as_u64()), (Some("202858483"), Some(3), Some(1), Some(1), Some(0)), "{c}");
+        assert_eq!(get(&sh, "/api/party-companies?q=ipoteka", Some(&me)).await.1["total"], 1);
+        assert_eq!(get(&sh, "/api/party-companies?q=Ипотека+банк", Some(&me)).await.1["total"], 1);
+        assert_eq!(get(&sh, "/api/party-companies?q=2028", Some(&me)).await.1["total"], 1);
+        assert_eq!(get(&sh, "/api/party-companies?q=999", Some(&me)).await.1["total"], 0);
+        // a scraped company is in the OTHER list, not in this one
+        assert!(!j["rows"].as_array().unwrap().iter().any(|r| r["tin"] == TIN));
+        // the company opens: its figures per role, its court types and years, no bills
+        let (st, o) = get(&sh, "/api/overview?tin=202858483", Some(&me)).await;
+        assert_eq!(st, StatusCode::OK, "{o}");
+        assert_eq!(o["overview"]["party"], json!({ "orders": 3, "plaintiff": 1, "defendant": 0, "third": 0 }));
+        assert_eq!(o["overview"]["cases"], 1);
+        assert_eq!(o["overview"]["courts"]["economic"], 1);
+        assert_eq!(o["overview"]["bills"], 0);
+        // …a company nobody names is still «not in the backup»
+        assert_eq!(get(&sh, "/api/overview?tin=111111111", Some(&me)).await.0, StatusCode::NOT_FOUND);
+        // its orders come by the company filter too (it is in no list of its own): the three orders of the case
+        let (_, p) = get(&sh, "/api/orders?tin=202858483", Some(&me)).await;
+        assert_eq!(p["orders"]["total"], 3, "{p}");
+        // the search box finds it by STIR and by name, marked as a company the backup does not scrape
+        let (_, s) = get(&sh, "/api/search?q=202858483", Some(&me)).await;
+        let hit = s["hits"].as_array().unwrap().iter().find(|h| h["tin"] == "202858483").unwrap_or_else(|| panic!("{s}"));
+        assert_eq!((hit["kind"].as_str(), hit["partyOnly"].as_bool(), hit["orders"].as_u64()), (Some("company"), Some(true), Some(3)));
+        let (_, s2) = get(&sh, "/api/search?q=ipoteka", Some(&me)).await;
+        assert!(s2["hits"].as_array().unwrap().iter().any(|h| h["tin"] == "202858483"), "{s2}");
     }
 
     #[test]

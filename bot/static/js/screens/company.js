@@ -1,6 +1,6 @@
 import { h } from '../ui/h.js'
 import { can } from '../core/me.js'
-import { Bars, Card, Columns, Empty, ErrorBox, Field, Hero, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
+import { Bars, Card, Columns, Empty, ErrorBox, Field, Hero, Kv, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
 import { billWord } from '../ui/status.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
@@ -106,14 +106,26 @@ function overviewPane(o, years) {
     years.length === 0 && Empty('Kvitansiyalar zaxirada yoʻq.'))
 }
 
+/** the overview of a company known only from the orders: how many orders and cases, in which role, in which courts and years */
+function partyPane(o) {
+  const p = o.party
+  const courts = Object.entries(o.courts).sort((a, b) => b[1] - a[1])
+  return h('div', { class: 'stack' },
+    Card({ title: 'Qarorlardagi oʻrni' }, Kv('Qarorlar', num(p.orders), { raw: true }), Kv('Ishlar', num(o.cases), { raw: true }), Kv('Javobgar', `${num(p.defendant)} ta ish`, { raw: true }), Kv('Daʼvogar', `${num(p.plaintiff)} ta ish`, { raw: true }), p.third > 0 && Kv('Uchinchi shaxs', `${num(p.third)} ta ish`, { raw: true })),
+    courts.length > 0 && Card({ title: 'Sud turlari boʻyicha ishlar' }, Bars(courts.map(([k, v]) => ({ label: COURT[k] || k, value: v })), { format: num })),
+    o.byYear.length > 0 && Card({ title: 'Ishlar roʻyxatga olingan yil' }, Columns(o.byYear.map((y) => ({ label: y.year, a: y.cases })))),
+    h('p', { class: 'muted small hint' }, 'Bu kompaniya kuzatuvda emas: faqat eʼlon qilingan qarorlardagi tomon sifatida maʼlum (ilovaning «Tomonlar» ishi aniqlagan), shuning uchun kvitansiyalari va sud roʻyxati yoʻq.'))
+}
+
 export async function company(route, { signal }) {
   const { overview: o } = await api.overview(route.key, { signal })
   const years = (o.years || []).slice().sort().reverse()
-  const tab = route.tab || 'overview'
-  const dates = [o.firstAt ? `Birinchi yuklash ${dmy(o.firstAt)}` : '', o.refreshedAt ? `maʼlumot ${dmy(o.refreshedAt)} holatiga` : ''].filter(Boolean).join(' · ') || 'Zaxiradagi kompaniya'
+  const party = o.party || null // a company the backup does not scrape but the published orders name as a party: only its orders are known
+  const tab = party ? 'orders' : route.tab || 'overview'
+  const dates = party ? 'Qarorlardagi tomon (kuzatuvda emas)' : [o.firstAt ? `Birinchi yuklash ${dmy(o.firstAt)}` : '', o.refreshedAt ? `maʼlumot ${dmy(o.refreshedAt)} holatiga` : ''].filter(Boolean).join(' · ') || 'Zaxiradagi kompaniya'
   // a tab switch redraws ONLY the pane under the tabs (the header, the figures and the overview data stay; the old pane's requests are cancelled), not the whole screen
   // only the parts this person may open (the server refuses the rest anyway)
-  const tabList = [{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => !t.need || can(t.need))
+  const tabList = [{ value: 'overview', label: 'Umumiy' }, { value: 'cases', label: 'Ishlar', need: 'cases' }, { value: 'bills', label: 'Toʻlovlar', need: 'bills' }, { value: 'orders', label: 'Qarorlar', need: 'orders' }, { value: 'hearings', label: 'Majlislar', need: 'hearings' }].filter((t) => (!party || t.value === 'overview' || t.value === 'orders') && (!t.need || can(t.need)))
   const billYears = o.byYear.filter((y) => y.bills > 0).map((y) => ({ year: y.year, bills: y.bills })).sort((a, b) => b.year - a.year)
   const tabsHost = h('div', {})
   const paneHost = h('div', {})
@@ -125,7 +137,7 @@ export async function company(route, { signal }) {
     const mine = ctl
     signal.addEventListener('abort', () => mine.abort(), { once: true })
     const s = mine.signal
-    paneHost.replaceChildren(t === 'overview' ? overviewPane(o, years) : t === 'cases' ? casesPane(o.tin, r, s) : t === 'orders' ? ordersPane(o.tin, r, s) : t === 'hearings' ? hearingsPane(o.tin, r, s) : billsPane(o.tin, billYears, r, s))
+    paneHost.replaceChildren(t === 'overview' ? (party ? partyPane(o) : overviewPane(o, years)) : t === 'cases' ? casesPane(o.tin, r, s) : t === 'orders' ? ordersPane(o.tin, r, s) : t === 'hearings' ? hearingsPane(o.tin, r, s) : billsPane(o.tin, billYears, r, s))
   }
   const drawTabs = () => tabsHost.replaceChildren(Tabs(tabList, shown, (v) => {
     if (v === shown) return
@@ -140,6 +152,6 @@ export async function company(route, { signal }) {
   return h('div', { class: 'screen stack' },
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name, aside: CopyButton(o.tin, 'STIR raqamini') }),
-    Stats(...[[o.cases, 'ish'], [o.bills, 'toʻlov']].map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
+    Stats(...(party ? [[o.party.orders, 'qaror'], [o.cases, 'ish']] : [[o.cases, 'ish'], [o.bills, 'toʻlov']]).map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
     tabsHost, paneHost)
 }

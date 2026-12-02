@@ -11,6 +11,7 @@ import { setHint } from '../shell.js'
 const GROUPS = [['company', 'Kompaniyalar', 'company'], ['case', 'Ishlar', 'case'], ['bill', 'Kvitansiyalar', 'bill']]
 
 function subOf(x) {
+  if (x.kind === 'company' && x.partyOnly) return `STIR ${x.tin} · ${num(x.orders)} qaror · qarorlardagi tomon`
   if (x.kind === 'company') return `${x.name ? `STIR ${x.tin} · ` : ''}${num(x.bills)} toʻlov · ${num(x.found)} ish`
   if (x.kind === 'bill') return `${x.caseNumber ? `ish ${x.caseNumber} · ` : ''}${x.year}`
   return `${courtName(x.court)} · 20${x.year}`

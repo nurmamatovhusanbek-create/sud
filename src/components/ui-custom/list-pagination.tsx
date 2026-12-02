@@ -8,7 +8,7 @@
  * styling on top of the shadcn Pagination primitives.
  */
 
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import {
   Pagination,
@@ -85,6 +85,11 @@ export function ListPagination({ page, pageSize, total, onPage, onPageSize, hide
       <Pagination style={{ margin: 0, width: 'auto' }}>
         <PaginationContent>
           <PaginationItem>
+            <PaginationLink href="#" aria-label="Birinchi sahifa" size="icon" className={page <= 1 ? 'pointer-events-none opacity-40' : undefined} onClick={go(1)}>
+              <ChevronsLeft />
+            </PaginationLink>
+          </PaginationItem>
+          <PaginationItem>
             <PaginationLink
               href="#"
               aria-label="Oldingi sahifa"
@@ -117,6 +122,11 @@ export function ListPagination({ page, pageSize, total, onPage, onPageSize, hide
               onClick={go(page + 1)}
             >
               <ChevronRight />
+            </PaginationLink>
+          </PaginationItem>
+          <PaginationItem>
+            <PaginationLink href="#" aria-label="Oxirgi sahifa" size="icon" className={page >= totalPages ? 'pointer-events-none opacity-40' : undefined} onClick={go(totalPages)}>
+              <ChevronsRight />
             </PaginationLink>
           </PaginationItem>
         </PaginationContent>

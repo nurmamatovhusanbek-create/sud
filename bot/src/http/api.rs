@@ -32,6 +32,13 @@ pub async fn companies(u: AuthUser, sh: Sh) -> AppResult<Json<Value>> {
     Ok(Json(json!({ "ok": true, "companies": sh.companies().await, "info": sh.info().await })))
 }
 
+/// the companies the published orders name as a party and the backup does not scrape (the «Kompaniyalar» tab's second list): `?q=&offset=&limit=`
+pub async fn party_companies(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
+    u.need_any(&[Feat::Companies, Feat::Orders])?;
+    let (total, rows) = sh.party_companies_page(get(&q, "q"), num(&q, "offset", 0, 1_000_000), num(&q, "limit", 30, 100)).await;
+    Ok(Json(json!({ "ok": true, "total": total, "rows": rows })))
+}
+
 pub async fn overview(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
     u.need(Feat::Companies)?;
     Ok(Json(json!({ "ok": true, "overview": sh.overview(&tin(&q)?).await? })))

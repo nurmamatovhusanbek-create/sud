@@ -47,6 +47,18 @@ pub struct Overview {
     pub cases: usize,
     pub courts: BTreeMap<String, usize>,
     pub by_year: Vec<YearCount>,
+    /// set for a company the backup does not scrape but the published orders name as a party: its orders and cases per role (the screen then shows only the orders)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub party: Option<PartyStats>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PartyStats {
+    pub orders: usize,
+    pub plaintiff: usize,
+    pub defendant: usize,
+    pub third: usize,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]

@@ -1,7 +1,7 @@
 //! The questions the bot answers, over the locator in memory and the buckets fetched on demand. Pure of HTTP and chat: `http/` and `chat.rs` only
 //! call these and format the result.
 
-use crate::domain::{Bill, BillPage, CaseRef, CasePage, CaseView, Company, CompanyHit, Hearing, HearingCompany, HearingPage, Overview, YearBills, YearCount};
+use crate::domain::{Bill, BillPage, CaseRef, CasePage, CaseView, Company, CompanyHit, Hearing, HearingCompany, HearingPage, Overview, PartyStats, YearBills, YearCount};
 use crate::error::{AppError, AppResult};
 use crate::index::is_case_like;
 use crate::orders::{self, Order};
@@ -11,7 +11,7 @@ use crate::state::Shared;
 
 /// the furthest the hearings are looked at (days from today)
 pub const MAX_HEARING_DAYS: u32 = 90;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::Read};
 
 /// one bucket's lines, as JSON arrays
@@ -128,7 +128,7 @@ impl Shared {
 
     /// The dashboard of a company: its numbers, its cases per court type and per registration year, and its bills per year.
     pub async fn overview(&self, tin: &str) -> AppResult<Overview> {
-        let company = self.company(tin).await.ok_or_else(|| AppError::NotFound("Bunday kompaniya zaxirada yoʻq".into()))?;
+        let Some(company) = self.company(tin).await else { return self.party_overview(tin).await };
         let cases = { self.st.read().await.index.shard_cases(tin) };
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut per_year: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
@@ -150,7 +150,52 @@ impl Shared {
             }
         }
         let by_year = per_year.into_iter().filter(|(y, _)| *y >= 2000).map(|(year, (cases, bills))| YearCount { year, cases, bills }).collect();
-        Ok(Overview { company, cases: cases.len(), courts, by_year })
+        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None })
+    }
+
+    /// Every company the published orders name as a party with a sure STIR (the app's «Tomonlar»), the busiest first.
+    pub async fn party_companies(&self) -> Vec<orders::PartyCompany> {
+        match self.orders_all().await {
+            Ok(all) => orders::party_companies(&all),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// One page of the companies the orders name that the backup does NOT scrape (those are in the other list), filtered by a name (either script) or a STIR prefix.
+    pub async fn party_companies_page(&self, q: &str, offset: usize, limit: usize) -> (usize, Vec<orders::PartyCompany>) {
+        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().collect();
+        let q = q.trim();
+        let digits = !q.is_empty() && q.chars().all(|c| c.is_ascii_digit());
+        let list: Vec<orders::PartyCompany> = self
+            .party_companies()
+            .await
+            .into_iter()
+            .filter(|c| !mine.contains(&c.tin) && (q.is_empty() || if digits { c.tin.starts_with(q) } else { crate::party::name_matches_query(&c.name, q) }))
+            .collect();
+        (list.len(), list.into_iter().skip(offset).take(limit).collect())
+    }
+
+    /// The dashboard of a company the backup does not scrape but the orders name as a party: its orders and cases per role, the court types and registration years of its cases.
+    async fn party_overview(&self, tin: &str) -> AppResult<Overview> {
+        let none = || AppError::NotFound("Bunday kompaniya zaxirada yoʻq".into());
+        let all = self.orders_all().await?;
+        let pc = orders::party_companies(&all).into_iter().find(|c| c.tin == tin).ok_or_else(none)?;
+        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
+        let mut per_year: BTreeMap<u32, usize> = BTreeMap::new();
+        let mut seen = std::collections::HashSet::new();
+        for o in all.iter().filter(|o| o.parties.iter().any(|p| p.tin == tin && orders::is_sure(&p.conf))) {
+            let case = orders::norm(&o.case);
+            if !seen.insert(case.clone()) {
+                continue;
+            }
+            *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
+            if let Some(yy) = orders::year_of(&case) {
+                *per_year.entry(2000 + yy).or_default() += 1;
+            }
+        }
+        let by_year = per_year.into_iter().map(|(year, cases)| YearCount { year, cases, bills: 0 }).collect();
+        let company = Company { tin: tin.to_string(), name: pc.name.clone(), ..Default::default() };
+        Ok(Overview { company, cases: pc.cases, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }) })
     }
 
     /// the search box: a STIR (company), a bill number or a case number, by prefix
@@ -174,6 +219,14 @@ impl Shared {
             for c in self.companies().await.into_iter().filter(|c| crate::party::name_matches_query(&c.name, q)).take(limit) {
                 let hit = CompanyHit { kind: "company", key: c.tin.clone(), tin: c.tin, name: c.name, bills: c.bills, found: c.found, refreshed_at: c.refreshed_at };
                 out.push(serde_json::to_value(hit).unwrap_or(Value::Null));
+            }
+        }
+        // and the companies the published orders name as a party (not scraped, so not above): a STIR prefix or a name in either script
+        if (digits && q.len() <= 9) || (!digits && !is_case_like(q)) {
+            let have: std::collections::HashSet<String> = out.iter().filter_map(|v| v["tin"].as_str().map(String::from)).collect();
+            let (_, party) = self.party_companies_page(q, 0, limit).await;
+            for c in party.into_iter().filter(|c| !have.contains(&c.tin)) {
+                out.push(json!({ "kind": "company", "key": c.tin, "tin": c.tin, "name": c.name, "bills": 0, "found": 0, "refreshedAt": 0, "partyOnly": true, "orders": c.orders }));
             }
         }
         let s = self.st.read().await;
@@ -435,7 +488,12 @@ impl Shared {
         }
         let mut q = q.clone();
         if !tin.is_empty() {
-            q.cases = Some(sets.iter().find(|(t, _, _)| t == tin).map(|(_, _, cs)| cs.clone()).unwrap_or_default());
+            let mut cases = sets.iter().find(|(t, _, _)| t == tin).map(|(_, _, cs)| cs.clone()).unwrap_or_default();
+            // and the cases where the company is only a PARTY (the app's «Tomonlar», a sure STIR): typically the defendant, in none of its lists
+            for o in all.iter().filter(|o| o.parties.iter().any(|p| p.tin == tin && orders::is_sure(&p.conf))) {
+                cases.insert(orders::norm(&o.case));
+            }
+            q.cases = Some(cases);
         }
         // a facet counts what the OTHER filters leave, so a choice never promises an empty list
         let without = |f: &dyn Fn(&mut orders::Query)| { let mut c = q.clone(); f(&mut c); c };

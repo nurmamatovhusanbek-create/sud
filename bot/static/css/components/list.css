@@ -30,14 +30,21 @@
 .pager__page { min-width: 64px; text-align: center; font-size: var(--text-sm); white-space: nowrap; }
 .pager-anchor { scroll-margin-top: calc(var(--size-tabbar) + var(--space-8) + var(--inset-top)); }
 
-/* on a phone the pager is ONE line: the size, the range and «‹ 1 / 4 ›» (the first/last jumps and the «Sahifada» word are for wider screens) */
+/* on a phone the pager is ONE line: the size, the range and «‹ 1 / 4 ›» (the first and last page jumps stay: on a long list they are the way to the end; the «Sahifada» word goes, and on a narrow phone the range too, «1 / 4» already says where you are) */
 @media (max-width: 519px) {
   .pager { flex-wrap: nowrap; gap: var(--space-2); }
   .pager__sizebox > .muted { display: none; }
   .pager__range { text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pager__nav .pager__btn:first-child, .pager__nav .pager__btn:last-child { display: none; }
-  .pager__page { min-width: 44px; }
+  .pager__nav { gap: 2px; }
+  .pager__nav .pager__btn { width: 32px; }
+  .pager__page { min-width: 40px; }
   .pager__range, .pager__page { font-size: var(--text-xs); }
+}
+
+/* a narrow phone: the range makes way for the four jump buttons */
+@media (max-width: 400px) {
+  .pager__range { display: none; }
+  .pager { justify-content: space-between; }
 }
 
 /* a 320 px phone: a case number (17 mono characters) must stay on one line, so the row title steps down a size */
@@ -47,7 +54,7 @@
 
 /* a 320 px phone: the page buttons give up a little width so the range («1–30 / 4 210») is not cut */
 @media (max-width: 340px) {
-  .pager__btn { width: 34px; }
+  .pager__nav .pager__btn { width: 30px; }
   .pager__size { padding: 0 var(--space-6) 0 var(--space-2); }
 }
 
