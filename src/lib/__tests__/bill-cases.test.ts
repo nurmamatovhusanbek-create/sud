@@ -442,3 +442,45 @@ describe('refresh of open cases', () => {
     expect(billCalls).toEqual([])
   })
 })
+
+describe('the cases the published ORDERS show for a company (fill from orders)', () => {
+  const seed = (caseNumber: string, court: string, conf: string, tin = TIN, state = 'done') => {
+    const db = dbm.getDb()
+    db.prepare('INSERT OR IGNORE INTO order_party_cases (case_number, court, state, at, note) VALUES (?, ?, ?, 1, ?)').run(caseNumber, court, state, '')
+    db.prepare("INSERT OR REPLACE INTO order_parties (case_number, role, idx, name, fold, kind, tin, tin_src, conf, org_name) VALUES (?, 'defendant', 0, 'X MCHJ', 'x', 'company', ?, 'orginfo', ?, 'X MCHJ')").run(caseNumber, tin, conf)
+  }
+  test('only a CONFIRMED STIR counts, newest registration first; the count and the status agree', () => {
+    seed('2-1004-2603/9', 'civil', 'exact')
+    seed('4-1001-2505/7', 'economic', 'given')
+    seed('2-1004-2401/5', 'civil', 'partial') // a weaker name match: never fetched as this company's
+    seed('2-1004-2401/6', 'civil', 'exact', '300000001') // another company's
+    seed('2-1004-2401/8', 'civil', 'exact', TIN, 'error') // the parties job has not finished it
+    expect(bills.nextOrderCases(TIN, 0, 10).map((c) => [c.caseNumber, c.courtType])).toEqual([['2-1004-2603/9', 'civil'], ['4-1001-2505/7', 'economic']])
+    expect(bills.countOrderCases(TIN, 0)).toBe(2)
+    expect(lib.billCasesStatus(TIN).orderMissing).toBe(2)
+  })
+
+  test('the fill asks the court for them, stores each as a found case of the company, and then none is missing', async () => {
+    seed('2-1004-2603/9', 'civil', 'exact')
+    seed('4-1001-2505/7', 'economic', 'exact')
+    const st = await run({ load: 'skip', fill: true, orders: true })
+    expect(st).toMatchObject({ state: 'done', kind: 'fill', total: 2, found: 2 })
+    expect(caseCalls.sort()).toEqual(['2-1004-2603/9', '4-1001-2505/7'])
+    expect(store.knownCaseNumbers(TIN).has('2-1004-2603/9')).toBe(true)
+    expect(lib.billCasesStatus(TIN).orderMissing).toBe(0)
+  })
+
+  test('a case the court does not know is remembered as tried and not asked again', async () => {
+    seed('2-1004-2603/9', 'civil', 'exact')
+    defaultCase = () => ({ kind: 'absent' }) as CaseLean
+    const st = await run({ load: 'skip', fill: true, orders: true })
+    expect(st).toMatchObject({ absent: 1, found: 0 })
+    expect(lib.billCasesStatus(TIN).orderMissing).toBe(0)
+  })
+
+  test('the ordinary fill is untouched: it does not ask for the order cases', async () => {
+    seed('2-1004-2603/9', 'civil', 'exact')
+    await run({ fill: true })
+    expect(caseCalls).not.toContain('2-1004-2603/9')
+  })
+})

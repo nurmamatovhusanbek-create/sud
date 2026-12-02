@@ -290,6 +290,34 @@ const MISSING_FROM = `FROM bills b
     AND NOT EXISTS (SELECT 1 FROM tried t WHERE t.tin = b.tin AND t.num = b.case_number AND (t.found = 1 OR t.t > ?))
     AND NOT EXISTS (SELECT 1 FROM known_feed k WHERE k.tin = b.tin AND k.num = b.case_number)`
 
+/**
+ * The cases the published ORDERS show for this company that nothing else has: a party of an order's case whose STIR is CONFIRMED (the court gave it, one of our companies,
+ * or the exact name on orginfo: never a partial or brand match) and that is not in the company's found cases, not tried, and not in its TIN lists. The company as a DEFENDANT
+ * is in neither the court's capped lists nor its bills, so this is where such cases come from. Registration month from the number, as `yymm` of a bill.
+ */
+const ORDER_CASES_FROM = `FROM order_parties p JOIN order_party_cases c ON c.case_number = p.case_number AND c.state = 'done'
+  WHERE p.tin = ? AND p.conf IN ('exact', 'given', 'known')
+    AND NOT EXISTS (SELECT 1 FROM found_cases f WHERE f.tin = p.tin AND f.num = p.case_number)
+    AND NOT EXISTS (SELECT 1 FROM tried t WHERE t.tin = p.tin AND t.num = p.case_number AND (t.found = 1 OR t.t > ?))
+    AND NOT EXISTS (SELECT 1 FROM known_feed k WHERE k.tin = p.tin AND k.num = p.case_number)`
+const ORDER_YYMM = `CASE WHEN substr(p.case_number, instr(p.case_number, '-') + instr(substr(p.case_number, instr(p.case_number, '-') + 1), '-') + 5, 1) = '/'
+  THEN CAST(substr(p.case_number, instr(p.case_number, '-') + instr(substr(p.case_number, instr(p.case_number, '-') + 1), '-') + 1, 4) AS INTEGER) ELSE -1 END`
+
+export function nextOrderCases(tin: string, retryBefore: number, limit: number): BillCaseRef[] {
+  if (!TIN_RE.test(tin)) return []
+  setKnownFeedIfMissing()
+  return getDb()
+    .prepare(`SELECT p.case_number AS num, MIN(c.court) AS ctype, MAX(${ORDER_YYMM}) AS yymm ${ORDER_CASES_FROM} GROUP BY p.case_number ORDER BY yymm DESC, num LIMIT ?`)
+    .all(tin, retryBefore, limit)
+    .map((r) => ({ caseNumber: String(r.num), courtType: String(r.ctype) as ApiCourtType, court: '', decision: null }))
+}
+
+export function countOrderCases(tin: string, retryBefore: number): number {
+  if (!TIN_RE.test(tin)) return 0
+  setKnownFeedIfMissing()
+  return Number(getDb().prepare(`SELECT COUNT(DISTINCT p.case_number) n ${ORDER_CASES_FROM}`).get(tin, retryBefore)?.n ?? 0)
+}
+
 /** the numbers the company's TIN lists already show (they are not asked for again); call before `nextMissingCases` / `countMissingCases` */
 export function setKnownFeed(tin: string, numbers: Iterable<string>): void {
   const db = getDb()

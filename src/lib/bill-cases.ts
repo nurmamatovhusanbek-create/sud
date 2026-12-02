@@ -24,7 +24,7 @@ import { toBillRow } from '@/core/bill-rows'
 import { getCaseLean, type CaseLean } from './court-case'
 import type { CourtCase, CourtType } from './court-case-types'
 import { addFound, feedCaseNumbers, openFoundQueue, readFoundRow, triedStats, writeDetail } from './case-store'
-import { billCaseCount, billCountOf, countMissingCases, nextMissingCases, pageOverlap, readBillsMeta, readPasses, recordPass, type PassLog, setKnownFeed, writeBillsPage } from './bills-store'
+import { billCaseCount, billCountOf, countMissingCases, countOrderCases, nextMissingCases, nextOrderCases, pageOverlap, readBillsMeta, readPasses, recordPass, type PassLog, setKnownFeed, writeBillsPage } from './bills-store'
 import { retireCaseSnapshots } from './snapshot-store'
 import { ensureCompany, markRefreshed, readCompany } from './company-meta'
 import { estimateCoverage, passIndexOfSize, passSize, passVerdict } from '@/core/bill-passes'
@@ -131,6 +131,8 @@ export interface BillCasesStatus {
   found: number
   /** of those: asked, unknown to both systems */
   notFound: number
+  /** cases the published ORDERS show for this company (confirmed STIR) that no list, found case or earlier try has: what «orders» fill would ask */
+  orderMissing: number
 }
 
 /** the two calls to the sites and the clock, injectable so the job can be tested without them */
@@ -213,6 +215,7 @@ export function billCasesStatus(tin: string, now: number = Date.now()): BillCase
     missing: countMissingCases(tin, retryBefore),
     found: tried.found,
     notFound: tried.notFound,
+    orderMissing: countOrderCases(tin, retryBefore),
   }
 }
 
@@ -221,6 +224,8 @@ export interface StartOpts {
   load?: 'auto' | 'refresh' | 'skip'
   /** after the load, ask the court for the cases the bills name */
   fill?: boolean
+  /** the fill asks for the cases the published ORDERS show for this company instead of those the bills name (with `load: 'skip'`) */
+  orders?: boolean
   /** `open`: INSTEAD of a load and a fill, ask the court again for the cases found earlier that are not concluded (a manual refresh; what changed is counted) */
   refresh?: 'open'
   deps?: Partial<BillCasesDeps>
@@ -401,11 +406,13 @@ async function run(job: Job, tin: string, opts: StartOpts, deps: BillCasesDeps, 
   s.phase = 'fill'
   setKnownFeed(tin, feedCaseNumbers(tin)) // what the company's TIN lists already show is not asked for again
   const retryBefore = deps.now() - RETRY_MISSING_MS
-  s.total = countMissingCases(tin, retryBefore)
+  const countQueue = opts.orders ? countOrderCases : countMissingCases
+  const nextQueue = opts.orders ? nextOrderCases : nextMissingCases
+  s.total = countQueue(tin, retryBefore)
   let failures = 0
   for (;;) {
     // the queue lives in the database: a batch at a time, newest registration first; everything answered is recorded, so it never comes back
-    const batch = nextMissingCases(tin, retryBefore, BATCH)
+    const batch = nextQueue(tin, retryBefore, BATCH)
     if (!batch.length) break
     for (const c of batch) {
       let r: CaseLean

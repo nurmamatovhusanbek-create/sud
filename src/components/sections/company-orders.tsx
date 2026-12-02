@@ -7,7 +7,9 @@
  */
 
 import { useState } from 'react'
-import { ChevronRight, FileText } from 'lucide-react'
+import { ChevronRight, FileText, Pause } from 'lucide-react'
+import { toast } from '@/lib/notify'
+import { useBillJob } from '@/hooks/use-bill-cases'
 import { ListPagination, DEFAULT_PAGE_SIZE } from '@/components/ui-custom/list-pagination'
 import { useCompanyOrders } from '@/hooks/use-company-orders'
 import { PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL } from '@/core/public-orders'
@@ -19,7 +21,15 @@ export function CompanyOrders({ stir }: { stir: string }) {
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(DEFAULT_PAGE_SIZE)
   const { data } = useCompanyOrders(stir, page, size)
+  const bj = useBillJob(stir)
   if (!data || data.total === 0) return null
+  const missing = bj.state?.status.orderMissing ?? 0
+  const job = bj.state?.job
+  const asking = bj.running && job?.kind === 'fill'
+  const ask = async () => {
+    const err = await bj.start({ load: 'skip', fill: true, orders: true })
+    if (err) toast.error(err)
+  }
   const open = (caseNumber: string, courtType: string) => window.dispatchEvent(new CustomEvent('sud:open-case', { detail: { caseNumber, courtType: COURT_OF[courtType] ?? 'auto' } }))
 
   return (
@@ -30,6 +40,28 @@ export function CompanyOrders({ stir }: { stir: string }) {
           Bu kompaniya tomon boʻlgan ishlarning eʼlon qilingan qarorlari (Qarorlar › «Tomonlar» aniqlagan). Sud roʻyxati va kvitansiyalar koʻrsatmagan ishlar ham shu yerda: masalan, kompaniya javobgar boʻlgan ishlar.
         </div>
       </div>
+      {(missing > 0 || asking) && (
+        <div className="faint" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 18px 0', fontSize: 12.5 }}>
+          {asking ? (
+            <>
+              <span>
+                Qarorlardagi ishlar raqam boʻyicha olinmoqda: {job?.done ?? 0}/{job?.total ?? 0} · {job?.found ?? 0} tasi topildi. Topilganlari «Raqam boʻyicha topilgan ishlar» roʻyxatiga shu zahoti qoʻshiladi.
+              </span>
+              <button className="btn btn-ghost btn-xs" onClick={() => void bj.stop()}>
+                <Pause />
+                <span>Toʻxtatish</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <span>Yana {missing} ta ish qarorlarda koʻrinadi, lekin kompaniyaning sud roʻyxatida va toʻlovlarida yoʻq (masalan, javobgar boʻlgan ishlar).</span>
+              <button className="btn btn-outline btn-xs" onClick={() => void ask()}>
+                Ularni raqam boʻyicha olish
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className="list" style={{ marginTop: 12 }}>
         {data.items.map((o) => {
           const me = o.parties?.find((p) => p.tin === stir)

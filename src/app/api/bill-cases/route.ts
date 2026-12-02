@@ -16,7 +16,8 @@ const log = logger('api:bill-cases')
  * GET  /api/bill-cases?tin=…[&after=N]  → what is stored (disk only, no site is asked: `status`), the job (`job`: state, phase, progress) and the
  *                                          cases it has found after event N (`events`, so an open list can append them live; `behind` = the page
  *                                          fell too far behind and should read the list again)
- * POST /api/bill-cases?tin=…&action=start&load=auto|refresh|skip&fill=1|0[&refresh=open]
+ * POST /api/bill-cases?tin=…&action=start&load=auto|refresh|skip&fill=1|0[&refresh=open][&orders=1]
+ *                                          `orders=1` (with load=skip&fill=1): the fill asks for the cases the published ORDERS show for this company (a confirmed STIR) instead of those the bills name.
  *                                          `refresh=open` INSTEAD asks the court again for the found cases that are not concluded (what changed is counted).
  *                                        → STARTED BY A CLICK (or by opening the Toʻlovlar tab of a company with no stored bills: `fill=0`).
  *                                          Returns at once. 409 when a job is already running (one at a time for the whole app).
@@ -42,7 +43,7 @@ export const POST = guard(async (req) => {
   if (load !== 'auto' && load !== 'refresh' && load !== 'skip') return jsonFail('load notoʻgʻri', 'bad_request', 400)
   try {
     const refresh = sp.get('refresh') === 'open' ? ('open' as const) : undefined
-    const job = startJob(tin, { load, fill: sp.get('fill') === '1', refresh })
+    const job = startJob(tin, { load, fill: sp.get('fill') === '1', refresh, orders: sp.get('orders') === '1' })
     log.info('bill job started', { load, fill: sp.get('fill') === '1', refresh: refresh ?? null })
     return jsonOk({ job })
   } catch (e) {

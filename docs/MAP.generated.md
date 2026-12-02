@@ -217,7 +217,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `net/public-host.ts` | api/settings/workers/route, api/settings/workers/test/route, lib/net/chain-fetch.ts, lib/vlm-request.ts | lib/__tests__/public-host.test.ts |
 | `net/serial-gate.ts` | lib/public-orders/pace.ts | lib/net/__tests__/serial-gate.test.ts |
 | `net/worker-fetch.ts` | lib/billing.ts, lib/chamber.ts, lib/court-case.ts, lib/public-orders/source.ts | lib/net/__tests__/read-body-idle.test.ts, lib/net/__tests__/worker-fetch-pin.test.ts |
-| `notify.ts` | app/page.tsx, components/company/context-bar.tsx, components/proto/case-orders.tsx, components/proto/letterhead.tsx, components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, +29 | lib/__tests__/notify.test.ts |
+| `notify.ts` | app/page.tsx, components/company/context-bar.tsx, components/proto/case-orders.tsx, components/proto/letterhead.tsx, components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, +30 | lib/__tests__/notify.test.ts |
 | `orders-buckets.ts` | lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `orders-restore.ts` | lib/backup.ts |  |
 | `orginfo.ts` | api/company/route, lib/public-orders/party-job-real.ts, lib/stats.ts, sources/index.ts | lib/__tests__/orginfo-fetch.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/__tests__/stats-found.test.ts |
@@ -306,7 +306,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 |---|---|---|
 | `use-auto-backup.ts` | components/views/telegram-settings.tsx |  |
 | `use-backup.ts` | components/sections/telegram-copy-card.tsx, components/views/telegram-settings.tsx |  |
-| `use-bill-cases.ts` | components/sections/bill-cases-panel.tsx, hooks/use-found-cases.ts |  |
+| `use-bill-cases.ts` | components/sections/bill-cases-panel.tsx, components/sections/company-orders.tsx, hooks/use-found-cases.ts |  |
 | `use-bot-link.ts` | components/views/telegram-settings.tsx |  |
 | `use-channels.ts` | components/views/telegram-settings.tsx |  |
 | `use-company-orders.ts` | components/sections/company-orders.tsx |  |
