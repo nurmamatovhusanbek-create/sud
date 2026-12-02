@@ -28,8 +28,27 @@ describe('open and migrate', () => {
     expect(fs.existsSync(FILE)).toBe(true)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name)
     expect(tables).toEqual(expect.arrayContaining(['bills', 'bill_loads', 'found_cases', 'tried', 'case_details', 'meta']))
-    expect(Number(db.prepare('PRAGMA user_version').get()?.user_version)).toBe(11)
+    expect(Number(db.prepare('PRAGMA user_version').get()?.user_version)).toBe(12)
     expect(String(db.prepare('PRAGMA journal_mode').get()?.journal_mode)).toBe('wal')
+  })
+
+  test('migration 12 forgets the STIRs taken on a weak claim (part of the name, the brand word, a liquidated registration) and keeps the exact ones', () => {
+    const db = dbm.getDb()
+    const addCase = (n: string, conf: string, tin: string) => {
+      db.prepare("INSERT INTO order_party_cases (case_number, court, state, at) VALUES (?, 'economic', 'done', 1)").run(n)
+      db.prepare("INSERT INTO order_parties (case_number, role, idx, name, fold, kind, tin, conf) VALUES (?, 'defendant', 0, 'X MCHJ', 'x', 'company', ?, ?)").run(n, tin, conf)
+    }
+    addCase('2-1-25/1', 'exact', '111111111')
+    addCase('2-1-25/2', 'brand', '222222222')
+    addCase('2-1-25/3', 'partial', '333333333')
+    addCase('2-1-25/4', 'liquidated', '444444444')
+    db.prepare("INSERT INTO party_names (fold, name, tin, conf, at) VALUES ('a', 'A', '111111111', 'exact', 1), ('b', 'B', '222222222', 'brand', 1), ('c', 'C', '333333333', 'partial', 1)").run()
+    db.exec('PRAGMA user_version = 11') // as if the file was made by the version before
+    dbm.closeDb()
+    const again = dbm.getDb()
+    expect(again.prepare('SELECT case_number FROM order_party_cases ORDER BY case_number').all().map((r) => r.case_number)).toEqual(['2-1-25/1'])
+    expect(again.prepare('SELECT case_number FROM order_parties ORDER BY case_number').all().map((r) => r.case_number)).toEqual(['2-1-25/1'])
+    expect(again.prepare('SELECT fold FROM party_names ORDER BY fold').all().map((r) => r.fold)).toEqual(['a'])
   })
 
   test('one connection per process; opening again does not migrate twice', () => {

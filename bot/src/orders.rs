@@ -103,7 +103,9 @@ pub fn party_line(parties: &[Party], max: usize) -> String {
         .iter()
         .take(max)
         .map(|p| {
-            let tail = if !p.tin.is_empty() { format!(" (STIR {})", p.tin) } else if p.kind != "person" && (p.conf == "ambiguous" || p.conf == "none") { " ?".to_string() } else { String::new() };
+            // a STIR that rests on a weaker claim than the exact name (part of the name, the brand word, a liquidated registration) carries «≈»: never shown as certain
+            let weak = matches!(p.conf.as_str(), "partial" | "brand" | "liquidated");
+            let tail = if !p.tin.is_empty() { format!(" (STIR {}{})", p.tin, if weak { " ≈" } else { "" }) } else if p.kind != "person" && (p.conf == "ambiguous" || p.conf == "none") { " ?".to_string() } else { String::new() };
             format!("{}: {}{}", role_word(&p.role), esc(&short(&crate::translit::to_latin(&p.name))), tail)
         })
         .collect();
@@ -553,6 +555,11 @@ mod tests {
         // the chat line: roles, the STIR, «?» for an unchosen company, the names in Latin
         let line = party_line(&[Party { role: "plaintiff".into(), name: "«ИПОТЕКА БАНК» АЖ".into(), tin: "202858483".into(), conf: "exact".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "ULTRA MAX MCHJ".into(), tin: String::new(), conf: "none".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "KARIMOV A.".into(), tin: String::new(), conf: String::new(), kind: "person".into() }], 2);
         assert!(line.contains("Daʼvogar: ") && line.contains("(STIR 202858483)") && line.contains("Javobgar: ULTRA MAX MCHJ ?") && line.ends_with("+1"), "{line}");
+        // a STIR that rests on a weaker claim (part of the name, the brand word, a liquidated registration) is marked «≈», an exact one is not
+        for conf in ["partial", "brand", "liquidated"] {
+            let weak = party_line(&[Party { role: "defendant".into(), name: "PROKAB TRADE".into(), tin: "300000009".into(), conf: conf.into(), kind: "company".into() }], 2);
+            assert!(weak.contains("(STIR 300000009 ≈)"), "{conf}: {weak}");
+        }
     }
 
     #[test]

@@ -138,7 +138,11 @@ export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const want = distinctiveName(name)
   // the same distinctive name is the same company even when it is short (samePartyName refuses a one-syllable skeleton on purpose: «os» would match anything)
   const exact = want.length >= 3 ? valid.filter((h) => distinctiveName(h.name) === want) : []
-  const same = valid.filter((h) => samePartyName(name, h.name))
+  // PARTIAL = the court's name is INSIDE the registered one (the register adds a legal form or a longer style: «Ipoteka bank» → «IPOTEKA-BANK aksiyadorlik tijorat ipoteka banki»). The REVERSE
+  // (a registered name inside a longer court name) is NOT accepted: the court's extra words («… Toshkent viloyati hududiy boshqarmasi») name a MORE SPECIFIC body, and the registered
+  // one would be its parent: another company's STIR taken as this one's.
+  const courtTokens = partyTokens(name)
+  const same = valid.filter((h) => samePartyName(name, h.name) && (() => { const t = partyTokens(h.name); return t.length >= courtTokens.length && courtTokens.every((w) => t.includes(w)) })())
   const label = (h: OrgHit) => `${h.tin} ${h.name}${h.active === false ? ' (tugatilgan)' : ''}`.slice(0, 90)
   // the tiers, best first: an ACTIVE company with exactly this name, an ACTIVE one that has the name inside its registered (longer) one, then the same two among the LIQUIDATED.
   // A working company is preferred even to a liquidated namesake with the court's exact words: the court's «Ипотека банк» is the working bank, registered as «IPOTEKA-BANK aksiyadorlik
@@ -155,11 +159,22 @@ export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
 
 const BRANCHY = /(filial|bo'?lim|boshqarma|vakolatxona|otd|mintaqaviy|hududiy)/
 
+/** words that are not a company's own name: a country, a place, a kind of body. Never a brand (the search would only list a thousand unrelated bodies). */
+const GENERIC_BRAND = new Set(['ozbekiston', 'ozbekistan', 'respublikasi', 'respublika', 'davlat', 'davlati', 'toshkent', 'viloyati', 'viloyat', 'shahar', 'shahri', 'tuman', 'tumani', 'milliy', 'markaziy', 'hududiy', 'boshqarma', 'boshqarmasi', 'agentligi', 'agentlik', 'vazirligi', 'vazirlik', 'qomitasi', 'inspeksiyasi', 'inspeksiya', 'markazi', 'markaz', 'kompaniyasi', 'korxonasi', 'uyushmasi', 'birlashmasi', 'fondi', 'instituti', 'universiteti', 'maktabi', 'kasalxonasi', 'muassasasi', 'tashkiloti', 'hokimligi', 'hokimiyati', 'sudi', 'prokuraturasi', 'xalq', 'xususiy', 'qoshma'])
+/** what may follow a brand word for the court's name to be «the brand's bank / branch»: legal forms and bank / branch words and nothing that names something else */
+const BRAND_TAIL = new Set(['at', 'atb', 'aj', 'ajb', 'ak', 'mchj', 'ooo', 'oao', 'xk', 'uk', 'bank', 'banki', 'bankining', 'banking', 'filiali', 'filial', 'filialining', 'sirgali', 'siyrgali', 'tijorat', 'aksiyadorlik', 'aktsiyadorlik', 'jamiyati', 'jamiyat', 'kommersiya', 'masuliyati', 'cheklangan', 'ning'])
+const wordsOf = (s: string): string[] => lat(s).replace(/["«»“”„'’‘`ʻʼ]/g, '').split(/[^a-z0-9]+/).filter(Boolean)
+const tailOnly = (words: string[]): boolean => words.every((w) => BRAND_TAIL.has(w))
+
 /**
  * When the full name found NOTHING on orginfo (extra words such as «АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ» make its AND-search empty), the BRAND word alone is searched. A name's brand is its
  * first distinctive word, six letters at least (so «TOSHKENT» is never one) and only when the name has more words after it.
  */
 export function brandTerm(name: string): string | null {
+  // the brand is the name's FIRST word (a bank's own name opens the court's text); everything after it may only be legal-form / bank / branch words: «КАПИТАЛБАНК АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ» yes,
+  // «O‘ZBEKISTON RESPUBLIKASI DAVLAT AKTIVLARINI BOSHQARISH AGENTLIGI … HUDUDIY BOSHQARMASI» no (a state body: its first word is the country, and a search for it lists a thousand others)
+  const ws = wordsOf(name)
+  if (!ws.length || ws[0]!.length < 6 || GENERIC_BRAND.has(ws[0]!) || !tailOnly(ws.slice(1))) return null
   const first = name
     .replace(/["«»“”„]/g, ' ')
     .split(/\s+/)
@@ -177,7 +192,8 @@ export function matchBrand(name: string, hits: readonly OrgHit[]): NameMatch {
   if (hits.length >= 10) return { kind: 'none' }
   const first = partyTokens(name)[0]
   if (!first || distinctiveName(name).split(' ')[0]!.length < 6) return { kind: 'none' }
-  const alive = hits.filter((h) => isTin(h.tin) && h.active !== false && partyTokens(h.name)[0] === first && !BRANCHY.test(lat(h.name)))
+  // a candidate is the brand's own company only when nothing but legal / bank words follow the brand in ITS name too: «KAPITALBANK ATB» yes, «O‘ZBEKISTON POCHTASI» for the brand «O‘ZBEKISTON» no
+  const alive = hits.filter((h) => { const ws = wordsOf(h.name); return isTin(h.tin) && h.active !== false && partyTokens(h.name)[0] === first && !BRANCHY.test(lat(h.name)) && !GENERIC_BRAND.has(ws[0] ?? '') && tailOnly(ws.slice(1)) })
   const tins = [...new Set(alive.map((h) => h.tin))]
   if (tins.length === 1) return { kind: 'found', tin: tins[0]!, conf: 'brand', orgName: alive[0]!.name }
   return tins.length ? { kind: 'ambiguous', candidates: alive.slice(0, 5).map((h) => `${h.tin} ${h.name}`.slice(0, 90)) } : { kind: 'none' }
@@ -238,9 +254,12 @@ export const courtOfOrder = (t: string): 'economic' | 'civil' | 'administrative'
 export const PARTY_ROLE_LABEL: Record<PartyRoleKey, string> = { plaintiff: 'Daʼvogar', defendant: 'Javobgar', third: 'Uchinchi shaxs' }
 
 /** the one line a list row shows: «Daʼvogar: X (STIR 207275139) · Javobgar: Y». A name whose STIR could not be chosen carries «?» (never a guessed STIR). */
+/** a STIR that rests on a weaker claim than the exact name: part of the name, the brand word, a liquidated registration (shown with «≈», never as certain) */
+export const isWeakConf = (c: string | undefined): boolean => c === 'partial' || c === 'brand' || c === 'liquidated'
+
 export function partyLine(parties: readonly PartyView[], max = 3): string {
   const short = (s: string): string => (s.length > 56 ? `${s.slice(0, 55)}…` : s)
-  const bits = parties.slice(0, max).map((p) => `${PARTY_ROLE_LABEL[p.role]}: ${short(p.name)}${p.tin ? ` (STIR ${p.tin})` : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? ' ?' : ''}`)
+  const bits = parties.slice(0, max).map((p) => `${PARTY_ROLE_LABEL[p.role]}: ${short(p.name)}${p.tin ? ` (STIR ${p.tin}${isWeakConf(p.conf) ? ' ≈' : ''})` : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? ' ?' : ''}`)
   return parties.length > max ? `${bits.join(' · ')} · +${parties.length - max}` : bits.join(' · ')
 }
 

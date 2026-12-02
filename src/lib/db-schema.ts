@@ -159,4 +159,14 @@ DELETE FROM order_parties WHERE case_number NOT IN (SELECT case_number FROM orde
 DELETE FROM party_names;
 `,
   },
+  {
+    // the rules for taking a company's STIR got stricter (the brand word only for a name that is a brand + legal / bank words; a registered name INSIDE a longer court name is no longer
+    // «partial»): what the looser rules accepted on a weak claim (part of the name, the brand word, a liquidated registration) is forgotten and looked at again with the new ones
+    v: 12,
+    sql: `
+DELETE FROM order_party_cases WHERE case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE conf IN ('partial', 'brand', 'liquidated'));
+DELETE FROM order_parties WHERE case_number NOT IN (SELECT case_number FROM order_party_cases);
+DELETE FROM party_names WHERE conf IN ('partial', 'brand', 'liquidated');
+`,
+  },
 ]

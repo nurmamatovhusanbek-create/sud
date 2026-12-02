@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
+import { brandTerm, classifyParty, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -123,8 +123,10 @@ describe('the brand word, when the full name finds nothing on orginfo', () => {
     expect(matchBrand('TOSHKENT STROY QURILISH', many)).toEqual({ kind: 'none' })
   })
   test('two working companies with the same brand word: ambiguous; a different brand: none', () => {
-    const two = [{ name: 'KAPITALBANK ALFA MCHJ', tin: '300000001', active: true }, { name: 'KAPITALBANK BETA MCHJ', tin: '300000002', active: true }]
+    const two = [{ name: 'KAPITALBANK ATB', tin: '300000001', active: true }, { name: 'KAPITALBANK AJ', tin: '300000002', active: true }]
     expect(matchBrand('КАПИТАЛБАНК АТ БАНКИ', two).kind).toBe('ambiguous')
+    // another company that merely STARTS with the same word is not «the brand's company» at all
+    expect(matchBrand('КАПИТАЛБАНК АТ БАНКИ', [{ name: 'KAPITALBANK ALFA MCHJ', tin: '300000001', active: true }, { name: 'KAPITALBANK BETA MCHJ', tin: '300000002', active: true }]).kind).toBe('none')
     expect(matchBrand('ЗАРБДОР ТРЕЙД', live)).toEqual({ kind: 'none' })
   })
 })
@@ -162,3 +164,35 @@ describe('the plan: what a run costs, and which cases go first', () => {
     expect(planOf([], free).plan).toMatchObject({ cases: 0, seconds: 0 })
   })
 })
+
+describe('a wrong firm is never taken as the right one', () => {
+  const STATE = 'O‘ZBEKISTON RESPUBLIKASI DAVLAT AKTIVLARINI BOSHQARISH AGENTLIGI HUZURIDAGI DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZINING TOSHKENT VILOYATI HUDUDIY BOSHQARMASI DAVLAT MUASSASASI'
+  test('a state body\'s name has no brand: its first word is the country, and a search for it lists a thousand unrelated bodies', () => {
+    expect(brandTerm(STATE)).toBeNull()
+    expect(brandTerm('O‘ZBEKISTON POCHTASI AJ')).toBeNull() // the first word is generic even for a real company
+    expect(brandTerm('TOSHKENT SHAHAR HOKIMLIGI')).toBeNull()
+    expect(brandTerm('ЎЗБЕКИСТОН РЕСПУБЛИКАСИ ДАВЛАТ СОЛИҚ ҚЎМИТАСИ')).toBeNull()
+  })
+  test('a brand word followed by anything but legal / bank words is not a brand', () => {
+    expect(brandTerm('КАПИТАЛБАНК ТОШКЕНТ ВИЛОЯТИ БОШҚАРМАСИ')).toBeNull() // a regional body of something else
+    expect(brandTerm('КАПИТАЛБАНК АТ БАНКИНИНГ СИРГАЛИ ФИЛИАЛИ')).toBe('КАПИТАЛБАНК') // the intended case still works
+  })
+  test('a company that only STARTS with the brand word is not the brand\'s company', () => {
+    const hits = [{ name: 'O‘ZBEKISTON POCHTASI', tin: '300000010', active: true }, { name: 'KAPITALBANK ATB', tin: '207127843', active: true }]
+    expect(matchBrand('KAPITALBANK AT BANKINING FILIALI', hits)).toMatchObject({ kind: 'found', tin: '207127843', conf: 'brand' })
+    expect(matchBrand('OZBEKISTON AT BANKINING FILIALI', [{ name: 'O‘ZBEKISTON POCHTASI', tin: '300000010', active: true }])).toEqual({ kind: 'none' })
+  })
+  test('PARTIAL goes one way: the court\'s name INSIDE the registered one is accepted; a registered name inside a longer court name (its parent) is not', () => {
+    // the court wrote the regional body; orginfo has only the CENTRE (its parent): that is another company
+    const centre = { name: 'DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZI', tin: '300000020', active: true }
+    expect(matchOrginfo('DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZI TOSHKENT VILOYATI HUDUDIY BOSHQARMASI', [centre]).kind).toBe('none')
+    // the court's short name inside the longer registered one still works
+    expect(matchOrginfo('PROKAB TRADE', [{ name: 'PROKAB TRADE GROUP MCHJ', tin: '300000009' }])).toMatchObject({ kind: 'found', conf: 'partial' })
+  })
+  test('a weak STIR is shown with «≈» in the list line, an exact one is not', () => {
+    const weak = { role: 'defendant' as const, name: 'PROKAB TRADE', kind: 'company' as const, tin: '300000009', conf: 'partial' as const }
+    expect(partyLine([weak])).toBe('Javobgar: PROKAB TRADE (STIR 300000009 ≈)')
+    expect(partyLine([{ ...weak, conf: 'exact' as const }])).toBe('Javobgar: PROKAB TRADE (STIR 300000009)')
+  })
+})
+
