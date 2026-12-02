@@ -290,6 +290,25 @@ mod names {
     }
 
     #[tokio::test]
+    async fn a_case_no_company_lists_is_read_from_the_stored_pages_when_the_app_has_its_page() {
+        // an order's case where the company is only a party: in no company's list, but the parties job stored its court page, and the details bucket holds EVERY stored page
+        let b = backup();
+        let mut content = buckets(false);
+        content.retain(|(n, _)| n != "details:civil:25");
+        const ORDER_ONLY: &str = "2-1004-2504/777";
+        content.push(detail_bucket(ORDER_ONLY, json!({ "plaintiff": "Boshqa Kompaniya", "defendant": "Nomi boshqacha", "caseStatus": "Ko‘rilmoqda" })));
+        publish(&b.channel, MAIN, &b.pass, 2, &content);
+        let sh = bot(&b);
+        sh.sync().await.unwrap();
+        let c = sh.case_view(ORDER_ONLY).await.unwrap();
+        assert_eq!((c.court.as_str(), c.year, c.tin.as_str(), c.role), ("civil", 25, "", ""));
+        assert_eq!(c.detail["general"]["caseStatus"], "Ko‘rilmoqda");
+        assert!(c.bills.is_empty() && c.companies.is_empty());
+        // a case with no page anywhere is still «not in the backup»
+        assert!(sh.case_view("2-1004-2504/778").await.is_err());
+    }
+
+    #[tokio::test]
     async fn a_tin_in_the_case_detail_decides_the_side_before_any_name() {
         let b = backup();
         let mut content = buckets(false);

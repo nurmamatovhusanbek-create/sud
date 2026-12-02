@@ -47,6 +47,14 @@ function Action({ label, busy, run }) {
   return h('div', { class: 'stack' }, btn, note)
 }
 
+/** «Tomonlar»: who the plaintiff and the defendant are, with the STIR the app found; «≈» when it rests on a part of the name, «STIR aniqlanmadi» when none could be chosen. Null when the app has not looked at the case. */
+export function partiesCard(parties) {
+  if (!(parties?.length > 0)) return null
+  const weak = (p) => ['partial', 'brand', 'liquidated'].includes(p.conf)
+  return Card({ title: 'Tomonlar' }, ...parties.map((p) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, p.roleWord),
+    h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono', title: weak(p) ? 'Nomi toʻliq mos emas: taxminiy' : undefined }, `STIR ${p.tin}${weak(p) ? ' ≈' : ''}`) : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? h('span', { class: 'kv__sub' }, 'STIR aniqlanmadi') : null))))
+}
+
 export async function orderScreen(route, { signal }) {
   const { orders: set } = await api.orders({ case: route.case }, { signal })
   const o = set.rows.find((x) => x.pdfId === route.key)
@@ -63,8 +71,7 @@ export async function orderScreen(route, { signal }) {
       Kv('Sud', d(o.court)), Kv('Sudya', d(o.judge)), Kv('Turkum', d(o.category)),
       o.saved && Kv('Hajmi', o.sizeLabel, { raw: true }), o.saved && o.savedAt > 1e11 && Kv('Yuklangan', dmy(o.savedAt), { raw: true }),
       action),
-    o.parties?.length > 0 && Card({ title: 'Tomonlar' }, ...o.parties.map((p) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, p.roleWord),
-      h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono', title: ['partial', 'brand', 'liquidated'].includes(p.conf) ? 'Nomi toʻliq mos emas: taxminiy' : undefined }, `STIR ${p.tin}${['partial', 'brand', 'liquidated'].includes(p.conf) ? ' ≈' : ''}`) : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? h('span', { class: 'kv__sub' }, 'STIR aniqlanmadi') : null)))),
+    partiesCard(o.parties),
     !o.saved && h('p', { class: 'muted small hint' }, 'Sud saytidan yuklashni ilova bajaradi (u yoqilgan va botga ulangan boʻlishi kerak). Yuklangach bot faylni oʻzi chatga yuboradi, bu sahifa ham yangilanib «Botga yuborish» chiqadi (sahifa ochiq tursa).'),
     others.length > 0 && [SectionLabel(`Shu ishning boshqa qarorlari (${others.length})`), List(...others.map((x) => orderRow(x, { withCase: false })))])
 }

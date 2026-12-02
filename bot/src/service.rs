@@ -227,7 +227,8 @@ impl Shared {
 
     /// One case: its stored detail, its list row, and its bills (the registration year and the years around it).
     pub async fn case_view(&self, num: &str) -> AppResult<CaseView> {
-        let entries = { self.st.read().await.index.case(num).cloned() }.ok_or_else(|| AppError::NotFound("Bunday ish raqami zaxirada yoʻq".into()))?;
+        let found = { self.st.read().await.index.case(num).cloned() };
+        let Some(entries) = found else { return self.case_from_details(num).await };
         let e = entries.first().cloned().ok_or_else(|| AppError::NotFound("Bunday ish raqami zaxirada yoʻq".into()))?;
         let mut detail = Value::Null;
         if let Some(t) = self.bucket_text(&format!("details:{}:{}", e.court, e.yy)).await.map_err(Self::upstream)? {
@@ -270,6 +271,21 @@ impl Shared {
             side = side_by_aliases(&self.aliases_of(&e.tin).await, &js(src, "plaintiff"), &js(src, "defendant"));
         }
         Ok(CaseView { num: num.to_string(), court: e.court.clone(), tin: e.tin.clone(), year: e.yy, detail, row, bills, companies: entries.iter().map(|x| x.tin.clone()).collect(), company_name, role: side.role, counterparty: side.counterparty })
+    }
+
+    /// A case no company's list holds (the index is built from the companies' lists, found cases and bills) but whose full page the app has stored: the app's «Tomonlar» job
+    /// reads and stores the court page of every case of the published orders, and the `details:<court>:<year>` buckets hold EVERY stored page, not only the companies'. So an order
+    /// whose company is only a party (typically the defendant) still has its case here: no company, no bills, no side, but the whole page (status, hearings, instances).
+    async fn case_from_details(&self, num: &str) -> AppResult<CaseView> {
+        let none = || AppError::NotFound("Bunday ish raqami zaxirada yoʻq".into());
+        let yy = orders::year_of(num).ok_or_else(none)?;
+        for court in ["economic", "civil", "administrative", "criminal"] {
+            let Some(t) = self.bucket_text(&format!("details:{court}:{yy}")).await.map_err(Self::upstream)? else { continue };
+            if let Some(detail) = rows(&t).into_iter().find(|r| str_at(r, 1) == num).and_then(|r| base64_gunzip_json(str_at(&r, 3))) {
+                return Ok(CaseView { num: num.to_string(), court: court.to_string(), tin: String::new(), year: yy, detail, row: Value::Null, bills: Vec::new(), companies: Vec::new(), company_name: String::new(), role: "", counterparty: String::new() });
+            }
+        }
+        Err(none())
     }
 
     /// The hearings from `from` to `to` (yyyymmdd, both included) over every company of the backup, by date and time. Each company's hearings are ONE

@@ -9,6 +9,7 @@ import { dmy, dmyKey, has, money, todayKey } from '../core/format.js'
 import { d } from '../core/text.js'
 import { companyTitle, courtName, ROLE, TopBar } from './common.js'
 import { orderRow } from './orders.js'
+import { partiesCard } from './order.js'
 
 /** the company's own name on the button that opens it (cut short), else its STIR */
 const shortName = (c) => { const n = d(c.companyName); return n ? (n.length > 26 ? `${n.slice(0, 25).trimEnd()}…` : n) : `STIR ${c.tin}` }
@@ -54,9 +55,31 @@ function nextHearing(detail, row) {
   return null
 }
 
+/** a case that is in no company's list of the backup but has published orders: its number, court, parties (when the app found them) and its orders */
+function ordersOnlyScreen(num, found) {
+  const first = found.rows[0]
+  const parties = found.rows.find((o) => o.parties?.length > 0)?.parties
+  return h('div', { class: 'screen stack' },
+    TopBar(),
+    Hero({ caption: `${courtName(first.courtType)} ish`, id: num }),
+    Card({}, h('p', { class: 'muted small' }, 'Bu ish hech bir kuzatuvdagi kompaniyaning roʻyxatida yoʻq: faqat eʼlon qilingan qarorlari orqali maʼlum, shuning uchun batafsil maʼlumot (holat, majlislar) zaxirada yoʻq.')),
+    partiesCard(parties),
+    SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false }))))
+}
+
 export async function caseScreen(route, { signal }) {
   // the orders are a second, softer question: a case screen never fails because the orders could not be read
-  const [{ case: c }, found] = await Promise.all([api.caseOf(route.key, { signal }), api.orders({ case: route.key }, { signal }).then((j) => j.orders).catch((e) => { if (e?.name === 'AbortError') throw e; return null })])
+  const [got, found] = await Promise.all([
+    api.caseOf(route.key, { signal }).then((j) => ({ c: j.case }), (e) => ({ e })),
+    api.orders({ case: route.key }, { signal }).then((j) => j.orders).catch((e) => { if (e?.name === 'AbortError') throw e; return null }),
+  ])
+  if (got.e) {
+    if (got.e?.name === 'AbortError') throw got.e
+    // a case no company's list holds (it is only a party in the published orders: typically the defendant) is still known from its ORDERS: show those, not a dead end
+    if (found?.rows?.length > 0 && /zaxirada yo/.test(got.e.message || '')) return ordersOnlyScreen(route.key, found)
+    throw got.e
+  }
+  const c = got.c
   const detail = c.detail || {}
   const g = detail.general
   const row = c.row
@@ -90,7 +113,7 @@ export async function caseScreen(route, { signal }) {
   drawInst()
 
   return h('div', { class: 'screen stack' },
-    TopBar(Button({ label: `${shortName(c)} ›`, size: 'small', onClick: () => go({ name: 'company', key: c.tin }) })),
+    TopBar(c.tin ? Button({ label: `${shortName(c)} ›`, size: 'small', onClick: () => go({ name: 'company', key: c.tin }) }) : null),
     Hero({ caption: `${courtName(c.court)} ish`, id: c.num, line: `20${c.year} yilda roʻyxatga olingan`, aside: copy }, status && h('div', { class: 'screen__status' }, CourtStatus(status))),
     next && Callout('Navbatdagi majlis', [next.date, next.time].filter(has).join(' '), next.instance),
     c.role && h('p', { class: 'sideline' }, h('b', {}, `${companyTitle({ name: c.companyName, tin: c.tin })} — ${ROLE[c.role]}`), ` · qarshi tomon: ${d(c.counterparty)}`),
