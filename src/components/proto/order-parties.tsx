@@ -10,7 +10,7 @@ import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { usePartiesJob } from '@/hooks/use-parties-job'
-import { PARTY_CASE_GAP_MS } from '@/core/order-parties'
+import { PARTY_CASE_GAP_MS, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
 const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
@@ -39,7 +39,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
       <div className="ofs-body">
         <p className="faint ofs-hint">
           Har bir qaror ishining raqami boʻyicha sudning ish sahifasidan daʼvogar va javobgar olinadi, kompaniyalarning STIR raqami orginfo.uz dan topiladi (nom boʻyicha: kirill yoki lotin, farqi yoʻq). STIR faqat nomi aynan
-          shu kompaniyaniki boʻlsa va bitta kompaniya mos kelsa yoziladi; aks holda STIRsiz «?» bilan qoladi: taxmin qilinmaydi. Jismoniy shaxslar orginfo ga yuborilmaydi. Tezlik: ish sahifasi har 2,6 soniyada, orginfo har 4 soniyada;
+          shu kompaniyaniki boʻlsa va bitta kompaniya mos kelsa yoziladi; aks holda STIRsiz «?» bilan qoladi: taxmin qilinmaydi. Jismoniy shaxslar orginfo ga yuborilmaydi. Tezlik: ish sahifasi har 1,2 soniyada (sud ish sahifalari shu tezlikda sinalgan, bloklanmagan), orginfo har 4 soniyada;
           bir xil nom bir marta soʻraladi. Tugagach qidiruv oynasiga kompaniya nomi yoki STIR yozing: tomoni shu boʻlgan qarorlar chiqadi.
         </p>
         <div className="ofs-actions">
@@ -73,15 +73,19 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
               'Qilinadigan ish qolmagan.'
             ) : (
               <>
-                {n(plan.cases)} ta ish: soʻrovsiz {n(plan.free)} (sud sahifasi bazada, hamma tomon aniq) · faqat orginfo {n(plan.stored)} ({n(plan.names)} ta har xil nom) · avval sud sahifasi kerak {n(plan.fetch)} (taxminan {n(plan.fetchNames)} ta nom){' '}
-                · <b>taxminan {span(plan.seconds)}</b>. Eng arzonlari birinchi bajariladi.
+                {n(plan.cases)} ta ish: soʻrovsiz {n(plan.free)} (sud sahifasi bazada, hamma tomon aniq) · faqat orginfo {n(plan.stored)} ({n(plan.names)} ta har xil nom) · avval sud sahifasi kerak {n(plan.fetch)} (ulardan chiqadigan nomlar: koʻpi bilan {n(plan.fetchNames)} ta, takrorlari bir marta qidiriladi){' '}
+                · <b>{span(plan.secondsMin)} dan {span(plan.seconds)} gacha</b>. Eng arzonlari birinchi bajariladi.
                 {plan.coverage.length > 0 ? (
                   <div className="faint">
                     Eng koʻp uchraydigan nomlar birinchi qidiriladi, shuning uchun dastlabki daqiqalarda koʻp ish tayyor boʻladi:{' '}
                     {plan.coverage.map((c) => `${n(c.names)} ta nom (≈${span(c.seconds)}) → ${n(c.cases)} ta ish`).join(' · ')}.
                   </div>
                 ) : null}
-                {plan.fetch > plan.cases / 3 ? <div className="faint">Tezlatish: avval «shu raqamlar boʻyicha toʻldirish» ishini yurgizing, shunda sud sahifalari bazada boʻladi.</div> : null}
+                {plan.fetch > plan.cases / 3 ? (
+                  <div className="faint">
+                    Vaqtning katta qismi sud sahifalarini olishga ketadi ({n(plan.fetch)} ta, har biri ≈{(Math.round(SECONDS_PER_CASE_PAGE * 10) / 10).toString().replace('.', ',')} soniya). Ular bazaga saqlanadi va qayta olinmaydi, shuning uchun ishni istalgan paytda toʻxtatib, keyin davom ettirsangiz boʻladi: qilingani yoʻqolmaydi.
+                  </div>
+                ) : null}
               </>
             )}
           </div>

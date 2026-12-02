@@ -157,6 +157,8 @@ describe('the plan: what a run costs, and which cases go first', () => {
     const { plan } = planOf([...stored, ...fetch], free)
     expect(plan).toMatchObject({ names: 2, fetch: 4, fetchNames: 4 })
     expect(plan.seconds).toBe(estimateSeconds({ fetch: 4, names: 2, fetchNames: 4 }))
+    expect(plan.secondsMin).toBe(estimateSeconds({ fetch: 4, names: 2, fetchNames: 0 })) // the lower bound: the pages and the names already known, none of the guessed ones
+    expect(plan.secondsMin).toBeLessThan(plan.seconds)
     expect(plan.seconds).toBe(Math.round(4 * SECONDS_PER_CASE_PAGE + 6 * SECONDS_PER_ORGINFO_NAME))
   })
   test('with nothing stored to learn from, 0.6 names per fetched case; no cases, no time', () => {

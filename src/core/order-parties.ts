@@ -200,7 +200,8 @@ export function matchBrand(name: string, hits: readonly OrgHit[]): NameMatch {
 }
 
 /** how many seconds between two case pages, and between two orginfo searches (the sites are not asked in bursts) */
-export const PARTY_CASE_GAP_MS = 2_600
+/** the court's case API at ONE request in flight and this gap was measured safe (80 sequential `findByNumber` calls at 1 a second: no 429/403/5xx; docs/design-notes › «bill-cases»): the same pace as the by-number fill job */
+export const PARTY_CASE_GAP_MS = 1_200
 export const PARTY_ORGINFO_GAP_MS = 4_000
 /** a case the court has no page for is asked again after this long; one that failed (a site error) after this */
 export const PARTY_ABSENT_RETRY_MS = 7 * 86_400_000
@@ -309,7 +310,10 @@ export interface PartiesPlan {
   fetch: number
   names: number
   fetchNames: number
+  /** the time at the job's pace: with the names the fetched cases are GUESSED to bring (an upper bound: names repeat, and a repeated name is searched once) */
   seconds: number
+  /** the time counting only the pages to fetch and the names already known: the lower bound */
+  secondsMin: number
   /** the names first: after searching the K commonest names, how many of the `stored` cases are finished, and how long those K searches take */
   coverage: Array<{ names: number; cases: number; seconds: number }>
 }
@@ -348,8 +352,9 @@ export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => bool
   const fetch = count(2)
   // the names a fetched case will bring: as many per case as the stored ones bring (0.6 when none is stored to learn from)
   const ratio = nStored ? freq.size / nStored : 0.6
-  const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: freq.size, fetchNames: Math.round(fetch * ratio), seconds: 0, coverage: [] }
+  const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: freq.size, fetchNames: Math.round(fetch * ratio), seconds: 0, secondsMin: 0, coverage: [] }
   plan.seconds = estimateSeconds(plan)
+  plan.secondsMin = estimateSeconds({ fetch, names: freq.size, fetchNames: 0 })
   // THE NAMES FIRST: among the cases that only need orginfo, those that need ONE name go first and, among them, the commonest name first: one search then settles all its cases at once
   // (the next ones find the answer remembered), so the first minutes finish the most cases and an interrupted run has done the most it could
   const maxFreq = (i: number): number => Math.max(...(openOf.get(i) ?? [0]).map((f) => freq.get(f) ?? 0))

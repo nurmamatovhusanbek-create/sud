@@ -65,7 +65,7 @@ describe('the parties of a case', () => {
     const net = rig({ cases: [ref(1)], detail: () => ({ kind: 'found', fromStore: false, parties: [P('plaintiff', 'ANOR BANK AJ')] }) })
     net.job.start('all')
     await net.job.settled()
-    expect(net.slept).toEqual([4_000, 2_600])
+    expect(net.slept).toEqual([4_000, 1_200])
   })
 })
 

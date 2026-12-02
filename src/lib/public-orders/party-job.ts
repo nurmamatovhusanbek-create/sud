@@ -13,7 +13,7 @@ import {
 /**
  * THE PARTIES JOB: for each case of the stored orders, in the order of priority (downloaded orders first), read its parties from the court's case page (the stored page
  * when the app already has it: free) and find each company's STIR on orginfo (cached by name: the same defendant is in hundreds of cases). Pure orchestration over injected
- * functions, tested without a network; the real one is `party-job-real`. One at a time, paced like the other jobs (a case page every 2.6 s, an orginfo search every 4 s),
+ * functions, tested without a network; the real one is `party-job-real`. One at a time, paced like the other jobs (a case page every 1.2 s, an orginfo search every 4 s),
  * paused at once (the work done is in the database, so «continue» is simply «start again»: a case looked at is not looked at again), and it stops by itself after five
  * failures in a row (a site that is down is not asked a hundred more times).
  */
