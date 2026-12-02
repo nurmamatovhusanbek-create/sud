@@ -6,7 +6,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getPublicOrdersLibrary, type LibraryPage } from '@/lib/api-client'
+import { getPartyHistory, getPublicOrdersLibrary, type LibraryPage } from '@/lib/api-client'
+import type { PartyHistory } from '@/core/party-history'
 
 export function useCompanyOrders(stir: string, page: number, size: number): { data: LibraryPage | null; loading: boolean } {
   const [data, setData] = useState<LibraryPage | null>(null)
@@ -27,4 +28,20 @@ export function useCompanyOrders(stir: string, page: number, size: number): { da
     setData(null)
   }, [stir])
   return { data, loading }
+}
+
+/** the figures about the company across ALL its orders (not the page): roles, how the standing orders ended, the busiest courts and judges */
+export function usePartyHistory(stir: string): PartyHistory | null {
+  const [h, setH] = useState<PartyHistory | null>(null)
+  useEffect(() => {
+    let alive = true
+    setH(null)
+    void getPartyHistory(stir).then((r) => {
+      if (alive && r.ok) setH(r.data)
+    })
+    return () => {
+      alive = false
+    }
+  }, [stir])
+  return h
 }

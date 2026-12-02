@@ -9,6 +9,7 @@ import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
 import type { PartiesGap, PartiesPlan, PartiesView } from '@/core/order-parties'
+import type { PartyHistory } from '@/core/party-history'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
 import type { UzScript } from '@/core/uz-alphabet'
@@ -588,6 +589,11 @@ export function getPublicOrdersLibrary(
 ) {
   const qs = new URLSearchParams({ q: f.q, status: f.status, court: f.court, instance: f.instance, page: String(f.page), size: String(f.size) })
   return request<LibraryPage>(`/api/public-orders/library?${qs}&_=${Date.now()}`, signal)
+}
+
+/** What the stored published orders say about one company (`GET /api/public-orders/party-history`): local disk only. */
+export function getPartyHistory(stir: string, signal?: AbortSignal) {
+  return request<PartyHistory>(`/api/public-orders/party-history?stir=${encodeURIComponent(stir)}&_=${Date.now()}`, signal)
 }
 
 /** «Tozalangan» › «Butunlay oʻchirish»: delete every cleared order entirely (record and PDF file). Local only. */

@@ -11,7 +11,7 @@ import { ChevronRight, FileText, Pause } from 'lucide-react'
 import { toast } from '@/lib/notify'
 import { useBillJob } from '@/hooks/use-bill-cases'
 import { ListPagination, DEFAULT_PAGE_SIZE } from '@/components/ui-custom/list-pagination'
-import { useCompanyOrders } from '@/hooks/use-company-orders'
+import { useCompanyOrders, usePartyHistory } from '@/hooks/use-company-orders'
 import { PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL } from '@/core/public-orders'
 import { isWeakConf, PARTY_ROLE_LABEL } from '@/core/order-parties'
 
@@ -22,6 +22,7 @@ export function CompanyOrders({ stir }: { stir: string }) {
   const [size, setSize] = useState(DEFAULT_PAGE_SIZE)
   const { data } = useCompanyOrders(stir, page, size)
   const bj = useBillJob(stir)
+  const history = usePartyHistory(stir)
   if (!data || data.total === 0) return null
   const missing = bj.state?.status.orderMissing ?? 0
   const job = bj.state?.job
@@ -40,6 +41,25 @@ export function CompanyOrders({ stir }: { stir: string }) {
           Bu kompaniya tomon boʻlgan ishlarning eʼlon qilingan qarorlari (Qarorlar › «Tomonlar» aniqlagan). Sud roʻyxati va kvitansiyalar koʻrsatmagan ishlar ham shu yerda: masalan, kompaniya javobgar boʻlgan ishlar.
         </div>
       </div>
+      {history && history.cases > 0 && (
+        <div style={{ padding: '10px 18px 0', fontSize: 12.5, lineHeight: 1.6 }}>
+          {history.roles.map((r) => (
+            <div key={r.role}>
+              <b>{PARTY_ROLE_LABEL[r.role]}</b> · {r.cases} ta ish
+              <span className="faint">
+                {' '}
+                ({r.results.map((x) => `${x.result ? (PUBLIC_RESULT_LABEL[x.result] || x.result).replace(/^Daʼvo /, '') : 'qaror yoʻq'} ${x.n}`).join(' · ')})
+              </span>
+            </div>
+          ))}
+          {history.courts.length > 0 && (
+            <div className="faint">Sudlar: {history.courts.map((c) => `${c.name} ${c.n}`).join(' · ')}</div>
+          )}
+          {history.judges.length > 0 && (
+            <div className="faint">Hakimlar: {history.judges.map((c) => `${c.name} ${c.n}`).join(' · ')}</div>
+          )}
+        </div>
+      )}
       {(missing > 0 || asking) && (
         <div className="faint" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 18px 0', fontSize: 12.5 }}>
           {asking ? (
