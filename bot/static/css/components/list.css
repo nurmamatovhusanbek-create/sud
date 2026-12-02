@@ -16,6 +16,18 @@
 .row__sub--clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .row__chev { flex: none; color: var(--text-3); display: inline-flex; }
 
+/* A NOTIFICATION: a row that is not always pressable; its time and its ticks (one = not read yet, two = read) sit under the text */
+.notice { cursor: default; text-align: left; width: 100%; background: transparent; border-left: 0; border-right: 0; border-bottom: 0; font: inherit; color: inherit; }
+button.notice { cursor: pointer; }
+.notice .row__title { font-weight: var(--weight-medium); } /* read: quieter; unread: the strong weight of every row title */
+.notice--unread .row__title { font-weight: var(--weight-strong); }
+.notice__icon--ok { background: var(--status-positive-soft); color: var(--status-positive-text); }
+.notice__icon--bad { background: var(--status-negative-soft); color: var(--status-negative-text); }
+.notice__icon--info { background: var(--accent-soft); color: var(--brand-ink); }
+.notice__meta { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
+.ticks { display: inline-flex; color: var(--text-3); }
+.ticks--read { color: var(--brand); }
+
 /* PAGINATION */
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
 .pager--min { justify-content: flex-start; }

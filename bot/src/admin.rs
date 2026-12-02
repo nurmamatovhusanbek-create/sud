@@ -329,6 +329,7 @@ fn preset(code: &str) -> Option<u32> {
 
 /// tell a person what the admin decided about them (the menu comes with a grant)
 pub async fn tell(sh: &Arc<Shared>, id: i64, granted: bool) {
+    sh.notify(id, if granted { "access_granted" } else { "access_rejected" }, if granted { "Sizga ruxsat berildi" } else { "Ruxsat soʻrovingiz rad etildi" }, "");
     if granted {
         let a = sh.access(id).await;
         let (text, keys) = menu(sh, &a);
@@ -619,6 +620,7 @@ pub async fn ask_watch(sh: &Arc<Shared>, tin: &str, who_id: i64, is_admin: bool)
             let text = format!("👁 <b>Kuzatuvga olish soʻrovi</b>\n{}\nSoʻragan: {}\n<i>Tasdiqlasangiz, ilova uni «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi (hech narsa oʻzi boshlanmaydi).</i>", company_line(tin, &name), who(&who_.1, who_id));
             let keys = json!({ "inline_keyboard": [[{ "text": "✅ Tasdiqlash", "callback_data": format!("wa:y:{tin}") }, { "text": "✖ Rad etish", "callback_data": format!("wa:n:{tin}") }]] });
             sh.outbox.send_html(sh.cfg.admin, &text, Some(keys)).await;
+            sh.notify(sh.cfg.admin, "watch_request", &format!("Kuzatuvga olish soʻrovi: {} ({})", crate::link::plain_company(sh, tin, &name).await, crate::translit::to_latin(&who_.1)), tin);
             WatchAsk::Sent
         }
     }
@@ -640,7 +642,9 @@ pub async fn watch_press(sh: &Arc<Shared>, chat: i64, data: &str) {
         "n" => {
             sh.link.lock().unwrap().take_pending(tin);
             sh.outbox.send_html(chat, &format!("✖ Rad etildi: {line}"), None).await;
+            let label = crate::link::plain_company(sh, tin, &req.name).await;
             for (id, _) in &req.by {
+                sh.notify(*id, "watch_rejected", &format!("{label} kuzatuvga olish soʻrovingiz rad etildi"), tin);
                 sh.outbox.send_html(*id, &format!("⚠️ {line} kuzatuvga olish soʻrovingiz rad etildi."), None).await;
             }
         }
@@ -651,7 +655,9 @@ pub async fn watch_press(sh: &Arc<Shared>, chat: i64, data: &str) {
                 Queued::New | Queued::Joined | Queued::Recent(_) => {
                     sh.link.lock().unwrap().take_pending(tin);
                     sh.outbox.send_html(chat, &format!("✅ Tasdiqlandi: {line}\nIlovaga yuborildi: u kompaniyani «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi va sizga xabar beraman."), None).await;
+                    let label = crate::link::plain_company(sh, tin, &req.name).await;
                     for (id, _) in &req.by {
+                        sh.notify(*id, "watch_approved", &format!("{label} kuzatuvga olish soʻrovingiz tasdiqlandi"), tin);
                         sh.outbox.send_html(*id, &format!("✅ {line} kuzatuvga olish soʻrovingiz tasdiqlandi: ilova uni qoʻshmoqda."), None).await;
                     }
                 }

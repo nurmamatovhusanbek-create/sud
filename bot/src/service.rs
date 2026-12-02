@@ -140,6 +140,14 @@ impl Shared {
         out
     }
 
+    /// the STIRs on the app's «Telegram orqali kuzatilayotgan» list, and whether the app has said it since this start (before that the list is empty because the bot does not know)
+    pub fn watched_tins(&self) -> (Vec<String>, bool) {
+        let l = self.link.lock().unwrap();
+        let mut t: Vec<String> = l.telegram.keys().cloned().collect();
+        t.sort();
+        (t, l.telegram_heard > 0)
+    }
+
     /// The dashboard of a company: its numbers, its cases per court type and per registration year, and its bills per year.
     pub async fn overview(&self, tin: &str) -> AppResult<Overview> {
         let Some(company) = self.company(tin).await else { return self.party_overview(tin).await };

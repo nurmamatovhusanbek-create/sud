@@ -21,6 +21,13 @@ export function dmy(ms) {
   const p = (x) => String(x).padStart(2, '0')
   return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`
 }
+/** `dd.mm.yyyy hh:mm` in Uzbekistan time from epoch SECONDS (the bot's notices) */
+export function dmyTime(sec) {
+  if (!sec || !Number.isFinite(Number(sec))) return ''
+  const d = new Date(Number(sec) * 1000 + TASHKENT_MS)
+  const p = (x) => String(x).padStart(2, '0')
+  return `${dmy(Number(sec) * 1000)} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`
+}
 export const dmyIso = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().join('.') : '')
 /** a value worth showing: not empty and not the courts' «-» */
 export const has = (v) => v != null && v !== '' && v !== '-'

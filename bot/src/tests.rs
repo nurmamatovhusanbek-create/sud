@@ -2005,6 +2005,99 @@ mod access_control {
         assert_eq!(sh.link.lock().unwrap().jobs.len(), 1);
     }
 
+    async fn link_pull(sh: &Arc<Shared>, body: &str) {
+        let ts = crate::state::now();
+        let sig = crate::link::sign(&Config::for_tests().token, ts, "/link/pull", body.as_bytes());
+        let r = Request::builder().method("POST").uri("/link/pull").header("x-sud-ts", ts.to_string()).header("x-sud-sig", sig).body(Body::from(body.to_string())).unwrap();
+        assert_eq!(crate::http::router(sh.clone()).oneshot(r).await.unwrap().status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn watch_notices_go_to_the_right_people_and_a_removal_works_both_ways() {
+        let (sh, _b) = bot_with_admin().await;
+        let (who, adm) = (signed(4242), signed(ADMIN));
+        sh.link.lock().unwrap().pull(crate::state::now()); // the app is on
+        // a person asks: the ADMIN gets a notice (one tick = unread)
+        post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": true }), &who).await;
+        let (_, n) = get(&sh, "/api/notices", Some(&adm)).await;
+        assert_eq!((n["unread"].as_u64(), n["notices"][0]["kind"].as_str(), n["notices"][0]["tin"].as_str(), n["notices"][0]["read"].as_bool()), (Some(1), Some("watch_request"), Some(TIN), Some(false)), "{n}");
+        assert_eq!(get(&sh, "/api/notices", Some(&who)).await.1["unread"], 0, "the asker has nothing yet");
+        // the admin approves: the asker gets a notice, and `me` carries the count for the badge
+        handle_update(sh.clone(), press(ADMIN, &format!("wa:y:{TIN}"))).await;
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        assert_eq!((n["unread"].as_u64(), n["notices"][0]["kind"].as_str()), (Some(1), Some("watch_approved")), "{n}");
+        assert!(n["notices"][0]["text"].as_str().unwrap().contains("tasdiqlandi"));
+        assert_eq!(get(&sh, "/api/me", Some(&who)).await.1["me"]["unread"], 1);
+        // the page showed it: two ticks. A bad body and a stranger are refused
+        let id = n["notices"][0]["id"].as_u64().unwrap();
+        let (st, n) = post_json(&sh, "/api/notices/read", json!({ "upto": id }), &who).await;
+        assert_eq!((st, n["unread"].as_u64(), n["notices"][0]["read"].as_bool()), (StatusCode::OK, Some(0), Some(true)), "{n}");
+        assert_eq!(post_json(&sh, "/api/notices/read", json!({}), &who).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get(&sh, "/api/notices", Some(&signed(777))).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&sh, "/api/notices", None).await.0, StatusCode::UNAUTHORIZED);
+        // the app does the job: the bot's list follows AT ONCE (not at the next pull), and «Kuzatuvda» is exactly that list
+        let jobs = sh.link.lock().unwrap().pull(crate::state::now());
+        sh.link.lock().unwrap().finish(jobs[0].0, true, "", crate::state::now());
+        let (_, c) = get(&sh, "/api/companies", Some(&who)).await;
+        assert_eq!((c["watched"].clone(), c["watchHeard"].as_bool()), (json!([TIN]), Some(false)), "never said by the app: the page can say the list may be incomplete");
+        assert_eq!(get(&sh, &format!("/api/overview?tin={TIN}"), Some(&who)).await.1["watch"], json!({ "state": "on", "canRemove": true }));
+        // the ADMIN takes it off: the app is asked, and when it is done the person who had asked is told (the admin knows)
+        let (_, j) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), &adm).await;
+        assert_eq!(j["status"], "queued", "{j}");
+        let jobs = sh.link.lock().unwrap().pull(crate::state::now());
+        sh.link.lock().unwrap().finish(jobs[0].0, true, "", crate::state::now());
+        crate::link::deliver(&sh).await;
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        assert_eq!((n["unread"].as_u64(), n["notices"][0]["kind"].as_str()), (Some(1), Some("watch_removed")), "{n}");
+        assert!(n["notices"][0]["text"].as_str().unwrap().contains("admin tomonidan"), "{n}");
+        assert!(to(&sh, 4242).iter().any(|m| m.text.contains("kuzatuvdan olindi")), "{:?}", to(&sh, 4242));
+        assert_eq!(get(&sh, "/api/companies", Some(&who)).await.1["watched"], json!([]));
+        assert!(get(&sh, "/api/notices", Some(&adm)).await.1["notices"].as_array().unwrap().iter().all(|x| x["kind"] != "watch_removed"), "the one who took it off is not told");
+        // the app says its list for the first time: nothing is reported as removed (the bot knew no list before)
+        let before = get(&sh, "/api/notices", Some(&who)).await.1["notices"].as_array().unwrap().len();
+        link_pull(&sh, &format!(r#"{{"app":{{"telegram":[{{"tin":"{TIN}","by":[4242]}}]}}}}"#)).await;
+        let (_, c) = get(&sh, "/api/companies", Some(&who)).await;
+        assert_eq!((c["watched"].clone(), c["watchHeard"].as_bool()), (json!([TIN]), Some(true)));
+        assert_eq!(get(&sh, "/api/notices", Some(&who)).await.1["notices"].as_array().unwrap().len(), before);
+        // the OWNER removes it IN THE APP: the app's next call carries the new list, the bot drops it from «Kuzatuvda» and the person who asked is told
+        link_pull(&sh, r#"{"app":{"telegram":[]}}"#).await;
+        assert_eq!(get(&sh, "/api/companies", Some(&who)).await.1["watched"], json!([]));
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        assert_eq!(n["notices"][0]["kind"], "watch_removed");
+        assert!(n["notices"][0]["text"].as_str().unwrap().contains("ilovada"), "{n}");
+        assert!(to(&sh, 4242).iter().any(|m| m.text.contains("ilovada kuzatuvdan olib tashlandi")));
+        // an app that says nothing about its list changes nothing
+        link_pull(&sh, "{}").await;
+        assert_eq!(get(&sh, "/api/companies", Some(&who)).await.1["watchHeard"], true);
+    }
+
+    #[tokio::test]
+    async fn a_rejection_and_a_failure_reach_the_asker_and_only_five_notices_are_kept() {
+        let (sh, _b) = bot_with_admin().await;
+        let who = signed(4242);
+        sh.link.lock().unwrap().pull(crate::state::now());
+        post_json(&sh, "/api/watch", json!({ "tin": "300000001", "on": true }), &who).await;
+        handle_update(sh.clone(), press(ADMIN, "wa:n:300000001")).await;
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        assert_eq!(n["notices"][0]["kind"], "watch_rejected", "{n}");
+        // the app cannot do it: the asker is told why
+        let admin_asks = crate::admin::ask_watch(&sh, "300000002", 4242, true).await;
+        assert!(matches!(admin_asks, crate::admin::WatchAsk::Queued(crate::link::Queued::New)));
+        let jobs = sh.link.lock().unwrap().pull(crate::state::now());
+        sh.link.lock().unwrap().finish(jobs[0].0, false, "baza band", crate::state::now());
+        crate::link::deliver(&sh).await;
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        assert!(n["notices"][0]["text"].as_str().unwrap().contains("baza band") && n["notices"][0]["kind"] == "watch_failed", "{n}");
+        // seven more: only the newest five stay, newest first
+        for i in 0..7 {
+            sh.notify(4242, "refresh_done", &format!("n{i}"), "");
+        }
+        let (_, n) = get(&sh, "/api/notices", Some(&who)).await;
+        let texts: Vec<&str> = n["notices"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect();
+        assert_eq!(texts, ["n6", "n5", "n4", "n3", "n2"], "{n}");
+        assert_eq!(n["unread"], 5);
+    }
+
     #[tokio::test]
     async fn a_stranger_is_told_how_to_ask_and_the_admin_decides_with_buttons() {
         let (sh, _b) = bot_with_admin().await;

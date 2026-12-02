@@ -18,6 +18,7 @@ mod order_menu;
 mod orders;
 mod pacing;
 mod link;
+mod notices;
 mod ratelimit;
 mod service;
 mod state;

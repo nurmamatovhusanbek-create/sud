@@ -29,7 +29,10 @@ fn tin(q: &HashMap<String, String>) -> AppResult<String> {
 
 pub async fn companies(u: AuthUser, sh: Sh) -> AppResult<Json<Value>> {
     u.need_any(&[Feat::Companies, Feat::Cases, Feat::Bills, Feat::Hearings, Feat::Orders])?;
-    Ok(Json(json!({ "ok": true, "companies": sh.watched_companies().await, "info": sh.info().await })))
+    let (watched, heard) = sh.watched_tins();
+    // `companies` is every company the bot can open (the app's scraped ones, and the Telegram-listed ones the app has not read yet); `watched` is the ones on the Telegram list: the
+    // «Kuzatuvda» section is exactly those, the rest is «Bazadagilar». `watchHeard` false = the app has not said its list since the bot started (it is off).
+    Ok(Json(json!({ "ok": true, "companies": sh.watched_companies().await, "watched": watched, "watchHeard": heard, "info": sh.info().await })))
 }
 
 /// «Kuzatuvga olish» / «Kuzatuvdan olish» `{ tin, on }`. ON: an ordinary person's request goes to the ADMIN (nothing happens until he approves; his own request is approved at once);
@@ -230,6 +233,7 @@ pub async fn me(i: Identity, sh: Sh) -> Json<Value> {
         "feats": crate::admin::feats_json(i.access.feats),
         "features": crate::admin::features_json(),
         "requested": waiting,
+        "unread": sh.notices.lock().unwrap().unread(i.user.id),
     } }))
 }
 
@@ -316,4 +320,27 @@ pub async fn admin_request(_a: AdminUser, sh: Sh, Json(body): Json<Value>) -> Ap
     };
     crate::admin::act(&sh, id, action, arg, "").await.map_err(AppError::BadRequest)?;
     Ok(Json(json!({ "ok": true, "requests": crate::admin::requests_json(&sh) })))
+}
+
+/// the person's notification inbox, the newest first (at most five): `{ notices: [{ id, at, kind, text, tin, read }], unread }`. Anyone the bot lets in has one; nothing is read from the outside.
+pub async fn notices(i: Identity, sh: Sh) -> AppResult<Json<Value>> {
+    if !i.access.member() {
+        return Err(AppError::Forbidden);
+    }
+    Ok(Json(notices_view(&sh, i.user.id)))
+}
+
+/// «the page showed them»: everything up to `upto` (a notice id) is read now (two ticks); one that arrived after stays unread
+pub async fn notices_read(i: Identity, sh: Sh, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    if !i.access.member() {
+        return Err(AppError::Forbidden);
+    }
+    let upto = body["upto"].as_u64().ok_or_else(|| AppError::BadRequest("upto (bildirishnoma raqami) kerak".into()))?;
+    sh.notices.lock().unwrap().mark_read(i.user.id, upto);
+    Ok(Json(notices_view(&sh, i.user.id)))
+}
+
+fn notices_view(sh: &Sh, user: i64) -> Value {
+    let n = sh.notices.lock().unwrap();
+    json!({ "ok": true, "notices": n.list(user), "unread": n.unread(user) })
 }

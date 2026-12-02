@@ -46,7 +46,7 @@ pub async fn pull(sh: Sh, headers: HeaderMap, body: Bytes) -> Response {
     if !signed(&sh, &headers, "/link/pull", &body) {
         return refused();
     }
-    let jobs = {
+    let (jobs, gone) = {
         let mut l = sh.link.lock().unwrap();
         l.expire(now());
         // what the app says about its download schedule travels in the same signed call (nothing new to open)
@@ -54,10 +54,19 @@ pub async fn pull(sh: Sh, headers: HeaderMap, body: Bytes) -> Response {
             l.schedule = Some(sch);
         }
         // and which companies are on its «Telegram orqali kuzatilayotgan» list, and who asked for each (an app that does not say leaves what the bot knew)
-        if let Some(t) = crate::link::parse_app_telegram(&body) {
-            l.telegram = t;
-        }
-        l.pull(now())
+        // a company that is no longer on it was taken off IN THE APP: its requesters hear about it below
+        let gone = match crate::link::parse_app_telegram(&body) {
+            Some(t) => l.apply_app_telegram(t, now()),
+            None => Vec::new(),
+        };
+        (l.pull(now()), gone)
     };
+    for (tin, asked_by) in gone {
+        let label = crate::link::plain_company(&sh, &tin, "").await;
+        for id in asked_by {
+            sh.notify(id, "watch_removed", &format!("{label} ilovada kuzatuvdan olib tashlandi"), &tin);
+            sh.outbox.send_html(id, &format!("ℹ️ <code>{tin}</code> ilovada kuzatuvdan olib tashlandi."), None).await;
+        }
+    }
     Json(pull_json(&jobs)).into_response()
 }

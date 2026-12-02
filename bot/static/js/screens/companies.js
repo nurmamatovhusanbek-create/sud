@@ -24,18 +24,16 @@ const card = (c, hs) => {
       h('div', {}, c.refreshedAt ? `Maʼlumot ${dmy(c.refreshedAt)} holatiga` : '')))
 }
 
-/** the companies the backup scrapes: a card each, searched and paged here */
-async function watchedPane(route, { signal }) {
-  const j = await api.companies({ signal })
+/** a card each for `cs`, searched and paged here. `seg` = which section (kept in the route), `empty` = what an empty section says, `note` = a line above the list (or null) */
+async function listPane(route, { signal }, { seg, cs, empty, note }) {
   // the hearings are a nice-to-have: a failure here must not hide the companies
   const hs = await api.hearings({ days: 90, limit: 1 }, { signal }).then((r) => r.page.companies).catch((e) => { if (e?.name === 'AbortError') throw e; return [] })
-  const cs = j.companies || []
-  if (!cs.length) return h('div', { class: 'stack' }, Empty('Zaxirada kompaniya yoʻq.'))
+  if (!cs.length) return h('div', { class: 'stack' }, note, Empty(empty))
   const st = { q: route.q || '' }
   let page = Math.max(1, Number(route.page) || 1)
   let size = pageSize()
   const host = h('div', { class: 'stack pager-anchor' })
-  const keep = () => remember({ ...route, name: 'home', tab: 'companies', seg: 'watched', q: st.q, page })
+  const keep = () => remember({ ...route, name: 'home', tab: 'companies', seg, q: st.q, page })
   // the search matches the name (in Latin, whatever script the court used) and the STIR
   const hay = new Map(cs.map((c) => [c.tin, `${d(c.name)} ${c.tin}`.toLowerCase()]))
   const draw = () => {
@@ -53,7 +51,17 @@ async function watchedPane(route, { signal }) {
   }
   const field = Field({ placeholder: 'Kompaniya nomi yoki STIR…', value: st.q, compact: true, onInput: (v) => { st.q = v.trim(); page = 1; keep(); draw() } })
   draw()
-  return h('div', { class: 'stack' }, field.el, host)
+  return h('div', { class: 'stack' }, note, field.el, host)
+}
+
+/**
+ * The two lists the app's data makes: `watched` = exactly the companies on the app's «Telegram orqali kuzatilayotgan» list; `base` = every other company the app has scraped
+ * (still searchable and openable, with «Kuzatuvga olish» on its screen). `heard` false = the app has not said its list since the bot started (it is off): the first one may be incomplete.
+ */
+function split(j) {
+  const all = j.companies || []
+  const on = new Set(j.watched || [])
+  return { watched: all.filter((c) => on.has(c.tin)), base: all.filter((c) => !on.has(c.tin)), heard: j.watchHeard !== false }
 }
 
 const partyCard = (c) => h('button', { type: 'button', class: 'ccard', on: { click: () => go({ name: 'company', key: c.tin }) } },
@@ -92,16 +100,27 @@ async function partyPane(route, { signal }) {
   return h('div', { class: 'stack' }, field.el, host)
 }
 
-/** the «Kompaniyalar» tab: the watched companies, and the companies the orders name as a party (so the bot can help with ANY company in a court order) */
+const SEGS = ['watched', 'base', 'party']
+
+/** the «Kompaniyalar» tab: the watched companies (the app's Telegram list), the ones the app only holds data for, and the companies the orders name as a party (so the bot can help with ANY company in a court order) */
 export async function companiesTab(route, ctx) {
-  let seg = route.seg === 'party' ? 'party' : 'watched'
+  let seg = SEGS.includes(route.seg) ? route.seg : 'watched'
   const tabsHost = h('div', {})
   const paneHost = h('div', {})
-  const counts = await api.companies(ctx).then((j) => (j.companies || []).length).catch((e) => { if (e?.name === 'AbortError') throw e; return null })
+  const data = await api.companies(ctx).then(split).catch((e) => { if (e?.name === 'AbortError') throw e; return null })
+  const label = (text, n) => (n == null ? text : `${text} · ${num(n)}`)
   const show = async () => {
-    tabsHost.replaceChildren(Tabs([{ value: 'watched', label: counts == null ? 'Kuzatuvda' : `Kuzatuvda · ${num(counts)}` }, { value: 'party', label: 'Qarorlardagi tomonlar' }], seg, (v) => { if (v === seg) return; seg = v; remember({ ...route, name: 'home', tab: 'companies', seg: v, q: '', page: 1 }); void show() }))
+    tabsHost.replaceChildren(Tabs([{ value: 'watched', label: label('Kuzatuvda', data?.watched.length) }, { value: 'base', label: label('Bazadagilar', data?.base.length) }, { value: 'party', label: 'Tomonlar' }], seg, (v) => { if (v === seg) return; seg = v; remember({ ...route, name: 'home', tab: 'companies', seg: v, q: '', page: 1 }); void show() }))
     paneHost.replaceChildren(h('div', { class: 'muted small' }, 'Yuklanmoqda…'))
-    const pane = await (seg === 'party' ? partyPane(seg === 'party' && route.seg === 'party' ? route : { ...route, q: '', page: 1 }, ctx) : watchedPane(route.seg === 'watched' || !route.seg ? route : { ...route, q: '', page: 1 }, ctx))
+    // a section keeps its search and page only when it is the one the route names
+    const r = route.seg === seg || (!route.seg && seg === 'watched') ? route : { ...route, q: '', page: 1 }
+    let pane
+    if (seg === 'party') pane = await partyPane(r, ctx)
+    else if (!data) pane = h('div', { class: 'stack' }, Empty('Roʻyxatni olib boʻlmadi: qayta urinib koʻring.'))
+    else if (seg === 'watched') {
+      const note = data.heard ? null : h('p', { class: 'muted small hint' }, 'Ilova hali ulanmagan: Telegram orqali kuzatilayotganlar roʻyxati ilova yoqilgach yangilanadi.')
+      pane = await listPane(r, ctx, { seg, cs: data.watched, note, empty: 'Telegram orqali kuzatilayotgan kompaniya yoʻq. Kompaniya ekranidagi «Kuzatuvga olish» tugmasi uni shu yerga qoʻshadi (admin tasdiqlagach).' })
+    } else pane = await listPane(r, ctx, { seg, cs: data.base, note: null, empty: 'Ilova oʻqigan boshqa kompaniya yoʻq.' })
     paneHost.replaceChildren(pane)
   }
   await show()

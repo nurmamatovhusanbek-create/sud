@@ -8,6 +8,7 @@ import { dmyIso, num } from './core/format.js'
 import { back, go, onRoute } from './core/router.js'
 import { TabBar } from './ui/components.js'
 import { openableTab, tabsFor } from './screens/common.js'
+import { onUnread, unreadCount } from './core/notices.js'
 
 /** what the bar says on a screen that is not a tab */
 const TITLES = { search: 'Qidiruv', case: 'Ish', bill: 'Kvitansiya', company: 'Kompaniya', order: 'Qaror', admin: 'Admin panel', adminUser: 'Foydalanuvchi' }
@@ -41,6 +42,16 @@ export function mountShell(headEl) {
   const title = h('h1', { class: 'shell-title' }, '')
   // the search is the bottom bar's main action now; the bar's right side is the settings («Boshqaruv») door
   const acctBtn = h('button', { type: 'button', class: 'shell-search', 'aria-label': 'Boshqaruv', on: { click: () => go({ name: 'home', tab: 'account' }) } }, icon('gear', 20))
+  // the bell: the notifications (the count is learned at start and looked at again once an hour: core/notices.js); it sits beside the settings gear
+  const badge = h('span', { class: 'shell-bell__badge', 'aria-hidden': 'true' })
+  const bell = h('button', { type: 'button', class: 'shell-search shell-bell', on: { click: () => go({ name: 'home', tab: 'notices' }) } }, icon('bell', 20), badge)
+  const showCount = (n) => {
+    badge.textContent = n > 9 ? '9+' : String(n)
+    badge.classList.toggle('hidden', n < 1)
+    bell.setAttribute('aria-label', n > 0 ? `Bildirishnomalar: ${n} ta yangi` : 'Bildirishnomalar')
+  }
+  onUnread(showCount)
+  showCount(unreadCount())
   // the fullscreen switch: only where the Telegram client can do it (Bot API 8.0+, phones); the icon follows the state the client reports
   const fs = telegram.can.fullscreen ? IconButton({ name: 'expand', label: 'Toʻliq ekran', onClick: () => telegram.toggleFullscreen() }) : null
   if (fs) {
@@ -57,8 +68,9 @@ export function mountShell(headEl) {
       ? h('button', { type: 'button', class: 'brand', 'aria-label': 'Bosh sahifa', on: { click: () => go({ name: 'home', tab: tabs[0].value }) } }, logo(26))
       : h('button', { type: 'button', class: 'shell-back', 'aria-label': 'Orqaga', on: { click: back } }, icon('back', 20)))
     acctBtn.classList.toggle('hidden', home && r.tab === 'account')
+    bell.classList.toggle('hidden', home && r.tab === 'notices')
   })
-  headEl.append(h('div', { class: 'shell-bar' }, lead, title, acctBtn, fs))
+  headEl.append(h('div', { class: 'shell-bar' }, lead, title, bell, acctBtn, fs))
   document.body.append(h('div', { class: 'loadbar', 'aria-hidden': 'true' }))
 }
 

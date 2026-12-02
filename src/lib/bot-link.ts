@@ -374,3 +374,14 @@ export function startBotLink(): void {
 
 /** a first look straight after switching on, so the status fills in without waiting a minute */
 export const linkNow = (): Promise<void> => linkTick(REAL)
+
+/**
+ * Something the bot should hear NOW: a company was taken off the «Telegram orqali kuzatilayotgan» list in the app (the ✕ on its card). The list travels in every look, so one look straight
+ * away (after the one in progress, which was written before the removal) tells the bot at once instead of at the next minute; the bot then drops it from its «Kuzatuvda» and tells the people
+ * who asked. Never throws; does nothing while the link is off.
+ */
+export async function linkSoon(d: LinkDeps = REAL): Promise<void> {
+  const s = slot()
+  for (let i = 0; i < 40 && s.ticking; i++) await new Promise((r) => setTimeout(r, 250))
+  await linkTick(d)
+}

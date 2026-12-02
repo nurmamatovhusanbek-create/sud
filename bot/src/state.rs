@@ -47,6 +47,8 @@ pub struct Shared {
     pub acl_write: tokio::sync::Mutex<()>,
     /// the queue of `/refresh` requests for the app (see `link.rs`)
     pub link: Mutex<crate::link::Link>,
+    /// each person's notification inbox (at most five each, in memory: see `notices.rs`)
+    pub notices: Mutex<crate::notices::Notices>,
     /// «read the backup now»: the app has just made one (the sync loop waits on this instead of only sleeping)
     pub wake: tokio::sync::Notify,
 }
@@ -79,6 +81,11 @@ pub fn now() -> i64 {
 }
 
 impl Shared {
+    /// put a line in a person's notification inbox (`kind` picks its picture in the Mini App; `tin` = the company it is about or "")
+    pub fn notify(&self, user: i64, kind: &str, text: &str, tin: &str) {
+        self.notices.lock().unwrap().push(user, kind, text, tin, now());
+    }
+
     /// the real thing: Telegram is both the source and the outbox
     pub fn new(cfg: Config) -> Arc<Shared> {
         let source = Source::Telegram(Tg::new(&cfg.api_base, &cfg.token));
@@ -88,7 +95,7 @@ impl Shared {
 
     pub fn with(cfg: Config, source: Source, outbox: Outbox) -> Arc<Shared> {
         let limiter = RateLimiter::new(cfg.rate_per_minute);
-        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), acl: Mutex::new(AclSlot::default()), acl_write: tokio::sync::Mutex::new(()), link: Mutex::new(Default::default()), wake: tokio::sync::Notify::new() })
+        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), acl: Mutex::new(AclSlot::default()), acl_write: tokio::sync::Mutex::new(()), link: Mutex::new(Default::default()), notices: Mutex::new(Default::default()), wake: tokio::sync::Notify::new() })
     }
 
     /// A person's reminder settings: from the cache, else read back from the message pinned in their chat (once; the defaults when there is none, and

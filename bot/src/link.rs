@@ -88,6 +88,8 @@ pub struct Job {
     pub taken_at: Option<i64>,
     /// set when the app reports the result; the message to the people goes out after the next sync
     pub result: Option<(bool, String)>,
+    /// people besides `chats` who are told how it ended: when a company is taken off the Telegram list, the people who had asked for it (the one who took it off knows)
+    pub also: Vec<i64>,
 }
 
 /// What the app says about its download schedule in «anything for me?» (`app.schedule`): a few numbers and a sentence, kept in memory only
@@ -173,6 +175,8 @@ pub struct Link {
     pub schedule: Option<AppSchedule>,
     /// the companies on the app's «Telegram orqali kuzatilayotgan» list and who asked for each, as the app last said in a pull (in memory: a restart forgets it until the next pull, a minute later)
     pub telegram: std::collections::HashMap<String, Vec<i64>>,
+    /// when the app last SAID its Telegram list (epoch seconds); 0 = not since this start, so the list above is empty because the bot does not know, not because it is empty
+    pub telegram_heard: i64,
     /// «Kuzatuvga olish» requests of ordinary people that wait for the admin
     pub pending: Vec<WatchRequest>,
 }
@@ -237,7 +241,7 @@ impl Link {
             return Queued::Full;
         }
         self.next_id += 1;
-        self.jobs.push(Job { id: self.next_id, what, chats: vec![chat], at: now, taken_at: None, result: None });
+        self.jobs.push(Job { id: self.next_id, what, chats: vec![chat], at: now, taken_at: None, result: None, also: Vec::new() });
         Queued::New
     }
 
@@ -253,12 +257,40 @@ impl Link {
     }
 
     pub fn finish(&mut self, id: u64, ok: bool, note: &str, now: i64) {
-        if let Some(j) = self.jobs.iter_mut().find(|j| j.id == id && j.result.is_none()) {
-            j.result = Some((ok, note.chars().take(300).collect()));
-            if ok {
-                self.done_at.insert(j.what.key(), now);
+        let Some(j) = self.jobs.iter_mut().find(|j| j.id == id && j.result.is_none()) else { return };
+        j.result = Some((ok, note.chars().take(300).collect()));
+        if !ok {
+            return;
+        }
+        self.done_at.insert(j.what.key(), now);
+        // the app has just put a company on (or taken it off) its Telegram list: the bot's copy follows AT ONCE, not at the next pull a minute later
+        if let What::Watch { tin, on, by, .. } = &j.what {
+            if *on {
+                let e = self.telegram.entry(tin.clone()).or_default();
+                for (id, _) in by {
+                    if !e.contains(id) {
+                        e.push(*id);
+                    }
+                }
+            } else {
+                let had = self.telegram.remove(tin).unwrap_or_default();
+                j.also = had.into_iter().filter(|p| !j.chats.contains(p)).collect();
             }
         }
+    }
+
+    /// The app said its Telegram list (a pull). The bot's copy is replaced; the companies that were on it a moment ago and are not now were taken off IN THE APP (a removal the bot
+    /// asked for is already gone from the copy: `finish`), and their requesters are returned so they can be told. Nothing is reported the first time the bot hears (it knew no list before).
+    pub fn apply_app_telegram(&mut self, list: std::collections::HashMap<String, Vec<i64>>, now: i64) -> Vec<(String, Vec<i64>)> {
+        let before = std::mem::replace(&mut self.telegram, list);
+        let first = self.telegram_heard == 0;
+        self.telegram_heard = now;
+        if first {
+            return Vec::new();
+        }
+        let mut gone: Vec<(String, Vec<i64>)> = before.into_iter().filter(|(t, _)| !self.telegram.contains_key(t)).collect();
+        gone.sort();
+        gone
     }
 
     /// requests that gave up waiting become failed results (so the people are told), and the cooldown list forgets old entries
@@ -315,11 +347,19 @@ pub async fn deliver(sh: &Arc<Shared>) {
                 } else {
                     format!("⚠️ <code>{tin}</code> yangilanmadi: {}", crate::format::esc(&note))
                 };
+                let label = plain_company(sh, tin, "").await;
+                for chat in &job.chats {
+                    if ok {
+                        sh.notify(*chat, "refresh_done", &format!("{label} yangilandi"), tin);
+                    } else {
+                        sh.notify(*chat, "refresh_failed", &format!("{label} yangilanmadi: {note}"), tin);
+                    }
+                }
                 for chat in job.chats {
                     sh.outbox.send_html(chat, &text, None).await;
                 }
             }
-            What::Watch { tin, on, name: given, .. } => {
+            What::Watch { tin, on, name: given, by } => {
                 let name = if given.is_empty() { sh.name_of(tin).await } else { given.clone() };
                 let who = if name.is_empty() { format!("<code>{tin}</code>") } else { format!("<b>{}</b>", crate::format::esc(&crate::translit::to_latin(&name))) };
                 let text = match (ok, *on) {
@@ -328,12 +368,33 @@ pub async fn deliver(sh: &Arc<Shared>) {
                     (false, true) => format!("⚠️ {who} kuzatuvga olinmadi: {}", crate::format::esc(&note)),
                     (false, false) => format!("⚠️ {who} kuzatuvdan olinmadi: {}", crate::format::esc(&note)),
                 };
+                // the inbox: a failure is for who asked; a removal is also for the people who had asked for the company (the one who took it off knows)
+                let label = plain_company(sh, tin, given).await;
+                match (ok, *on) {
+                    (false, true) => job.chats.iter().for_each(|c| sh.notify(*c, "watch_failed", &format!("{label} kuzatuvga olinmadi: {note}"), tin)),
+                    (false, false) => job.chats.iter().for_each(|c| sh.notify(*c, "watch_failed", &format!("{label} kuzatuvdan olinmadi: {note}"), tin)),
+                    (true, false) => {
+                        let actor = by.first().map(|(id, n)| if *id == sh.cfg.admin { "admin".to_string() } else { crate::translit::to_latin(n) }).unwrap_or_else(|| "admin".into());
+                        for id in &job.also {
+                            sh.notify(*id, "watch_removed", &format!("{label} kuzatuvdan olindi ({actor} tomonidan)"), tin);
+                            sh.outbox.send_html(*id, &format!("ℹ️ {who} kuzatuvdan olindi ({} tomonidan).", crate::format::esc(&actor)), None).await;
+                        }
+                    }
+                    (true, true) => {}
+                }
                 for chat in job.chats {
                     sh.outbox.send_html(chat, &text, None).await;
                 }
             }
             What::Order { pdf_id, case, instance } => {
                 let label = format!("<code>{}</code> · {}", crate::format::esc(case), crate::format::esc(crate::orders::instance_word(instance)));
+                for chat in &job.chats {
+                    if ok {
+                        sh.notify(*chat, "order_done", &format!("Qaror yuklandi: {case}"), "");
+                    } else {
+                        sh.notify(*chat, "order_failed", &format!("Qarorni yuklab boʻlmadi: {case}: {note}"), "");
+                    }
+                }
                 if !ok {
                     let text = format!("⚠️ Qarorni yuklab boʻlmadi ({label}): {}", crate::format::esc(&note));
                     for chat in job.chats {
@@ -359,6 +420,12 @@ pub async fn deliver(sh: &Arc<Shared>) {
             }
         }
     }
+}
+
+/// a company as a plain line for the inbox: its name in Latin, else «STIR …»
+pub async fn plain_company(sh: &Arc<Shared>, tin: &str, given: &str) -> String {
+    let n = if given.trim().is_empty() { sh.display_name(tin).await } else { given.to_string() };
+    if n.trim().is_empty() { format!("STIR {tin}") } else { crate::translit::to_latin(&n) }
 }
 
 /// the answer to «anything for me?»: a company job is `{id, tin}` (as before), an order job is `{id, kind: "order", pdfId}`
@@ -495,6 +562,36 @@ mod tests {
         assert_eq!(u["300000001"], Vec::<i64>::new());
         assert_eq!(parse_app_telegram(br#"{"app":{"schedule":{}}}"#), None, "an app that does not say leaves what the bot knew");
         assert_eq!(parse_app_telegram(b"not json"), None);
+    }
+
+    #[test]
+    fn a_finished_watch_job_updates_the_bots_list_at_once_and_a_company_missing_from_the_apps_next_list_was_taken_off_in_the_app() {
+        let w = |tin: &str, on: bool, who: i64| What::Watch { tin: tin.into(), on, by: vec![(who, "x".into())], name: String::new() };
+        let mut l = Link::default();
+        l.pull(10);
+        l.ask(w("207275139", true, 7), 7, 11);
+        let id = l.pull(12)[0].0;
+        l.finish(id, true, "", 13);
+        assert_eq!(l.telegram["207275139"], vec![7], "on: the list has it before the app's next pull");
+        // a FAILED job changes nothing
+        l.ask(w("300000001", true, 8), 8, 14);
+        let id = l.pull(15)[0].0;
+        l.finish(id, false, "x", 16);
+        assert!(!l.telegram.contains_key("300000001"));
+        // the first list the app says: nothing is «taken off» (the bot knew none), whatever it held
+        let gone = l.apply_app_telegram([("207275139".to_string(), vec![7]), ("300000007".to_string(), vec![9])].into(), 20);
+        assert!(gone.is_empty() && l.telegram_heard == 20);
+        // the admin (9) takes 207275139 off through the bot: the copy loses it at once and the asker (7) is the one to tell, not the admin
+        l.ask(w("207275139", false, 9), 9, 21);
+        let id = l.pull(22)[0].0;
+        l.finish(id, true, "", 23);
+        assert!(!l.telegram.contains_key("207275139"));
+        let job = l.jobs.iter().find(|j| j.id == id).unwrap();
+        assert_eq!(job.also, vec![7]);
+        assert!(l.apply_app_telegram([("300000007".to_string(), vec![9])].into(), 30).is_empty(), "the removal the bot asked for is already gone: not reported again");
+        // the owner removes the other one IN THE APP: it is missing from the next list, and who asked for it is returned
+        assert_eq!(l.apply_app_telegram(Default::default(), 40), vec![("300000007".to_string(), vec![9])]);
+        assert!(l.telegram.is_empty());
     }
 
     #[test]

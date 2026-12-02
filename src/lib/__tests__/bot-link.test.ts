@@ -357,4 +357,39 @@ describe('the «Telegram orqali kuzatilayotgan» list (a company the bot\'s admi
     expect(tw.addTelegramWatch({ tin: '12' })).toBeNull()
     expect(tw.removeTelegramWatch('12')).toBe(false)
   })
+  test('taking a company off in the app makes the very next look carry the new list, even when a look was already under way', async () => {
+    const tw = await import('../telegram-watch')
+    tw.addTelegramWatch({ tin: '207275139', name: 'A', by: [{ id: 5, name: 'x' }] })
+    const bodies: Array<{ app?: { telegram?: Array<{ tin: string }> } }> = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    let first = true
+    const d = {
+      now: () => 1_700_000_000_000,
+      config: () => ({ enabled: true, url: 'https://sud-bot.onrender.com' }),
+      hasToken: () => true,
+      post: async (_p: string, body: unknown): Promise<Reply> => { bodies.push(body as never); if (first) { first = false; await gate } return { ok: true, jobs: [] } },
+      refresh: async () => ({ ok: true, note: '' }),
+      downloadOrder: async () => ({ ok: true, note: '' }),
+      watchCompany: async () => ({ ok: true, note: '' }),
+      working: () => false,
+      backup: () => ({ busy: false, doneStartedAt: 0, doneId: '' }),
+      backupNow: () => 'started' as never,
+      appStatus: () => ({ schedule: {} as never, telegram: tw.telegramBrief() }),
+    } as unknown as LinkDeps
+    const slow = bl.linkTick(d) // already posting the list as it was
+    expect(bodies[0]?.app?.telegram?.map((e) => e.tin)).toEqual(['207275139'])
+    tw.removeTelegramWatch('207275139') // the owner's ✕
+    const soon = bl.linkSoon(d)
+    release()
+    await Promise.all([slow, soon])
+    expect(bodies.length).toBe(2)
+    expect(bodies[1]?.app?.telegram).toEqual([])
+  })
+  test('with the link off, the look right after a removal sends nothing', async () => {
+    const posts: unknown[] = []
+    const d = { now: () => 1, config: () => ({ enabled: false, url: '' }), hasToken: () => true, post: async (_p: string, b: unknown) => { posts.push(b); return { ok: true } }, working: () => false, backup: () => ({ busy: false, doneStartedAt: 0, doneId: '' }) } as unknown as LinkDeps
+    await bl.linkSoon(d)
+    expect(posts).toEqual([])
+  })
 })

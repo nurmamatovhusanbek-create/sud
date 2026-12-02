@@ -166,7 +166,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bills-cache.ts` | components/sections/bills.tsx, components/sections/overview.tsx |  |
 | `bills-store.ts` | api/bills/export/route, api/bills/query/route, lib/api-types.ts, lib/backup.ts, lib/bill-cases.ts | lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts |
 | `bot-link-config.ts` | lib/bot-link.ts, lib/watch.ts |  |
-| `bot-link.ts` | api/settings/bot-link/route, instrumentation.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
+| `bot-link.ts` | api/settings/bot-link/route, api/telegram-watch/route, instrumentation.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
 | `cache.ts` | components/sections/overview.tsx, components/shell/app-shell.tsx, hooks/use-resource.ts, lib/hard-refresh.ts, lib/registry.ts, lib/report/generate.ts | lib/__tests__/storage-quota.test.ts |
 | `captcha-memory.ts` | api/settings/vlm/route, lib/billing.ts | lib/__tests__/captcha-memory.test.ts, lib/__tests__/captcha-test.test.ts |
 | `captcha-ocr.ts` | lib/captcha-reader.ts, lib/captcha-test.ts | lib/__tests__/captcha-reader.test.ts |

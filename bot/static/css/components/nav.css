@@ -16,6 +16,8 @@
 .brand { flex: none; width: var(--size-tap); height: var(--size-tap); display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-1); background: var(--brand-tile); box-shadow: var(--edge-lit); }
 .shell-back { flex: none; width: var(--size-tap); height: var(--size-tap); display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-1); background: var(--accent-soft); color: var(--brand-ink); }
 .shell-search { flex: none; width: var(--size-tap); height: var(--size-tap); display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-1); background: var(--accent-soft); color: var(--brand-ink); }
+.shell-bell { position: relative; }
+.shell-bell__badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); background: var(--brand); color: var(--white); font-size: 11px; font-weight: var(--weight-strong); }
 .logo { display: block; }
 .logo__0 { fill: var(--on-brand-tile); }
 .logo__1 { fill: var(--logo-2); }

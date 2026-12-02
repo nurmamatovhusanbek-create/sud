@@ -20,6 +20,7 @@ import { adminScreen } from './screens/admin.js'
 import { adminUserScreen } from './screens/admin-user.js'
 import { lockedScreen } from './screens/locked.js'
 import { loadMe } from './core/me.js'
+import { watchNotices } from './core/notices.js'
 
 theme.apply()
 // the client's own theme changing while the page is open, and the person's switch: the page and Telegram's header follow
@@ -58,6 +59,7 @@ async function boot() {
   }
   mountShell(head)
   watchForUpdate()
+  watchNotices(who.unread)
   register('admin', adminScreen)
   register('adminUser', adminUserScreen)
   register('home', home)
