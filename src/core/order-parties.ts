@@ -310,6 +310,8 @@ export interface PartiesPlan {
   names: number
   fetchNames: number
   seconds: number
+  /** the names first: after searching the K commonest names, how many of the `stored` cases are finished, and how long those K searches take */
+  coverage: Array<{ names: number; cases: number; seconds: number }>
 }
 
 /** about this many seconds for one orginfo name: the gap, the answer's time, and now and then a second spelling or the brand word */
@@ -327,24 +329,42 @@ export function estimateSeconds(p: Pick<PartiesPlan, 'fetch' | 'names' | 'fetchN
  */
 export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => boolean): { order: number[]; plan: PartiesPlan } {
   const tier: number[] = []
-  const names = new Set<string>()
+  /** distinct company names still to search → in how many stored cases they are open; and each stored case's own open names */
+  const freq = new Map<string, number>()
+  const openOf = new Map<number, string[]>()
   let nStored = 0
-  for (const c of cases) {
+  cases.forEach((c, i) => {
     if (!c.parties) {
       tier.push(2)
-      continue
+      return
     }
     nStored++
-    const open = c.parties.filter((p) => !free(p))
-    for (const p of open) names.add(distinctiveName(p.name) || p.name.toLowerCase().slice(0, 100))
+    const open = [...new Set(c.parties.filter((p) => !free(p)).map((p) => distinctiveName(p.name) || p.name.toLowerCase().slice(0, 100)))]
+    for (const f of open) freq.set(f, (freq.get(f) ?? 0) + 1)
     tier.push(open.length ? 1 : 0)
-  }
+    if (open.length) openOf.set(i, open)
+  })
   const count = (t: number) => tier.filter((x) => x === t).length
   const fetch = count(2)
   // the names a fetched case will bring: as many per case as the stored ones bring (0.6 when none is stored to learn from)
-  const ratio = nStored ? names.size / nStored : 0.6
-  const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: names.size, fetchNames: Math.round(fetch * ratio), seconds: 0 }
+  const ratio = nStored ? freq.size / nStored : 0.6
+  const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: freq.size, fetchNames: Math.round(fetch * ratio), seconds: 0, coverage: [] }
   plan.seconds = estimateSeconds(plan)
-  const order = cases.map((_, i) => i).sort((a, b) => tier[a]! - tier[b]! || a - b)
+  // THE NAMES FIRST: among the cases that only need orginfo, those that need ONE name go first and, among them, the commonest name first: one search then settles all its cases at once
+  // (the next ones find the answer remembered), so the first minutes finish the most cases and an interrupted run has done the most it could
+  const maxFreq = (i: number): number => Math.max(...(openOf.get(i) ?? [0]).map((f) => freq.get(f) ?? 0))
+  const order = cases.map((_, i) => i).sort((a, b) => {
+    if (tier[a] !== tier[b]) return tier[a]! - tier[b]!
+    if (tier[a] === 1) return openOf.get(a)!.length - openOf.get(b)!.length || maxFreq(b) - maxFreq(a) || a - b
+    return a - b
+  })
+  // the coverage curve: after searching the K commonest names, how many cases are finished (every name they need is among them)
+  const ranked = [...freq.entries()].sort((x, y) => y[1] - x[1]).map(([f]) => f)
+  for (const k of [...new Set([10, 100, 1000, ranked.length].map((x) => Math.min(x, ranked.length)).filter((x) => x > 0))].sort((x, y) => x - y)) {
+    const top = new Set(ranked.slice(0, k))
+    let done = 0
+    for (const open of openOf.values()) if (open.every((f) => top.has(f))) done++
+    plan.coverage.push({ names: k, cases: done, seconds: Math.round(k * SECONDS_PER_ORGINFO_NAME) })
+  }
   return { order, plan }
 }

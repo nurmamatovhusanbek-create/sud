@@ -75,6 +75,12 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
               <>
                 {n(plan.cases)} ta ish: soʻrovsiz {n(plan.free)} (sud sahifasi bazada, hamma tomon aniq) · faqat orginfo {n(plan.stored)} ({n(plan.names)} ta har xil nom) · avval sud sahifasi kerak {n(plan.fetch)} (taxminan {n(plan.fetchNames)} ta nom){' '}
                 · <b>taxminan {span(plan.seconds)}</b>. Eng arzonlari birinchi bajariladi.
+                {plan.coverage.length > 0 ? (
+                  <div className="faint">
+                    Eng koʻp uchraydigan nomlar birinchi qidiriladi, shuning uchun dastlabki daqiqalarda koʻp ish tayyor boʻladi:{' '}
+                    {plan.coverage.map((c) => `${n(c.names)} ta nom (≈${span(c.seconds)}) → ${n(c.cases)} ta ish`).join(' · ')}.
+                  </div>
+                ) : null}
                 {plan.fetch > plan.cases / 3 ? <div className="faint">Tezlatish: avval «shu raqamlar boʻyicha toʻldirish» ishini yurgizing, shunda sud sahifalari bazada boʻladi.</div> : null}
               </>
             )}

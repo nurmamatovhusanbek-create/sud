@@ -196,3 +196,34 @@ describe('a wrong firm is never taken as the right one', () => {
   })
 })
 
+describe('the names first: the commonest name unlocks the most cases', () => {
+  const P = (name: string): PartyInput => ({ role: 'defendant', name, tin: '' })
+  const none = () => false // every company is still to be searched
+  test('cases that need ONE name go before those that need two; the commonest name first', () => {
+    const cases = [
+      { caseNumber: 'two', parties: [P('RARE ONE MCHJ'), P('RARE TWO MCHJ')] },
+      { caseNumber: 'rare', parties: [P('RARE ONE MCHJ')] },
+      { caseNumber: 'hot-1', parties: [P('HOT BANK AJ')] },
+      { caseNumber: 'hot-2', parties: [P('HOT BANK AJ')] },
+      { caseNumber: 'hot-3', parties: [P('HOT BANK AJ')] },
+    ]
+    const { order, plan } = planOf(cases, none)
+    expect(order.map((i) => cases[i]!.caseNumber)).toEqual(['hot-1', 'hot-2', 'hot-3', 'rare', 'two'])
+    expect(plan.names).toBe(3) // HOT BANK, RARE ONE, RARE TWO: each searched once however many cases need it
+  })
+  test('the coverage curve says how many cases are finished after the K commonest names, and what that costs', () => {
+    const hot = Array.from({ length: 6 }, (_, i) => ({ caseNumber: `h${i}`, parties: [P('HOT BANK AJ')] }))
+    const rare = Array.from({ length: 20 }, (_, i) => ({ caseNumber: `r${i}`, parties: [P(`RARE ${String.fromCharCode(65 + i)}${String.fromCharCode(97 + i)}X MCHJ`)] })) // 20 names, one case each
+    const { plan } = planOf([...hot, ...rare], none)
+    expect(plan.names).toBe(21)
+    expect(plan.coverage[0]).toMatchObject({ names: 10, cases: 6 + 9 }) // HOT BANK (6 cases) and nine rare ones
+    const last = plan.coverage[plan.coverage.length - 1]!
+    expect(last).toMatchObject({ names: 21, cases: 26 }) // every name: every stored case
+    expect(last.seconds).toBe(Math.round(21 * SECONDS_PER_ORGINFO_NAME))
+    expect(plan.coverage.map((c) => c.names)).toEqual([10, 21]) // 100 and 1000 are beyond the list: no point for them
+  })
+  test('no open names, no curve', () => {
+    expect(planOf([{ caseNumber: 'x', parties: [P('X MCHJ')] }], () => true).plan.coverage).toEqual([])
+  })
+})
+
