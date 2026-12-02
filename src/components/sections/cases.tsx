@@ -37,6 +37,7 @@ import { PartialBanner, ErrorState } from '@/components/ui-custom/states'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useResource } from '@/hooks/use-resource'
 import { BillCasesPanel } from './bill-cases-panel'
+import { CompanyOrders } from './company-orders'
 import { FoundCases } from './found-cases'
 import { reportAge } from '@/lib/data-age'
 import { COMPANY_REFRESHED } from '@/lib/hard-refresh'
@@ -1008,6 +1009,8 @@ export function CasesSection() {
       {/* the cases the bills name and the court's TIN list does not show: a panel to start the job, and the found cases, a page at a time */}
       <BillCasesPanel stir={stir} capped={capped} />
       <FoundCases stir={stir} />
+      {/* the published court orders of cases where this company is a party (the parties job): includes cases it is the DEFENDANT in, which neither list shows */}
+      <CompanyOrders stir={stir} />
     </div>
   )
 }

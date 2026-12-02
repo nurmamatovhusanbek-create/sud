@@ -110,11 +110,11 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `instance-track.ts` | components/sections/cases.tsx | core/__tests__/instance-track.test.ts |
 | `json-salvage.ts` | lib/court-case.ts | core/__tests__/json-salvage.test.ts |
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
-| `order-parties.ts` | api/public-orders/parties-job/route, components/proto/order-parties.tsx, components/views/orders-view.tsx, core/public-orders.ts, hooks/use-parties-job.ts, lib/api-client.ts, lib/public-orders/download-job-real.ts, +5 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-store.test.ts |
+| `order-parties.ts` | api/public-orders/parties-job/route, components/proto/order-parties.tsx, components/sections/company-orders.tsx, components/views/orders-view.tsx, core/public-orders.ts, hooks/use-parties-job.ts, lib/api-client.ts, +6 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, +1 | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
-| `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +28 | core/__tests__/case-status.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
+| `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +29 | core/__tests__/case-status.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
 | `rates.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, components/views/watchlist.tsx, lib/enrich.ts, lib/report/model.ts, lib/report/render-ink.ts, +1 | core/__tests__/rates.test.ts |
 | `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/rating/route, +5 |  |
 | `search-mode.ts` | components/shell/command-palette.tsx, components/views/launcher.tsx | core/__tests__/status.test.ts |
@@ -152,7 +152,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 
 | File | Imported by | Tests |
 |---|---|---|
-| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +35 | lib/__tests__/ui-boundary.test.ts |
+| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +36 | lib/__tests__/ui-boundary.test.ts |
 | `api-types.ts` | components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, components/shell/app-shell.tsx, hooks/use-bill-cases.ts, hooks/use-found-cases.ts, hooks/use-resource.ts, +6 |  |
 | `auto-backup.ts` | api/settings/backup/auto/route, instrumentation.ts, lib/bot-link.ts, lib/data-map.ts | lib/__tests__/auto-backup.test.ts, lib/__tests__/bot-link.test.ts |
 | `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
@@ -309,6 +309,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `use-bill-cases.ts` | components/sections/bill-cases-panel.tsx, hooks/use-found-cases.ts |  |
 | `use-bot-link.ts` | components/views/telegram-settings.tsx |  |
 | `use-channels.ts` | components/views/telegram-settings.tsx |  |
+| `use-company-orders.ts` | components/sections/company-orders.tsx |  |
 | `use-db-admin.ts` | components/views/db-settings.tsx |  |
 | `use-download-job.ts` | components/views/orders-view.tsx |  |
 | `use-download-schedule.ts` | components/proto/order-schedule.tsx |  |
@@ -371,6 +372,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bills-helpers.ts` | components/sections/bills.tsx, components/sections/overview.tsx |  |
 | `bills.tsx` | app/page.tsx, components/sections/overview.tsx |  |
 | `cases.tsx` | app/page.tsx |  |
+| `company-orders.tsx` | components/sections/cases.tsx |  |
 | `found-cases.tsx` | components/sections/cases.tsx |  |
 | `hearings.tsx` | app/page.tsx |  |
 | `overview.tsx` | app/page.tsx |  |
@@ -403,7 +405,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | File | Imported by | Tests |
 |---|---|---|
 | `copy-text.tsx` | components/sections/cases.tsx, components/sections/overview.tsx, components/views/orders-view.tsx |  |
-| `list-pagination.tsx` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/views/orders-view.tsx |  |
+| `list-pagination.tsx` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/company-orders.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/views/orders-view.tsx |  |
 | `search-select.tsx` | components/proto/order-filter-search.tsx |  |
 | `select-field.tsx` | components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, components/ui-custom/list-pagination.tsx, components/views/orders-view.tsx |  |
 | `solid-icons.tsx` | components/proto/primitives.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/overview.tsx, components/shell/app-shell.tsx, components/views/launcher.tsx |  |
@@ -503,7 +505,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `sud:force-section` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +1 |
 | `sud:look` | lib/look.ts |
 | `sud:motion` | lib/motion.ts |
-| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, +3 |
+| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/company-orders.tsx, components/sections/found-cases.tsx, +4 |
 | `sud:registry-changed` | components/shell/app-shell.tsx, lib/registry.ts, lib/use-registry.ts |
 | `sud:storage-full` | components/shell/app-shell.tsx, lib/registry.ts |
 | `sud:theme` | lib/theme.ts |
@@ -521,7 +523,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `sud:force-section` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |
 | `sud:look` | lib/look.ts |
 | `sud:motion` | lib/motion.ts |
-| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/shell/command-palette.tsx, +1 |
+| `sud:open-case` | components/sections/bills.tsx, components/sections/cases.tsx, components/sections/company-orders.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +2 |
 | `sud:registry-changed` | components/shell/app-shell.tsx, lib/registry.ts, lib/use-registry.ts |
 | `sud:storage-full` | components/shell/app-shell.tsx, lib/registry.ts |
 | `sud:theme` | lib/theme.ts |
