@@ -45,6 +45,7 @@ export interface PartyJobDeps {
 }
 
 const MAX_FAILS_IN_ROW = 5
+const ETA_WINDOW_MS = 120_000
 
 const rest = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -143,6 +144,34 @@ export function createPartyJob(deps: PartyJobDeps) {
   let st: PartiesJobState = { ...IDLE_PARTIES_STATE }
   let ctl: AbortController | null = null
   let running: Promise<void> | null = null
+  /** when each case was finished by an orginfo lane, and when each court page was read (the last two minutes are kept): the speed the estimate is made from */
+  let nameTicks: number[] = []
+  let pageTicks: number[] = []
+  let fetchLeft = 0 // court pages still to read
+  const tick = (list: number[]): void => {
+    list.push(now())
+    if (list.length > 3000) list.splice(0, list.length - 3000)
+  }
+  /** things per second over the last two minutes (0 while fewer than five were done: not enough to say) */
+  const speed = (list: number[]): number => {
+    const t = now()
+    const recent = list.filter((x) => t - x <= ETA_WINDOW_MS)
+    if (recent.length < 5) return 0
+    return recent.length / (Math.max(10_000, t - Math.max(st.startedAt, t - ETA_WINDOW_MS)) / 1000)
+  }
+  /**
+   * Seconds left at the CURRENT speed. Two things take time and run together: every remaining case goes through an orginfo lane (the speed those finish at), and every page
+   * that is still to be read goes through the court lane (its own speed); the run lasts as long as the slower one. The speed is measured, never assumed: a fixed seconds-per-case
+   * figure was 2× out in the field because the cases differ (settled from the database, one name, several names, a page to read first).
+   */
+  function etaOf(): number {
+    const left = st.total - st.done
+    if (st.phase !== 'running' || left <= 0) return 0
+    const n = speed(nameTicks)
+    if (n <= 0) return 0
+    const p = speed(pageTicks)
+    return Math.round(Math.max(left / n, fetchLeft > 0 && p > 0 ? fetchLeft / p : 0))
+  }
 
   async function run(scope: PartiesJobState['scope'], c: AbortController, laneCount: number): Promise<void> {
     /** the names being searched right now: another lane that needs the same name waits for that answer instead of searching it again */
@@ -199,6 +228,7 @@ export function createPartyJob(deps: PartyJobDeps) {
         if (r.stored === true) queue.push({ ref: r, d: null })
         else toFetch.push(r)
       }
+      fetchLeft = toFetch.length
 
       /** the court lane: pages that are not stored yet, one request at the court's pace; each page goes to the queue for the orginfo lanes */
       const courtLane = async (): Promise<void> => {
@@ -209,6 +239,8 @@ export function createPartyJob(deps: PartyJobDeps) {
             if (c.signal.aborted) return
             const d = await deps.detail(ref, c.signal)
             if (c.signal.aborted) return
+            fetchLeft--
+            tick(pageTicks)
             if (d.kind === 'error') {
               st.failed++
               st.done++
@@ -251,12 +283,14 @@ export function createPartyJob(deps: PartyJobDeps) {
             if (r.kind === 'absent') {
               st.absent++
               st.done++
+              tick(nameTicks)
               deps.save(ref, [], 'absent', 'sudda bu ish sahifasi yoʻq')
               continue
             }
             if (r.kind === 'error') {
               st.failed++
               st.done++
+              tick(nameTicks)
               deps.save(ref, [], 'error', r.message)
               if (++nameRow >= MAX_FAILS_IN_ROW) return stopWith(`Ketma-ket ${MAX_FAILS_IN_ROW} ta xato: ${r.message}. Birozdan keyin qayta boshlang`)
               continue
@@ -284,6 +318,7 @@ export function createPartyJob(deps: PartyJobDeps) {
             // orginfo failed: the case is NOT marked done (it would never be looked at again); it is tried again later
             st.failed++
             st.done++
+            tick(nameTicks)
             deps.save(ref, [], 'error', `orginfo: ${failure}`)
             if (++nameRow >= MAX_FAILS_IN_ROW) return stopWith(`Ketma-ket ${MAX_FAILS_IN_ROW} ta xato: orginfo: ${failure}. Birozdan keyin qayta boshlang`)
             // a failing site is asked more gently, never harder: from the second failure in a row the last lane drops out
@@ -298,6 +333,7 @@ export function createPartyJob(deps: PartyJobDeps) {
           deps.save(ref, parties, 'done', '')
           st.found++
           st.done++
+          tick(nameTicks)
           st.parties += counts.n
           st.withTin += counts.withTin
           st.unconfirmed += counts.unconfirmed
@@ -321,13 +357,16 @@ export function createPartyJob(deps: PartyJobDeps) {
   }
 
   return {
-    state: (): PartiesJobState => ({ ...st }),
+    state: (): PartiesJobState => ({ ...st, etaSec: etaOf() }),
     isRunning: (): boolean => st.phase === 'running',
     start(scope: PartiesJobState['scope']): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Tomonlarni aniqlash allaqachon ketmoqda' }
       const c = new AbortController()
       ctl = c
       st = { ...IDLE_PARTIES_STATE, phase: 'running', scope, startedAt: now() }
+      nameTicks = []
+      pageTicks = []
+      fetchLeft = 0
       running = run(scope, c, clampLanes(deps.lanes?.() ?? 1))
       return { ok: true }
     },

@@ -289,3 +289,37 @@ describe('the conveyor: one court lane, several orginfo lanes', () => {
     expect(r.job.state().phase).toBe('stopped')
   })
 })
+
+describe('the time left is MEASURED, never a fixed figure per case', () => {
+  function timed(total: number, lanes = 1) {
+    let t = 1_000_000
+    const seen: Array<{ done: number; eta: number }> = []
+    const job: ReturnType<typeof createPartyJob> = createPartyJob({
+      list: async () => Array.from({ length: total }, (_, i) => ({ ...ref(i + 1), stored: true })),
+      due: () => true,
+      detail: async (c) => ({ kind: 'found', fromStore: true, parties: [P('defendant', `FIRM ${c.caseNumber.split('/')[1]} MCHJ`)] }),
+      known: () => null,
+      lookup: async () => {
+        const s = job.state()
+        seen.push({ done: s.done, eta: s.etaSec })
+        t += 10_000 // every case takes ten seconds
+        return { match: { kind: 'none' }, cached: false }
+      },
+      save: () => {},
+      sleep: async () => {},
+      now: () => t,
+      lanes: () => lanes,
+    })
+    return { job, seen }
+  }
+  test('unknown until a few cases are done, then left × the measured seconds per case; 0 when nothing runs', async () => {
+    const r = timed(20)
+    expect(r.job.state().etaSec).toBe(0)
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.seen[2]!.eta).toBe(0) // three done: too few to say
+    const at8 = r.seen[8]! // eight done, 12 left, one case per ten seconds
+    expect(at8).toMatchObject({ done: 8, eta: 120 })
+    expect(r.job.state()).toMatchObject({ phase: 'done', etaSec: 0 })
+  })
+})

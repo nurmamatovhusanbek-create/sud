@@ -237,6 +237,8 @@ export interface PartiesJobState {
   note: string
   /** the orginfo lanes that are still working (a lane that failed dropped out); 0 when nothing runs */
   lanes: number
+  /** seconds left AT THE SPEED OF THE LAST TWO MINUTES (0 = not known yet: too few cases done); the speed changes with the work, so it is a guide, not a promise */
+  etaSec: number
   startedAt: number
   finishedAt: number
 }
@@ -259,7 +261,7 @@ export interface PartiesView {
   settings: { afterDownload: boolean; lanes: number }
 }
 
-export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', lanes: 0, startedAt: 0, finishedAt: 0 }
+export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', lanes: 0, etaSec: 0, startedAt: 0, finishedAt: 0 }
 
 /** the court type a stored order's case is asked in (`PublicCourtType` → the case services' own) */
 export const courtOfOrder = (t: string): 'economic' | 'civil' | 'administrative' | 'criminal' | null =>

@@ -10,7 +10,7 @@ import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { usePartiesJob } from '@/hooks/use-parties-job'
-import { PARTY_CASE_GAP_MS, PARTY_LANES, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
+import { PARTY_LANES, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
 const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
@@ -25,8 +25,6 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
-  const left = st && st.phase === 'running' ? Math.max(0, st.total - st.done) : 0
-  const mins = Math.ceil((left * (PARTY_CASE_GAP_MS + 1500)) / 60000 / Math.max(1, st?.lanes ?? 1))
 
   const go = async () => {
     const err = await job.start(scope)
@@ -123,7 +121,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
         {st && st.phase !== 'idle' && (
           <div className="ofs-note" role="status">
             {st.phase === 'running' ? `Oʻqilmoqda${st.lanes > 1 ? ` (${st.lanes} yoʻl)` : ''}` : st.phase === 'stopped' ? 'Pauzada' : st.phase === 'error' ? 'Xato' : 'Tugadi'}: {n(st.done)} / {n(st.total)} ish
-            {st.phase === 'running' && left > 0 ? ` · taxminan ${mins < 90 ? `${mins} daqiqa` : `${Math.round(mins / 6) / 10} soat`} qoldi` : ''} · tomonlar {n(st.parties)} · STIR bilan {n(st.withTin)} · tasdiqlanmagan {n(st.unconfirmed)}
+            {st.phase === 'running' ? (st.etaSec > 0 ? ` · hozirgi tezlikda ≈ ${span(st.etaSec)} qoldi` : ' · vaqt hisoblanmoqda') : ''} · tomonlar {n(st.parties)} · STIR bilan {n(st.withTin)} · tasdiqlanmagan {n(st.unconfirmed)}
             {st.absent ? ` · sudda sahifasi yoʻq ${n(st.absent)}` : ''}
             {st.failed ? ` · xato ${n(st.failed)}` : ''}
             {st.note ? <div style={{ color: st.phase === 'error' ? 'var(--neg-text)' : undefined }}>{st.note}</div> : null}
