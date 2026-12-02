@@ -440,7 +440,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
         <div className="scroll">
-          <main className="page" id="main">{children}</main>
+          {/* the server HTML is drawn with the DEFAULT look and with no saved data (zeros, no recent companies): a page of another look, or with companies, would flash that wrong first picture
+              until the scripts hydrate it. Hidden (not removed: no layout jump) until then. */}
+          <main className="page" id="main" style={hydrated ? undefined : { visibility: 'hidden' }}>{children}</main>
         </div>
       </div>
     </div>
