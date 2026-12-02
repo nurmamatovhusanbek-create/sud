@@ -102,8 +102,9 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `case-number.ts` | lib/case-store.ts, lib/db-buckets.ts, lib/stats.ts | core/__tests__/case-number.test.ts |
 | `case-status.ts` | components/sections/cases.tsx, components/sections/found-cases.tsx, core/case-freeze.ts, core/classify.ts, core/public-orders.ts, lib/case-store.ts, lib/watch.ts | core/__tests__/case-status.test.ts |
 | `classify.ts` | components/sections/cases.tsx, core/order-parties.ts, core/public-orders.ts, core/watch.ts, lib/public-orders/party-job-real.ts, lib/public-orders/party-job.ts, lib/public-orders/party-store.ts, +1 | core/__tests__/case-status.test.ts, core/__tests__/classify.test.ts, core/__tests__/party-text.test.ts, lib/public-orders/__tests__/party-free.test.ts |
-| `dates.ts` | components/proto/date-tile.tsx, components/sections/bill-cases-panel.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/telegram-copy-card.tsx, components/views/telegram-settings.tsx, +9 | core/__tests__/dates.test.ts, lib/__tests__/ui-boundary.test.ts |
+| `dates.ts` | components/proto/date-tile.tsx, components/sections/bill-cases-panel.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/telegram-copy-card.tsx, components/views/telegram-settings.tsx, +10 | core/__tests__/dates.test.ts, lib/__tests__/ui-boundary.test.ts |
 | `envelope.ts` | components/ui-custom/states.tsx, hooks/use-resource.ts, lib/api-types.ts, server/envelope.ts |  |
+| `hearing-next.ts` | components/sections/cases.tsx | core/__tests__/hearing-next.test.ts |
 | `hearing-pick.ts` | lib/court-case.ts | core/__tests__/hearing-pick.test.ts |
 | `hearings.ts` | lib/db-buckets.ts | core/__tests__/hearings.test.ts |
 | `instance-track.ts` | components/sections/cases.tsx | core/__tests__/instance-track.test.ts |

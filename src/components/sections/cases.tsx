@@ -41,6 +41,7 @@ import { FoundCases } from './found-cases'
 import { reportAge } from '@/lib/data-age'
 import { COMPANY_REFRESHED } from '@/lib/hard-refresh'
 import { dateKey, daysUntil, formatDmy, parseYmd } from '@/core/dates'
+import { hearingDone, pickUpcoming } from '@/core/hearing-next'
 import { getBillsOfCase, getCaseDetail, searchCases, searchCompanies, exportCasesXlsx } from '@/lib/api-client'
 import { printHtml, escapeHtml } from '@/lib/print'
 import { useAppStore } from '@/lib/store/app-store'
@@ -67,10 +68,6 @@ function hearingEn(s: string | null | undefined): string {
   if (!s) return ''
   return HEARING_STATUSES[s]?.en ?? s
 }
-function hearingDone(s: string | null | undefined): boolean {
-  if (!s) return false
-  return /ЎТКАЗИЛГАН|Якун|БЎЛИБ ЎТДИ|ўтказилган|yakun|bo'lib/i.test(s)
-}
 
 type CaseRow = CourtCase & { hearingTime?: string }
 
@@ -88,11 +85,6 @@ const byHearingDate = (a: { date?: string; time?: string }, b: { date?: string; 
 const OUTCOME_WORD: Record<Classification, string> = { win: 'Yutgan', lose: 'Yutqazgan', neutral: 'Neytral', pending: 'Jarayonda' }
 const INSTANCE_NAME = { appeal: 'Apellyatsiya', cassation: 'Kassatsiya', inspection: 'Taftish' } as const
 
-/** The earliest hearing that has not been held AND is not in the past. A past hearing
- *  still marked "scheduled" (postponed / status never updated) is not "next". */
-function pickUpcoming<T extends { date?: string; status?: string | null }>(sorted: T[]): T | undefined {
-  return sorted.find((h) => !hearingDone(h.status) && (daysUntil(h.date) ?? 0) >= 0)
-}
 
 // ---- Print helpers (v204 P-C) ----------------------------------------------------
 

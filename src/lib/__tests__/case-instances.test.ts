@@ -46,6 +46,20 @@ const multi = {
   ],
 }
 
+// the shape of a real case whose FIRST instance has several proceedings (reported Dec 2026, 2-1102-2410/35270): the top-level row is the OLD one (registered 06.12.2024, heard 16.01.2025, fully
+// satisfied) and `reviews[]` holds four LATER first-instance proceedings, two of them on the same day and some with no hearing at all (only the day they were registered)
+const LATER = '2-1102-2410/35270'
+const later = {
+  casenumber: LATER, court: 'Chirchiq tumanlararo fuqarolik sudi', category: 'Kredit shartnomasiga doir', status_name: 'Якунланган (Ижро варақаси билан)', instance: 'Биринчи инстанция',
+  hearing_date: '16.01.2025', hearing_time: '10:03', responsible: 'Komilzhonov', result: 'Тўлиқ қаноатлантирилган', reg_date: '06.12.2024', claiment: 'AT Halq banki', defendant: 'Madjiyev',
+  reviews: [
+    { instance: 'Биринчи инстанция', court: 'Chirchiq tumanlararo fuqarolik sudi', responsible: 'Komilzhonov', hearing_date: '', hearing_time: '', reg_date: '13.02.2026', status_name: 'Иш қўзғатиш', result: '' },
+    { instance: 'Биринчи инстанция', court: 'Chirchiq tumanlararo fuqarolik sudi', responsible: 'Komilzhonov', hearing_date: '', hearing_time: '', reg_date: '21.10.2026', status_name: 'Иш қўзғатиш', result: '' },
+    { instance: 'Биринчи инстанция', court: 'Chirchiq tumanlararo fuqarolik sudi', responsible: 'Komilzhonov', hearing_date: '', hearing_time: '', reg_date: '20.11.2026', status_name: 'Иш қўзғатиш', result: '' },
+    { instance: 'Биринчи инстанция', court: 'Chirchiq tumanlararo fuqarolik sudi', responsible: 'Ahmedov', hearing_date: '20.11.2026', hearing_time: '11:00', reg_date: '20.11.2026', status_name: 'Якунланган (Ижро варақаси билан)', result: 'Ижро варақаси берилди' },
+  ],
+}
+
 const realFetch = globalThis.fetch
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const full = String(input)
@@ -61,6 +75,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   }
   if (url.includes('CRIMINAL/findByTin/309922241')) return json([{ ...raw, casenumber: '1-1001-2621/00001', instance: 'Биринчи инстанция', reviews: [] }])
   if (url.includes(MULTI.replace('/', '@'))) return json([multi])
+  if (url.includes(LATER.replace('/', '@'))) return json([later])
   if (url.includes('findByTin/309922240')) return json([{ ...raw, casenumber: '4-1001-2621/42937', hearing_date: '', hearing_time: '', reviews: [{ instance: 'Апелляция инстанцияси', court: 'Appeal court', responsible: 'Aliyev' }] }])
   if (url.includes('jadval.sud.uz/case/findByNumber/') || url.includes('jadvalapi.sud.uz')) return json([raw])
   return new Response('[]', { status: 404 })
@@ -141,3 +156,27 @@ describe('a company with thousands of cases (a bank): one big list, no paginatio
     expect(r.incomplete).toBe(true)
   })
 })
+
+describe('a first instance with several proceedings: the LATEST one is the current one', () => {
+  test('every proceeding is listed with its date: the ones with no hearing by the day they were registered, two on one day stay two', async () => {
+    const d = await getCaseDetails('civil', LATER)
+    const dates = d.firstInstance?.hearings.map((h) => h.date)
+    expect(dates).toContain('16.01.2025')
+    expect(dates).toContain('13.02.2026')
+    expect(dates).toContain('21.10.2026')
+    expect(dates?.filter((x) => x === '20.11.2026')).toHaveLength(2) // the registration and the hearing of that day
+    expect(dates?.includes('-')).toBe(false) // nothing is left undated
+  })
+  test('the court and the judge are the LATEST proceeding\'s, and the decision is the latest result with the day it was made', async () => {
+    const d = await getCaseDetails('civil', LATER)
+    expect(d.firstInstance?.judge).toBe('Ahmedov')
+    expect(d.firstInstance?.decision).toMatchObject({ text: 'Ижро варақаси берилди', date: '20.11.2026' })
+  })
+  test('with no later result, the old decision stays and is dated by its HEARING (16.01.2025), not by the registration (06.12.2024)', async () => {
+    const only = { ...later, reviews: later.reviews.slice(0, 3) }
+    const { buildCaseBundleForTest } = await import('../court-case')
+    const d = buildCaseBundleForTest('civil', LATER, null, [only]).data
+    expect(d.firstInstance?.decision).toMatchObject({ text: 'Тўлиқ қаноатлантирилган', date: '16.01.2025' })
+  })
+})
+

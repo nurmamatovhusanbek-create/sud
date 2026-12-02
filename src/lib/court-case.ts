@@ -99,7 +99,7 @@ import { firstText } from '@/core/party-text'
 export type { CourtType, SearchMode, CourtCase, CaseDetail, Hearing, Decision, CaseDocument, InstanceData, FullCaseData } from './court-case-types'
 import type { CourtType, SearchMode, CourtCase, FullCaseData, Hearing, InstanceData } from './court-case-types'
 import { currentInstance, pickHearing, reviewsOf, stageOfRow, type HearingStage } from '@/core/hearing-pick'
-import { daysUntil } from '@/core/dates'
+import { dateKey, daysUntil } from '@/core/dates'
 
 // ---- Status enums for UI ----
 export { CASE_STATUSES, HEARING_STATUSES, COURT_TYPE_LABELS } from './court-case-types'
@@ -836,6 +836,9 @@ export async function getCaseLean(courtType: CourtType, caseNumber: string, opts
 }
 
 /** What a case's detail and list row are made of, from the two sources' answers (either may be null). Pure; the callers fetch. */
+/** for tests: the pure step from the two upstream answers to the case (no network) */
+export const buildCaseBundleForTest = (courtType: CourtType, caseNumber: string, api: any[] | null, old: any[] | null) => buildCaseBundle(courtType, caseNumber, api, old)
+
 function buildCaseBundle(
   courtType: CourtType,
   caseNumber: string,
@@ -858,7 +861,9 @@ function buildCaseBundle(
   // every hearing row belongs to ONE instance: a row of jadval.sud.uz can itself be an appeal / cassation / taftish row, and its judge is
   // that instance's judge, so the rows are sorted by their own `instance` and never all counted as the first instance's
   const toHearing = (h: any) => ({
-    date: h.hearing_date || '',
+    // a proceeding with no hearing (a later registration in the same instance: an execution order, a correction …) is still dated by when it was registered: without that it showed as
+    // «- . -» and the real latest event of the case was invisible
+    date: h.hearing_date || h.reg_date || '',
     time: h.hearing_time || '',
     status: h.status_name || h.instance || '',
     postponementReason: h.postpone_reason || '',
@@ -880,7 +885,7 @@ function buildCaseBundle(
     .map(clean)
     .filter((h): h is NonNullable<ReturnType<typeof clean>> => {
       if (!h) return false
-      const k = `${h.date}|${h.time}|${h.judge}`
+      const k = `${h.date}|${h.time}|${h.judge}|${h.status}` // two proceedings of one day with different statuses are two entries
       if (seenHearing.has(k)) return false
       seenHearing.add(k)
       return true
@@ -888,9 +893,16 @@ function buildCaseBundle(
 
   const d = detailRaw || raw
   const now = currentInstance(d) // the court and the judge of the instance the case is in now, not of the first one
-  // the result: this row's, else the latest earlier first-instance proceeding's
-  const earlierResult = [...reviewsOf(raw, 'first')].reverse().map((r: any) => r.result).find((x: any) => x && x !== '—' && x !== '-')
-  const decisionText = stageOfRow(d) === 'first' ? d.result || d.article || earlierResult || '' : earlierResult || ''
+  // EVERY first-instance proceeding of the case number (this row, if it is one, and the earlier and later ones the API nests in `reviews[]`): the top-level row is not always the
+  // newest (a case heard again, an execution order issued later), so the LATEST one by date names the court and judge and gives the decision, not the row that came first
+  const hasResult = (r: any): boolean => !!r && !!String(r.result ?? '').trim() && !['-', '—'].includes(String(r.result).trim())
+  const keyOf = (r: any): string => dateKey(String(r.hearing_date || r.reg_date || '')) || ''
+  const firstRows: any[] = []
+  for (const r of [...(stageOfRow(d) === 'first' ? [d] : []), ...rowsOf('first'), ...reviewsOf(raw, 'first')]) if (!firstRows.includes(r)) firstRows.push(r)
+  const byDate = [...firstRows].sort((a, b) => keyOf(a).localeCompare(keyOf(b))) // oldest first; equal dates keep the API's order
+  const latestFirst = byDate[byDate.length - 1] as any | undefined
+  const decisionRow = [...byDate].reverse().find(hasResult) as any | undefined
+  const decisionText = decisionRow ? String(decisionRow.result) : stageOfRow(d) === 'first' ? String(d.article || '') : ''
   const data: FullCaseData = {
     general: {
       caseNumber: d.casenumber || d.caseNumber || caseNumber,
@@ -916,13 +928,14 @@ function buildCaseBundle(
       prosecutor: '-',
     },
     firstInstance: {
-      court: stageOfRow(d) === 'first' ? String(d.court || '') : undefined,
-      judge: stageOfRow(d) === 'first' ? String(d.responsible || '') : undefined,
+      court: latestFirst ? String(latestFirst.court || '') : undefined,
+      judge: latestFirst ? String(latestFirst.responsible || '') : undefined,
       hearings,
       decision: decisionText ? {
-        date: d.reg_date || '-',
-        text: d.result || '-',
-        type: d.result || '-',
+        // the day the decision was made (its hearing), not the day the case was registered
+        date: (decisionRow && (decisionRow.hearing_date || decisionRow.reg_date)) || d.reg_date || '-',
+        text: decisionText,
+        type: decisionText,
         awardedAmount: '-',
         stateDutyRecovered: '-',
         enforcedDate: '-',
@@ -953,7 +966,7 @@ function parseReviewInstance(raw: any, rows: any[], stage: Exclude<HearingStage,
 
   const hearings = sources
     .map((r) => ({
-      date: r.hearing_date || '-',
+      date: r.hearing_date || r.reg_date || '-',
       time: r.hearing_time || '-',
       status: r.status_name || r.instance || '-',
       postponementReason: r.postpone_reason || '',
