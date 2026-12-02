@@ -175,7 +175,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `case-store.ts` | api/found-cases/route, lib/api-types.ts, lib/auto-backup.ts, lib/bill-cases.ts, lib/court-case.ts, lib/data-map.ts, lib/db-buckets.ts, +4 | lib/__tests__/auto-backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/stats-found.test.ts, lib/public-orders/__tests__/party-free.test.ts |
 | `cf-worker-pool.ts` | api/settings/health/route, api/settings/workers/route, lib/health-registry.ts, lib/net/worker-fetch.ts, lib/orginfo.ts | lib/__tests__/captcha-memory.test.ts, lib/__tests__/case-instances.test.ts, lib/__tests__/case-lean.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/company-facts.test.ts, lib/__tests__/health-store.test.ts, lib/__tests__/snapshot-routes.test.ts, lib/__tests__/upcoming-appeal.test.ts |
 | `chamber.ts` | lib/rating-service.ts, lib/stats.ts, sources/index.ts | lib/__tests__/company-facts.test.ts, lib/__tests__/stats-found.test.ts |
-| `company-meta.ts` | lib/backup.ts, lib/bill-cases.ts | lib/__tests__/company-meta.test.ts |
+| `company-meta.ts` | lib/backup.ts, lib/bill-cases.ts, lib/bot-link.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/company-meta.test.ts |
 | `count-tween.ts` | components/proto/primitives.tsx | lib/__tests__/count-tween.test.ts |
 | `court-case-types.ts` | api/court-cases/export/route, api/found-cases/route, components/sections/cases.tsx, core/bill-cases.ts, core/order-parties.ts, core/party-text.ts, core/watch.ts, +9 | core/__tests__/bill-cases.test.ts, core/__tests__/order-parties.test.ts, core/__tests__/party-text.test.ts, core/__tests__/watch.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts |
 | `court-case.ts` | api/court-cases/export/route, api/court-cases/route, lib/bill-cases.ts, lib/bot-link.ts, lib/public-orders/party-job-real.ts, lib/stats.ts, lib/watch.ts, +1 | lib/__tests__/bill-cases.test.ts, lib/__tests__/case-instances.test.ts, lib/__tests__/case-lean.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/snapshot-routes.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/upcoming-appeal.test.ts, lib/__tests__/watch.test.ts |
@@ -294,8 +294,8 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `vlm-request.ts` | api/settings/vlm/route, api/settings/vlm/test/route |  |
 | `vlm-test-image.ts` | lib/vlm-test.ts | lib/__tests__/vlm.test.ts |
 | `vlm-test.ts` | api/settings/vlm/test/route | lib/__tests__/vlm.test.ts |
-| `watch-store.ts` | api/settings/watch/route, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/watch.ts | lib/__tests__/watch.test.ts |
-| `watch.ts` | api/settings/watch/route, instrumentation.ts, lib/auto-backup.ts, lib/bot-link.ts | lib/__tests__/watch.test.ts |
+| `watch-store.ts` | api/settings/watch/route, lib/bot-link.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/watch.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/watch.test.ts |
+| `watch.ts` | api/settings/watch/route, instrumentation.ts, lib/auto-backup.ts, lib/bot-link.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/watch.test.ts |
 | `worker-defaults.ts` | lib/cf-worker-pool.ts, lib/workers-config.ts |  |
 | `workers-config.ts` | api/settings/workers/route, api/settings/workers/test/route, lib/cf-worker-pool.ts | lib/__tests__/workers-url.test.ts, server/__tests__/security.test.ts |
 | `xlsx-grid.ts` | components/views/doc-bulk.tsx, lib/documents/bulk.ts, lib/pretenzia/parse.ts | lib/__tests__/zip-guard.test.ts |

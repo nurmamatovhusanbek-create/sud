@@ -29,7 +29,29 @@ fn tin(q: &HashMap<String, String>) -> AppResult<String> {
 
 pub async fn companies(u: AuthUser, sh: Sh) -> AppResult<Json<Value>> {
     u.need_any(&[Feat::Companies, Feat::Cases, Feat::Bills, Feat::Hearings, Feat::Orders])?;
-    Ok(Json(json!({ "ok": true, "companies": sh.companies().await, "info": sh.info().await })))
+    Ok(Json(json!({ "ok": true, "companies": sh.watched_companies().await, "info": sh.info().await })))
+}
+
+/// «Kuzatuvga olish» / «Kuzatuvdan olish» `{ tin, on }`: ask the app (through the link) to take a company into or off its watch list; it tells the person when it is done
+pub async fn watch(u: AuthUser, sh: Sh, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    u.need(Feat::Ask)?;
+    use crate::link::Queued;
+    let tin = body["tin"].as_str().unwrap_or("");
+    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(AppError::BadRequest("STIR aynan 9 ta raqamdan iborat boʻlishi kerak".into()));
+    }
+    let on = body["on"].as_bool().ok_or_else(|| AppError::BadRequest("on (true yoki false) kerak".into()))?;
+    let asked = sh.request_watch(tin, on, u.id);
+    let status = match &asked {
+        Queued::New => "queued",
+        Queued::Joined => "joined",
+        Queued::NotLinked => "not_linked",
+        Queued::Full => "full",
+        Queued::TooMany => "too_many",
+        Queued::Recent(_) => "recent",
+    };
+    let message = crate::format::plain(&crate::chat::queued_text(asked, &format!("STIR {tin}"), if on { "kuzatuvga olingan" } else { "kuzatuvdan olingan" }));
+    Ok(Json(json!({ "ok": true, "status": status, "message": message })))
 }
 
 /// the companies the published orders name as a party and the backup does not scrape (the «Kompaniyalar» tab's second list): `?q=&offset=&limit=`

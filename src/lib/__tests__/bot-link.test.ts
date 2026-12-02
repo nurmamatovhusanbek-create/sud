@@ -67,6 +67,10 @@ describe('the bot address and its answer', () => {
     const U = '11111111-2222-3333-4444-555555555555'
     expect(bl.parseJobs([{ id: 1, kind: 'order', pdfId: U }, { id: 2, kind: 'order', pdfId: '../x' }, { id: 3, kind: 'order', pdfId: 5 }, { id: 4, kind: 'order' }, { id: 5, kind: 'order', pdfId: 'old-civil-123' }, { id: 6, kind: 'weird', tin: '207275139' }])).toEqual([{ id: 1, pdfId: U }, { id: 5, pdfId: 'old-civil-123' }, { id: 6, tin: '207275139' }])
   })
+  test('a watch job carries the direction; a wrong one is dropped', () => {
+    expect(bl.parseJobs([{ id: 1, kind: 'watch', tin: '207275139', on: true }, { id: 2, kind: 'watch', tin: '207275139', on: false }, { id: 3, kind: 'watch', tin: '207275139' }, { id: 4, kind: 'watch', tin: '12', on: true }, { id: 5, kind: 'watch', tin: '207275139', on: 'yes' }]))
+      .toEqual([{ id: 1, tin: '207275139', watch: true }, { id: 2, tin: '207275139', watch: false }])
+  })
   test('the setting is kept, and off keeps the address', () => {
     expect(bl.readLink()).toEqual({ enabled: false, url: '' })
     expect(bl.setLink(true, 'http://evil.example').ok).toBe(false)
@@ -86,6 +90,7 @@ describe('the poll loop', () => {
   let working = false
   let refreshed: string[] = []
   let refreshResult = { ok: true, note: '' }
+  let watchAsked: Array<[string, boolean]> = []
   let downloaded: string[] = []
   let downloadResult = { ok: true, note: '' }
   let backup: BackupView = { busy: false, doneStartedAt: 0, doneId: '' }
@@ -108,6 +113,7 @@ describe('the poll loop', () => {
     },
     refresh: async (tin) => { refreshed.push(tin); return refreshResult },
     downloadOrder: async (id) => { downloaded.push(id); return downloadResult },
+    watchCompany: async (tin, on) => { watchAsked.push([tin, on]); return refreshResult },
     working: () => working,
     backup: () => backup,
     backupNow: () => { nowCalls++; return nowAnswer },
@@ -116,8 +122,15 @@ describe('the poll loop', () => {
   const synced = () => posts.filter((p) => p.path === '/link/synced')
 
   beforeEach(() => {
-    t = 1_700_000_000_000; enabled = true; jobs = []; posts = []; postOk = true; working = false; refreshed = []; refreshResult = { ok: true, note: '' }; downloaded = []; downloadResult = { ok: true, note: '' }
+    t = 1_700_000_000_000; enabled = true; jobs = []; posts = []; postOk = true; working = false; refreshed = []; refreshResult = { ok: true, note: '' }; watchAsked = []; downloaded = []; downloadResult = { ok: true, note: '' }
     backup = { busy: false, doneStartedAt: 0, doneId: '' }; nowAnswer = 'started'; nowCalls = 0
+  })
+
+  test('a watch job calls the watch step, not the refresh, and is told like any other job', async () => {
+    jobs = [{ id: 7, kind: 'watch', tin: '207275139', on: true } as never]
+    await tick()
+    expect(watchAsked).toEqual([['207275139', true]])
+    expect(refreshed).toEqual([])
   })
 
   test('every «anything for me?» carries what the app tells the bot about itself (the download schedule)', async () => {
@@ -300,5 +313,34 @@ describe('downloading one order for the phone', () => {
     loaderCalls = []
     expect(await bl.downloadOrder(KNOWN, fakeLoader)).toEqual({ ok: true, note: '' })
     expect(loaderCalls).toEqual([])
+  })
+})
+
+describe('«Kuzatuvga olish» / «Kuzatuvdan olish» from the bot', () => {
+  test('off hides the company from Kuzatuv and from the bot, keeps its data; on brings it back and makes it known', async () => {
+    const ws = await import('../watch-store')
+    const w = await import('../watch')
+    const cm = await import('../company-meta')
+    cm.ensureCompany('207275139', 1)
+    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).toContain('207275139')
+    expect(await bl.watchCompany('207275139', false)).toEqual({ ok: true, note: '' })
+    expect(ws.unwatchedTins()).toEqual(['207275139'])
+    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).not.toContain('207275139')
+    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })).toEqual(['300000001'])
+    expect(cm.readCompany('207275139')).not.toBeNull() // the data stays
+    // a chosen list loses it too
+    ws.saveWatchConfig({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })
+    await bl.watchCompany('207275139', false)
+    expect(ws.readWatchConfig().tins).toEqual(['300000001'])
+  })
+  test('the unwatched list travels in every pull', () => {
+    // appStatus is the real one in REAL; here: the store is what it reads
+    return import('../watch-store').then((ws) => {
+      ws.setUnwatched('207275139', true)
+      ws.setUnwatched('300000001', true)
+      expect(ws.unwatchedTins()).toEqual(['207275139', '300000001'])
+      ws.setUnwatched('207275139', false)
+      expect(ws.unwatchedTins()).toEqual(['300000001'])
+    })
   })
 })

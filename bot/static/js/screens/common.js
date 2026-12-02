@@ -3,6 +3,7 @@ import { h } from '../ui/h.js'
 import { d } from '../core/text.js'
 import { can } from '../core/me.js'
 import { icon } from '../ui/icons.js'
+import { Button } from '../ui/components.js'
 
 export const COURT = { civil: 'Fuqarolik', economic: 'Iqtisodiy', administrative: 'Maʼmuriy', criminal: 'Jinoyat' }
 export const courtName = (c) => COURT[c] || c || '—'
@@ -53,3 +54,23 @@ export function CopyButton(text, what) {
   })
   return b
 }
+
+/** a button that runs one request, shows what is happening and what came of it in the line under it (the person never presses twice) */
+export function Action({ label, busy, run, variant = 'primary' }) {
+  const note = h('p', { class: 'muted small hint', role: 'status', 'aria-live': 'polite' })
+  const btn = Button({ label, block: true, variant, onClick: async () => {
+    if (btn.disabled) return
+    btn.disabled = true
+    note.textContent = busy
+    try {
+      const done = await run()
+      note.textContent = done.message
+      if (done.again) btn.disabled = false
+    } catch (e) {
+      note.textContent = e.message || 'Bajarilmadi'
+      btn.disabled = false
+    }
+  } })
+  return h('div', { class: 'stack' }, btn, note)
+}
+

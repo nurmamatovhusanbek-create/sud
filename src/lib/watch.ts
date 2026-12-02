@@ -7,7 +7,7 @@ import { companyNameOf } from './db-buckets'
 import { readLink } from './bot-link-config'
 import { readTelegram } from './telegram-config'
 import { sendMessage } from './telegram-client'
-import { hasBaseline, knownTins, markBaseline, readLastRun, readSeen, readWatchConfig, rememberTransition, saveLastRun, transitionAnnounced, writeSeen, type WatchRunSummary } from './watch-store'
+import { hasBaseline, knownTins, markBaseline, readLastRun, readSeen, readWatchConfig, rememberTransition, saveLastRun, transitionAnnounced, unwatchedTins, writeSeen, type WatchRunSummary } from './watch-store'
 import { logger } from '@/infra/logger'
 import { downloadJobRunning } from './public-orders/download-job-real'
 import { filterSearchRunning } from './public-orders/filter-job-real'
@@ -229,7 +229,10 @@ function realDeps(token: string): WatchDeps {
 }
 
 /** The companies to read: the ones the setting names, else every company the database knows. */
-export const watchedTins = (cfg: WatchConfig): string[] => cfg.tins ?? knownTins()
+export const watchedTins = (cfg: WatchConfig): string[] => {
+  const off = new Set(unwatchedTins()) // taken off the list from the bot
+  return (cfg.tins ?? knownTins()).filter((t) => !off.has(t))
+}
 
 /** Start a run now (a click, or the schedule). Returns an error text when it cannot start. */
 export function startWatchRun(by: 'bosish' | 'jadval' = 'bosish'): { ok: true } | { ok: false; error: string } {

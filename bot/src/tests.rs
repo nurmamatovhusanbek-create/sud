@@ -708,6 +708,7 @@ mod chat {
             courts: Default::default(),
             by_year: vec![],
             party: None,
+            watched: true,
         }
     }
 
@@ -1732,6 +1733,48 @@ mod the_app_link {
         let status = res.status();
         let bytes = axum::body::to_bytes(res.into_body(), 1_000_000).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn post_json(sh: &std::sync::Arc<crate::state::Shared>, uri: &str, body: Value, init: Option<&str>) -> (StatusCode, Value) {
+        let mut r = Request::builder().method("POST").uri(uri).header("content-type", "application/json");
+        if let Some(i) = init {
+            r = r.header("x-init-data", i);
+        }
+        let res = crate::http::router(sh.clone()).oneshot(r.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+        let status = res.status();
+        let bytes = axum::body::to_bytes(res.into_body(), 10_000_000).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn the_app_takes_a_company_in_or_off_its_watch_list_when_the_bot_asks_and_the_bot_hides_what_was_taken_off() {
+        let (sh, _b) = ready_bot().await;
+        let me = signed(4242);
+        // the app is on (a pull), saying nothing is off
+        let body = r#"{"app":{"unwatched":[]}}"#;
+        assert_eq!(call(&sh, "/link/pull", body, now(), None).await.0, StatusCode::OK);
+        // a bad STIR and a missing flag are refused; a good request is queued
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": "12", "on": true }), Some(&me)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN }), Some(&me)).await.0, StatusCode::BAD_REQUEST);
+        let (st, j) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), Some(&me)).await;
+        assert_eq!((st, j["status"].as_str()), (StatusCode::OK, Some("queued")), "{j}");
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), None).await.0, StatusCode::UNAUTHORIZED);
+        // the app pulls: the job is a watch job with the direction
+        let (_, pulled) = call(&sh, "/link/pull", body, now(), None).await;
+        assert_eq!(pulled["jobs"][0]["kind"], "watch", "{pulled}");
+        assert_eq!((pulled["jobs"][0]["tin"].as_str(), pulled["jobs"][0]["on"].as_bool()), (Some(TIN), Some(false)));
+        // the app reports the company is off its list (in its next pull): the bot's «Kuzatuvda» list no longer has it, and its screen says it is not watched
+        let (_, all) = get(&sh, "/api/companies", Some(&me)).await;
+        assert!(all["companies"].as_array().unwrap().iter().any(|c| c["tin"] == TIN), "{all}");
+        call(&sh, "/link/pull", &format!(r#"{{"app":{{"unwatched":["{TIN}"]}}}}"#), now(), None).await;
+        let (_, all) = get(&sh, "/api/companies", Some(&me)).await;
+        assert!(!all["companies"].as_array().unwrap().iter().any(|c| c["tin"] == TIN), "{all}");
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&me)).await;
+        assert_eq!(o["overview"]["watched"], false, "its data is still in the backup, the screen opens");
+        // taken back in: it is listed again
+        call(&sh, "/link/pull", r#"{"app":{"unwatched":[]}}"#, now(), None).await;
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&me)).await;
+        assert_eq!(o["overview"]["watched"], true);
     }
 
     #[tokio::test]

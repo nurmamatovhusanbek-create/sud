@@ -7,7 +7,7 @@ import { go, rerender } from '../core/router.js'
 import { can } from '../core/me.js'
 import { dmy } from '../core/format.js'
 import { d } from '../core/text.js'
-import { CopyButton, courtName, TopBar } from './common.js'
+import { Action, CopyButton, courtName, TopBar } from './common.js'
 import { OutcomePill } from '../ui/status.js'
 import { orderRow } from './orders.js'
 
@@ -26,25 +26,6 @@ function watchDownload(o, signal) {
     setTimeout(tick, 20_000)
   }
   setTimeout(tick, 20_000)
-}
-
-/** a button that runs one request, shows what is happening and what came of it in the line under it (the person never presses twice) */
-function Action({ label, busy, run }) {
-  const note = h('p', { class: 'muted small hint', role: 'status', 'aria-live': 'polite' })
-  const btn = Button({ label, block: true, variant: 'primary', onClick: async () => {
-    if (btn.disabled) return
-    btn.disabled = true
-    note.textContent = busy
-    try {
-      const done = await run()
-      note.textContent = done.message
-      if (done.again) btn.disabled = false
-    } catch (e) {
-      note.textContent = e.message || 'Bajarilmadi'
-      btn.disabled = false
-    }
-  } })
-  return h('div', { class: 'stack' }, btn, note)
 }
 
 /** «Tomonlar»: who the plaintiff and the defendant are, with the STIR the app found; «≈» when it rests on a part of the name; a party with no STIR is just the name (nothing is said about what is not known). Null when the app has not looked at the case. */

@@ -53,6 +53,10 @@ pub async fn pull(sh: Sh, headers: HeaderMap, body: Bytes) -> Response {
         if let Some(sch) = crate::link::parse_app_schedule(&body, now()) {
             l.schedule = Some(sch);
         }
+        // and which companies it has taken off its watch list (an app that does not say leaves what the bot knew)
+        if let Some(u) = crate::link::parse_app_unwatched(&body) {
+            l.unwatched = u;
+        }
         l.pull(now())
     };
     Json(pull_json(&jobs)).into_response()

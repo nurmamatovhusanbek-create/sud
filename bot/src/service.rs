@@ -126,6 +126,12 @@ impl Shared {
         out
     }
 
+    /// the companies of the «Kuzatuvda» list: the backup's companies the app has not taken off its watch list
+    pub async fn watched_companies(&self) -> Vec<Company> {
+        let off = { self.link.lock().unwrap().unwatched.clone() };
+        self.companies().await.into_iter().filter(|c| !off.contains(&c.tin)).collect()
+    }
+
     /// The dashboard of a company: its numbers, its cases per court type and per registration year, and its bills per year.
     pub async fn overview(&self, tin: &str) -> AppResult<Overview> {
         let Some(company) = self.company(tin).await else { return self.party_overview(tin).await };
@@ -150,7 +156,8 @@ impl Shared {
             }
         }
         let by_year = per_year.into_iter().filter(|(y, _)| *y >= 2000).map(|(year, (cases, bills))| YearCount { year, cases, bills }).collect();
-        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None })
+        let watched = !self.is_unwatched(tin);
+        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None, watched })
     }
 
     /// Every company the published orders name as a party with a sure STIR (the app's «Tomonlar»), the busiest first.
@@ -163,7 +170,8 @@ impl Shared {
 
     /// One page of the companies the orders name that the backup does NOT scrape (those are in the other list), filtered by a name (either script) or a STIR prefix.
     pub async fn party_companies_page(&self, q: &str, offset: usize, limit: usize) -> (usize, Vec<orders::PartyCompany>) {
-        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().collect();
+        let off = { self.link.lock().unwrap().unwatched.clone() };
+        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().filter(|t| !off.contains(t)).collect();
         let q = q.trim();
         let digits = !q.is_empty() && q.chars().all(|c| c.is_ascii_digit());
         let list: Vec<orders::PartyCompany> = self
@@ -191,7 +199,7 @@ impl Shared {
         }
         let by_year = per_year.into_iter().map(|(year, n)| YearCount { year, cases: n, bills: 0 }).collect();
         let company = Company { tin: tin.to_string(), name: pc.name.clone(), ..Default::default() };
-        Ok(Overview { company, cases: pc.orders, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }) })
+        Ok(Overview { company, cases: pc.orders, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }), watched: false })
     }
 
     /// the search box: a STIR (company), a bill number or a case number, by prefix
@@ -574,6 +582,16 @@ impl Shared {
         let what = crate::link::What::Order { pdf_id: pdf_id.to_string(), case: o.case.clone(), instance: o.instance.clone() };
         let asked = self.link.lock().unwrap().ask(what, chat, crate::state::now());
         Ok((asked, o))
+    }
+
+    /// «Kuzatuvga olish» / «Kuzatuvdan olish»: ask the app to take a company into or off its watch list
+    pub fn request_watch(&self, tin: &str, on: bool, chat: i64) -> crate::link::Queued {
+        self.link.lock().unwrap().ask(crate::link::What::Watch { tin: tin.to_string(), on }, chat, crate::state::now())
+    }
+
+    /// has the app taken this company off its watch list (as it last said)
+    pub fn is_unwatched(&self, tin: &str) -> bool {
+        self.link.lock().unwrap().unwatched.contains(tin)
     }
 
     /// The record of an order by its file id (the buckets `orders:*` the backup names are small), for a caption.

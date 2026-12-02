@@ -50,6 +50,8 @@ pub struct Overview {
     /// set for a company the backup does not scrape but the published orders name as a party: its orders and cases per role (the screen then shows only the orders)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub party: Option<PartyStats>,
+    /// on the app's watch list («Kuzatuvda»): false for a company only the orders name, and for one the app has taken off the list
+    pub watched: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]

@@ -61,6 +61,8 @@ pub fn verify(token: &str, ts: &str, sig: &str, path: &str, body: &[u8], now: i6
 #[derive(Debug, Clone, PartialEq)]
 pub enum What {
     Company(String),
+    /// take a company into (`on`) or off the app's watch list: «Kuzatuvga olish» / «Kuzatuvdan olish»
+    Watch { tin: String, on: bool },
     /// an order that was found but whose PDF was never downloaded (`pdf_id` = the file id in the backup's record)
     Order { pdf_id: String, case: String, instance: String },
 }
@@ -70,6 +72,7 @@ impl What {
     pub fn key(&self) -> String {
         match self {
             What::Company(t) => t.clone(),
+            What::Watch { tin, on } => format!("w{}:{tin}", u8::from(*on)),
             What::Order { pdf_id, .. } => format!("o:{pdf_id}"),
         }
     }
@@ -121,6 +124,13 @@ pub fn parse_app_schedule(body: &[u8], now: i64) -> Option<AppSchedule> {
     })
 }
 
+/// the companies the app has taken off its watch list (`{"app":{"unwatched":["207…"]}}`), read leniently: only nine-digit STIRs, at most 5000; None when the app did not say
+pub fn parse_app_unwatched(body: &[u8]) -> Option<std::collections::HashSet<String>> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let a = v["app"]["unwatched"].as_array()?;
+    Some(a.iter().filter_map(|t| t.as_str()).filter(|t| t.len() == 9 && t.bytes().all(|b| b.is_ascii_digit())).take(5000).map(str::to_string).collect())
+}
+
 #[derive(Default)]
 pub struct Link {
     pub jobs: Vec<Job>,
@@ -131,6 +141,8 @@ pub struct Link {
     pub done_at: std::collections::HashMap<String, i64>,
     /// the app's download schedule, as it last said (in memory: a restart forgets it until the next pull, a minute later)
     pub schedule: Option<AppSchedule>,
+    /// the companies the app has TAKEN OFF its watch list («Kuzatuvdan olish»), as it last said in a pull: they are not in the bot's «Kuzatuvda» list (their data stays in the backup)
+    pub unwatched: std::collections::HashSet<String>,
 }
 
 pub enum Queued {
@@ -254,6 +266,19 @@ pub async fn deliver(sh: &Arc<Shared>) {
                     sh.outbox.send_html(chat, &text, None).await;
                 }
             }
+            What::Watch { tin, on } => {
+                let name = sh.name_of(tin).await;
+                let who = if name.is_empty() { format!("<code>{tin}</code>") } else { format!("<b>{}</b>", crate::format::esc(&crate::translit::to_latin(&name))) };
+                let text = match (ok, *on) {
+                    (true, true) => format!("✅ {who} kuzatuvga olindi. Ilova uning maʼlumotlarini oʻqidi; bot zaxirani bir necha daqiqada oʻqiydi."),
+                    (true, false) => format!("✅ {who} kuzatuvdan olindi."),
+                    (false, true) => format!("⚠️ {who} kuzatuvga olinmadi: {}", crate::format::esc(&note)),
+                    (false, false) => format!("⚠️ {who} kuzatuvdan olinmadi: {}", crate::format::esc(&note)),
+                };
+                for chat in job.chats {
+                    sh.outbox.send_html(chat, &text, None).await;
+                }
+            }
             What::Order { pdf_id, case, instance } => {
                 let label = format!("<code>{}</code> · {}", crate::format::esc(case), crate::format::esc(crate::orders::instance_word(instance)));
                 if !ok {
@@ -288,6 +313,7 @@ pub fn pull_json(jobs: &[(u64, What)]) -> Value {
     json!({ "ok": true, "jobs": jobs.iter().map(|(id, w)| match w {
         What::Company(tin) => json!({ "id": id, "tin": tin }),
         What::Order { pdf_id, .. } => json!({ "id": id, "kind": "order", "pdfId": pdf_id }),
+        What::Watch { tin, on } => json!({ "id": id, "kind": "watch", "tin": tin, "on": on }),
     }).collect::<Vec<_>>() })
 }
 
@@ -395,5 +421,24 @@ mod tests {
         l.finish(got[0].0, true, "", 30);
         assert!(matches!(l.ask(ord("p1"), 3, 40), Queued::Recent(10)));
         assert!(matches!(l.ask(ord("p2"), 3, 40), Queued::New));
+    }
+
+    #[test]
+    fn a_watch_request_is_its_own_job_per_direction_and_the_unwatched_list_is_read_leniently() {
+        let w = |tin: &str, on: bool| What::Watch { tin: tin.into(), on };
+        let mut l = Link::default();
+        l.pull(10);
+        assert!(matches!(l.ask(w("207275139", true), 1, 11), Queued::New));
+        assert!(matches!(l.ask(w("207275139", true), 2, 12), Queued::Joined), "the same request twice is one job");
+        assert!(matches!(l.ask(w("207275139", false), 1, 13), Queued::New), "taking it off is another job than taking it in");
+        assert!(matches!(l.ask(co("207275139"), 1, 14), Queued::New), "a refresh of the same company is another thing again");
+        let got = l.pull(20);
+        let j = pull_json(&got);
+        assert_eq!(j["jobs"][0], json!({ "id": got[0].0, "kind": "watch", "tin": "207275139", "on": true }));
+        assert_eq!(j["jobs"][1], json!({ "id": got[1].0, "kind": "watch", "tin": "207275139", "on": false }));
+        let u = parse_app_unwatched(br#"{"app":{"unwatched":["207275139","bad","12345678","300000001",5,"2072751399"]}}"#).unwrap();
+        assert_eq!(u, ["207275139", "300000001"].iter().map(|t| t.to_string()).collect(), "only nine-digit STIRs");
+        assert_eq!(parse_app_unwatched(br#"{"app":{"schedule":{}}}"#), None, "an app that does not say leaves what the bot knew");
+        assert_eq!(parse_app_unwatched(b"not json"), None);
     }
 }

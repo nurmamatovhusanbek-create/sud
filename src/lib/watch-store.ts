@@ -20,6 +20,24 @@ export function saveWatchConfig(c: WatchConfig): void {
   getDb().prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(META_CONFIG, JSON.stringify(c))
 }
 
+/**
+ * The companies taken OFF the watch list from the bot («Kuzatuvdan olish», `lib/bot-link`): Kuzatuv skips them and the bot hides them from its «Kuzatuvda» list. Their data
+ * stays in the database and the backup (the app never deletes it); «Kuzatuvga olish» brings them back. One `meta` row each.
+ */
+const UNWATCHED = 'unwatched:'
+export function unwatchedTins(): string[] {
+  try {
+    return getDb().prepare("SELECT k FROM meta WHERE k LIKE 'unwatched:%'").all().map((r) => String(r.k).slice(UNWATCHED.length)).filter((t) => /^\d{9}$/.test(t)).sort()
+  } catch {
+    return []
+  }
+}
+export function setUnwatched(tin: string, off: boolean): void {
+  const db = getDb()
+  if (off) db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(UNWATCHED + tin, '1')
+  else db.prepare('DELETE FROM meta WHERE k = ?').run(UNWATCHED + tin)
+}
+
 export interface WatchRunSummary {
   at: number
   ms: number

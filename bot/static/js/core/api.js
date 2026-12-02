@@ -102,4 +102,6 @@ export const api = {
   ordersSend: (pdfId, o) => post('/api/orders/send', { pdfId }, o),
   /** «Yuklash»: ask the app to download an order that was found but not downloaded → { status, message } */
   ordersDownload: (pdfId, o) => post('/api/orders/download', { pdfId }, o),
+  /** «Kuzatuvga olish» (on) / «Kuzatuvdan olish» (off): ask the app to take a company into or off its watch list → { status, message } */
+  watch: (tin, on, o) => post('/api/watch', { tin, on }, o),
 }
