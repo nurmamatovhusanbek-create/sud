@@ -69,7 +69,9 @@ describe('the bot address and its answer', () => {
   })
   test('a watch job carries the direction; a wrong one is dropped', () => {
     expect(bl.parseJobs([{ id: 1, kind: 'watch', tin: '207275139', on: true }, { id: 2, kind: 'watch', tin: '207275139', on: false }, { id: 3, kind: 'watch', tin: '207275139' }, { id: 4, kind: 'watch', tin: '12', on: true }, { id: 5, kind: 'watch', tin: '207275139', on: 'yes' }]))
-      .toEqual([{ id: 1, tin: '207275139', watch: true }, { id: 2, tin: '207275139', watch: false }])
+      .toEqual([{ id: 1, tin: '207275139', watch: true, name: '', by: [] }, { id: 2, tin: '207275139', watch: false, name: '', by: [] }])
+    expect(bl.parseJobs([{ id: 1, kind: 'watch', tin: '207275139', on: true, name: 'X MCHJ', by: [{ id: 7, name: 'ali' }, { id: -1, name: 'bad' }, { id: 'x' }, null] }]))
+      .toEqual([{ id: 1, tin: '207275139', watch: true, name: 'X MCHJ', by: [{ id: 7, name: 'ali' }] }])
   })
   test('the setting is kept, and off keeps the address', () => {
     expect(bl.readLink()).toEqual({ enabled: false, url: '' })
@@ -131,6 +133,10 @@ describe('the poll loop', () => {
     await tick()
     expect(watchAsked).toEqual([['207275139', true]])
     expect(refreshed).toEqual([])
+    // it changed no data, so the bot hears at the next look, with no backup waited for or started
+    await tick(1000)
+    expect(synced().at(-1)?.body).toEqual({ done: [{ id: 7, ok: true, note: '' }] })
+    expect(nowCalls).toBe(0)
   })
 
   test('every «anything for me?» carries what the app tells the bot about itself (the download schedule)', async () => {
@@ -316,38 +322,39 @@ describe('downloading one order for the phone', () => {
   })
 })
 
-describe('«Kuzatuvga olish» / «Kuzatuvdan olish» from the bot', () => {
-  test('off hides the company from Kuzatuv and from the bot, keeps its data; on brings it back and makes it known', async () => {
-    const ws = await import('../watch-store')
-    const w = await import('../watch')
+describe('the «Telegram orqali kuzatilayotgan» list (a company the bot\'s admin approved)', () => {
+  const by = [{ id: 4242, name: 'ali' }]
+  test('on adds the company to the list and NOTHING else happens: no company row, no court list, no Kuzatuv', async () => {
+    const tw = await import('../telegram-watch')
     const cm = await import('../company-meta')
-    cm.ensureCompany('207275139', 1)
-    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).toContain('207275139')
-    expect(await bl.watchCompany('207275139', false)).toEqual({ ok: true, note: '' })
-    expect(ws.unwatchedTins()).toEqual(['207275139'])
-    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).not.toContain('207275139')
-    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })).toEqual(['300000001'])
-    expect(cm.readCompany('207275139')).not.toBeNull() // the data stays
-    // the open page is told (the app's company lists are the browser's registry): one entry per company, the latest wins, taking empties it
-    const ib = await import('../registry-inbox')
-    expect(ib.takeInbox().map((e) => [e.tin, e.on])).toEqual([['207275139', false]])
-    expect(ib.takeInbox()).toEqual([])
-    ib.pushInbox({ tin: '300000001', on: true, name: 'X MCHJ' })
-    ib.pushInbox({ tin: '300000001', on: false })
-    expect(ib.takeInbox().map((e) => [e.tin, e.on])).toEqual([['300000001', false]]) // the latest wins
-    // a chosen list loses it too
-    ws.saveWatchConfig({ enabled: true, intervalHours: 6, tins: ['207275139', '300000001'], recipients: [] })
-    await bl.watchCompany('207275139', false)
-    expect(ws.readWatchConfig().tins).toEqual(['300000001'])
+    const w = await import('../watch')
+    const ws = await import('../watch-store')
+    expect(await bl.watchCompany('207275139', true, 'ANOR MCHJ', by)).toEqual({ ok: true, note: '' })
+    expect(tw.listTelegramWatch().map((e) => [e.tin, e.name, e.by])).toEqual([['207275139', 'ANOR MCHJ', by]])
+    expect(cm.readCompany('207275139')).toBeNull() // the database does not know it: nothing was scraped, so Kuzatuv (all known companies) does not watch it either
+    expect(w.watchedTins({ enabled: true, intervalHours: 6, tins: null, recipients: [] })).toEqual([])
+    expect(ws.readWatchConfig().tins).toBeNull() // Kuzatuv's own list is untouched
+    // a second person asking adds to who asked; the name is kept
+    await bl.watchCompany('207275139', true, 'BOSHQA NOM', [{ id: 8, name: 'vali' }])
+    expect(tw.listTelegramWatch()[0]!.by.map((b) => b.id)).toEqual([4242, 8])
+    expect(tw.listTelegramWatch()[0]!.name).toBe('ANOR MCHJ')
   })
-  test('the unwatched list travels in every pull', () => {
-    // appStatus is the real one in REAL; here: the store is what it reads
-    return import('../watch-store').then((ws) => {
-      ws.setUnwatched('207275139', true)
-      ws.setUnwatched('300000001', true)
-      expect(ws.unwatchedTins()).toEqual(['207275139', '300000001'])
-      ws.setUnwatched('207275139', false)
-      expect(ws.unwatchedTins()).toEqual(['300000001'])
-    })
+  test('off removes it from the list and leaves what the app scraped for it', async () => {
+    const tw = await import('../telegram-watch')
+    const cm = await import('../company-meta')
+    cm.ensureCompany('207275139', 1) // the app had scraped it
+    await bl.watchCompany('207275139', true, 'ANOR MCHJ', by)
+    expect(await bl.watchCompany('207275139', false, '', [])).toEqual({ ok: true, note: '' })
+    expect(tw.listTelegramWatch()).toEqual([])
+    expect(cm.readCompany('207275139')).not.toBeNull()
+    expect(await bl.watchCompany('207275139', false, '', [])).toEqual({ ok: true, note: '' }) // twice is fine
+  })
+  test('the list travels in every pull: each company with the ids of who asked', async () => {
+    const tw = await import('../telegram-watch')
+    tw.addTelegramWatch({ tin: '207275139', name: 'A', by: [{ id: 5, name: 'x' }, { id: 6, name: 'y' }] })
+    tw.addTelegramWatch({ tin: '300000001', name: 'B' })
+    expect(tw.telegramBrief().sort((a, b) => a.tin.localeCompare(b.tin))).toEqual([{ tin: '207275139', by: [5, 6] }, { tin: '300000001', by: [] }])
+    expect(tw.addTelegramWatch({ tin: '12' })).toBeNull()
+    expect(tw.removeTelegramWatch('12')).toBe(false)
   })
 })

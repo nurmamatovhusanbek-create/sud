@@ -577,3 +577,88 @@ pub async fn act(sh: &Arc<Shared>, id: i64, action: &str, arg: &str, name: &str)
 fn feat_bit(key: &str) -> Option<u32> {
     access::feat_of_key(key).map(|f| f as u32)
 }
+
+// ---- «Kuzatuvga olish»: the admin decides ------------------------------------------------------------------------------------------
+
+pub enum WatchAsk {
+    /// the admin asked himself (or the admin approved): the app was asked
+    Queued(crate::link::Queued),
+    /// sent to the admin now
+    Sent,
+    /// already waiting for the admin
+    Waiting,
+    /// already on the app's «Telegram orqali kuzatilayotgan» list
+    Already,
+    Full,
+}
+
+fn company_line(tin: &str, name: &str) -> String {
+    if name.trim().is_empty() {
+        format!("<code>{tin}</code>")
+    } else {
+        format!("<b>{}</b> · <code>{tin}</code>", esc(&lat(name)))
+    }
+}
+
+/// A person pressed «Kuzatuvga olish». An ordinary person's request goes to the admin and NOTHING else happens until he approves; the admin's own request is approved at once.
+/// Approving only asks the app to put the company on its «Telegram orqali kuzatilayotgan» list: the app scrapes nothing by itself.
+pub async fn ask_watch(sh: &Arc<Shared>, tin: &str, who_id: i64, is_admin: bool) -> WatchAsk {
+    if sh.link.lock().unwrap().telegram.contains_key(tin) {
+        return WatchAsk::Already;
+    }
+    let name = sh.display_name(tin).await;
+    let who_ = (who_id, sh.person_name(who_id));
+    if is_admin {
+        return WatchAsk::Queued(sh.queue_watch(tin, true, vec![who_], name));
+    }
+    let r = sh.link.lock().unwrap().add_pending(tin, &name, who_.clone(), now());
+    match r {
+        crate::link::Pending::Joined => WatchAsk::Waiting,
+        crate::link::Pending::Full => WatchAsk::Full,
+        crate::link::Pending::New => {
+            let text = format!("👁 <b>Kuzatuvga olish soʻrovi</b>\n{}\nSoʻragan: {}\n<i>Tasdiqlasangiz, ilova uni «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi (hech narsa oʻzi boshlanmaydi).</i>", company_line(tin, &name), who(&who_.1, who_id));
+            let keys = json!({ "inline_keyboard": [[{ "text": "✅ Tasdiqlash", "callback_data": format!("wa:y:{tin}") }, { "text": "✖ Rad etish", "callback_data": format!("wa:n:{tin}") }]] });
+            sh.outbox.send_html(sh.cfg.admin, &text, Some(keys)).await;
+            WatchAsk::Sent
+        }
+    }
+}
+
+/// The admin's button under a watch request (`data` is what follows «wa:»): `y:<STIR>` approves (the app is asked), `n:<STIR>` rejects (the people who asked are told).
+pub async fn watch_press(sh: &Arc<Shared>, chat: i64, data: &str) {
+    let mut it = data.split(':');
+    let (verb, tin) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) {
+        return;
+    }
+    let Some(req) = sh.link.lock().unwrap().pending.iter().find(|r| r.tin == tin).cloned() else {
+        sh.outbox.send_html(chat, &format!("Bu soʻrov allaqachon hal qilingan: {}", company_line(tin, "")), None).await;
+        return;
+    };
+    let line = company_line(tin, &req.name);
+    match verb {
+        "n" => {
+            sh.link.lock().unwrap().take_pending(tin);
+            sh.outbox.send_html(chat, &format!("✖ Rad etildi: {line}"), None).await;
+            for (id, _) in &req.by {
+                sh.outbox.send_html(*id, &format!("⚠️ {line} kuzatuvga olish soʻrovingiz rad etildi."), None).await;
+            }
+        }
+        "y" => {
+            use crate::link::Queued;
+            let asked = sh.queue_watch(tin, true, req.by.clone(), req.name.clone());
+            match asked {
+                Queued::New | Queued::Joined | Queued::Recent(_) => {
+                    sh.link.lock().unwrap().take_pending(tin);
+                    sh.outbox.send_html(chat, &format!("✅ Tasdiqlandi: {line}\nIlovaga yuborildi: u kompaniyani «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi va sizga xabar beraman."), None).await;
+                    for (id, _) in &req.by {
+                        sh.outbox.send_html(*id, &format!("✅ {line} kuzatuvga olish soʻrovingiz tasdiqlandi: ilova uni qoʻshmoqda."), None).await;
+                    }
+                }
+                // the request stays: the admin can press again when the app is on
+                other => sh.outbox.send_html(chat, &format!("{line}\n{}\nSoʻrov kutishda qoldi: ilova ulanganda yana «Tasdiqlash» ni bosing.", crate::chat::queued_text(other, "Soʻrov", "yuborilgan")), None).await,
+            }
+        }
+        _ => {}
+    }
+}

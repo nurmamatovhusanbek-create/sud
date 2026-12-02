@@ -19,6 +19,8 @@ import { companyFactsPatch, daysUntilIso, futureUpcoming, hearingMetaPatch, orde
 import { useRegistryVersion } from '@/lib/use-registry'
 import { getStats, getUpcomingHearings } from '@/lib/api-client'
 import { toast } from '@/lib/notify'
+import { useTelegramWatch } from '@/hooks/use-telegram-watch'
+import type { TelegramWatchEntry } from '@/lib/api-client'
 
 const MONTHS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek']
 
@@ -75,12 +77,47 @@ function RemovableCard({ rec, onUnwatch, onRefresh }: { rec: CompanyRecord; onUn
   )
 }
 
+/** a company the bot's admin approved («Telegram orqali kuzatilayotgan»): opening it works as for any company (the workflows are started by the person); ✕ takes it off the list only */
+function TelegramCard({ e, onRemove }: { e: TelegramWatchEntry; onRemove: (tin: string) => void }) {
+  const openCompany = useAppStore((s) => s.openCompany)
+  return (
+    <div className="ccard" onClick={() => openCompany(e.tin, { name: e.name })}>
+      <div className="cc-head">
+        <div className="mono-tile">{initials(e.name || '')}</div>
+        <div className="cc-id">
+          <div className="nm">{e.name || `STIR ${grp(e.tin)}`}</div>
+          <div className="tin">{grp(e.tin)}</div>
+        </div>
+        <div className="ccard-tools">
+          <button
+            className="ccard-act ccard-act-danger"
+            title="Telegram kuzatuvidan olib tashlash"
+            aria-label="Telegram kuzatuvidan olib tashlash"
+            onClick={(ev) => {
+              ev.stopPropagation()
+              onRemove(e.tin)
+            }}
+          >
+            <X />
+          </button>
+        </div>
+      </div>
+      <div className="faint" style={{ fontSize: 12, lineHeight: 1.5, gridColumn: '2 / -1' }}>
+        {e.by.length > 0 ? `Soʻragan: ${e.by.map((b) => b.name).join(', ')} · ` : ''}
+        {e.scraped ? 'ilovada maʼlumoti bor' : 'hali oʻqilmagan: ochib, yuklashni oʻzingiz boshlang'}
+      </div>
+    </div>
+  )
+}
+
 export function WatchlistView() {
   const { look } = useLook()
   const openCompany = useAppStore((s) => s.openCompany)
   const setCommandOpen = useAppStore((s) => s.setCommandOpen)
   const setCommandPurpose = useAppStore((s) => s.setCommandPurpose)
   const rv = useRegistryVersion()
+  const tg = useTelegramWatch()
+  const [view, setView] = useState<'own' | 'telegram'>('own')
   const [hydrated, setHydrated] = useState(false)
   const [tick, setTick] = useState(0)
   const enrichedRef = useRef<Set<string>>(new Set())
@@ -343,7 +380,13 @@ export function WatchlistView() {
 
       <div className="section-head">
         <h2>Kuzatuvdagi kompaniyalar</h2>
-        <span className="count">{items.length}</span>
+        <button className="count" aria-pressed={view === 'own'} onClick={() => setView('own')} title="Kuzatuvdagi kompaniyalar">
+          {items.length}
+        </button>
+        {/* the companies the bot's admin approved: a second pill next to the count, with its own list (nothing is scraped for them until the person starts it) */}
+        <button className="count" aria-pressed={view === 'telegram'} onClick={() => setView('telegram')} title="Botda admin tasdiqlagan kompaniyalar">
+          Telegram orqali kuzatilayotgan · {tg.entries.length}
+        </button>
         <div className="sp" />
         <button className={`btn ${look === 'navy' ? 'btn-outline' : 'btn-ghost'} btn-sm`} onClick={() => void refreshAll()} disabled={refreshingAll || items.length === 0}>
           {refreshingAll ? <span className="spinner" style={{ width: 13, height: 13 }} /> : <RefreshCw />}
@@ -360,6 +403,26 @@ export function WatchlistView() {
           <span>Kompaniya qoʻshish</span>
         </button>
       </div>
+      {view === 'telegram' ? (
+        <div className="ccards">
+          {tg.entries.map((e) => (
+            <TelegramCard
+              key={e.tin}
+              e={e}
+              onRemove={(tin) => void tg.remove(tin).then((err) => (err ? toast.error(err) : toast.success('Telegram kuzatuvidan olib tashlandi', { description: 'Ilovada oʻqilgan maʼlumotlari saqlanadi' })))}
+            />
+          ))}
+          {tg.entries.length === 0 && (
+            <div className="empty" style={{ gridColumn: '1/-1' }}>
+              <div className="ico">
+                <Eye />
+              </div>
+              <h3>Telegram orqali kuzatilayotgan kompaniya yoʻq</h3>
+              <p>Botda kompaniya ekranidagi «Kuzatuvga olish» tugmasi admin tasdiqlagach, kompaniya shu yerga tushadi. Ilova uni oʻzi oʻqimaydi.</p>
+            </div>
+          )}
+        </div>
+      ) : (
       <div className="ccards">
         {items.length > 0 && (
           <div className="ccards-head">
@@ -381,6 +444,7 @@ export function WatchlistView() {
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

@@ -75,6 +75,14 @@ function isFakeEmptyText(t: string): boolean {
 }
 
 /**
+ * The court API's OWN «no cases» answer: HTTP 404 `{"message":"No claims found.","error":"Not Found","statusCode":404}`. Read live (Dec 2026) for the CIVIL, ADMINISTRATIVE and CONFLICT
+ * findByTin routes with a TIN that has no cases there. It is a real, definitive answer on every route; a bare 404 (an HTML page, an empty body: the load balancer) is not.
+ */
+export function isNoClaimsBody(text: string): boolean {
+  return /no claims found/i.test(text)
+}
+
+/**
  * v207: jadval.sud.uz DNS has a single A record (45.150.25.203), but the
  * sibling machine behind jadvalapi.sud.uz (94.158.54.73) serves the same
  * Express app and answers jadval.sud.uz requests correctly (SNI/Host intact).
@@ -457,10 +465,15 @@ async function searchCourtCasesInternal(
       if (!res.ok) {
         // v149: CONFLICT/findByTin returns 404 intermittently — don't treat
         // as definitive. Only treat 404/410 as definitive for non-CONFLICT URLs.
+        // v149 said a CONFLICT 404 is intermittent, so every administrative search of a company with no administrative cases came out «INCOMPLETE: one or more sources failed».
+        // The API's own «No claims found.» body (read live) is definitive there too; a bare 404 on CONFLICT stays a glitch (retried, marked incomplete).
         const isConflict = url.includes('CONFLICT')
-        if ((res.status === 404 || res.status === 410) && !isConflict) {
-          console.log(`[court-case] ${url} — definitive not-found, returning []`)
-          return { items: [] as CourtCase[], failed: false }
+        if (res.status === 404 || res.status === 410) {
+          const body = isConflict ? await res.text().catch(() => '') : ''
+          if (!isConflict || isNoClaimsBody(body)) {
+            console.log(`[court-case] ${url} — definitive not-found, returning []`)
+            return { items: [] as CourtCase[], failed: false }
+          }
         }
         if (isJadvalSudUz) return await curlLadder()
         console.log(`[court-case] ${url} — HTTP ${res.status} after hedged attempts, marking as incomplete`)

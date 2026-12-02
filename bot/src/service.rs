@@ -126,10 +126,18 @@ impl Shared {
         out
     }
 
-    /// the companies of the «Kuzatuvda» list: the backup's companies the app has not taken off its watch list
+    /// the «Kuzatuvda» list: the backup's companies plus the ones the app has on its «Telegram orqali kuzatilayotgan» list that it has not scraped yet (no data in the backup: they show with zeros
+    /// until the person starts the workflows in the app and a backup carries them)
     pub async fn watched_companies(&self) -> Vec<Company> {
-        let off = { self.link.lock().unwrap().unwatched.clone() };
-        self.companies().await.into_iter().filter(|c| !off.contains(&c.tin)).collect()
+        let mut out = self.companies().await;
+        let telegram: Vec<String> = { self.link.lock().unwrap().telegram.keys().cloned().collect() };
+        for tin in telegram {
+            if !out.iter().any(|c| c.tin == tin) {
+                let name = self.display_name(&tin).await;
+                out.push(Company { tin, name, ..Default::default() });
+            }
+        }
+        out
     }
 
     /// The dashboard of a company: its numbers, its cases per court type and per registration year, and its bills per year.
@@ -156,8 +164,7 @@ impl Shared {
             }
         }
         let by_year = per_year.into_iter().filter(|(y, _)| *y >= 2000).map(|(year, (cases, bills))| YearCount { year, cases, bills }).collect();
-        let watched = !self.is_unwatched(tin);
-        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None, watched })
+        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None })
     }
 
     /// Every company the published orders name as a party with a sure STIR (the app's «Tomonlar»), the busiest first.
@@ -170,8 +177,7 @@ impl Shared {
 
     /// One page of the companies the orders name that the backup does NOT scrape (those are in the other list), filtered by a name (either script) or a STIR prefix.
     pub async fn party_companies_page(&self, q: &str, offset: usize, limit: usize) -> (usize, Vec<orders::PartyCompany>) {
-        let off = { self.link.lock().unwrap().unwatched.clone() };
-        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().filter(|t| !off.contains(t)).collect();
+        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().collect();
         let q = q.trim();
         let digits = !q.is_empty() && q.chars().all(|c| c.is_ascii_digit());
         let list: Vec<orders::PartyCompany> = self
@@ -188,7 +194,14 @@ impl Shared {
     async fn party_overview(&self, tin: &str) -> AppResult<Overview> {
         let none = || AppError::NotFound("Bunday kompaniya zaxirada yoʻq".into());
         let all = self.orders_all().await?;
-        let pc = orders::party_companies(&all).into_iter().find(|c| c.tin == tin).ok_or_else(none)?;
+        let Some(pc) = orders::party_companies(&all).into_iter().find(|c| c.tin == tin) else {
+            // on the app's Telegram list but not scraped yet and not in any order: an empty dashboard (the screen says the app has not read it)
+            if self.link.lock().unwrap().telegram.contains_key(tin) {
+                let name = self.display_name(tin).await;
+                return Ok(Overview { company: Company { tin: tin.to_string(), name, ..Default::default() }, cases: 0, courts: BTreeMap::new(), by_year: Vec::new(), party: None });
+            }
+            return Err(none());
+        };
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut per_year: BTreeMap<u32, usize> = BTreeMap::new();
         for o in all.iter().filter(|o| orders::role_in(o, tin).is_some()) {
@@ -199,7 +212,7 @@ impl Shared {
         }
         let by_year = per_year.into_iter().map(|(year, n)| YearCount { year, cases: n, bills: 0 }).collect();
         let company = Company { tin: tin.to_string(), name: pc.name.clone(), ..Default::default() };
-        Ok(Overview { company, cases: pc.orders, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }), watched: false })
+        Ok(Overview { company, cases: pc.orders, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }) })
     }
 
     /// the search box: a STIR (company), a bill number or a case number, by prefix
@@ -584,14 +597,48 @@ impl Shared {
         Ok((asked, o))
     }
 
-    /// «Kuzatuvga olish» / «Kuzatuvdan olish»: ask the app to take a company into or off its watch list
-    pub fn request_watch(&self, tin: &str, on: bool, chat: i64) -> crate::link::Queued {
-        self.link.lock().unwrap().ask(crate::link::What::Watch { tin: tin.to_string(), on }, chat, crate::state::now())
+    /// the name a company goes by for a card or a message: the backup's, else the one the published orders give it; "" when nobody knows it
+    pub async fn display_name(&self, tin: &str) -> String {
+        let n = self.name_of(tin).await;
+        if !n.is_empty() {
+            return n;
+        }
+        self.party_companies().await.into_iter().find(|c| c.tin == tin).map(|c| c.name).unwrap_or_default()
     }
 
-    /// has the app taken this company off its watch list (as it last said)
-    pub fn is_unwatched(&self, tin: &str) -> bool {
-        self.link.lock().unwrap().unwatched.contains(tin)
+    /// a person's short name for a message («ali»), else their id
+    pub fn person_name(&self, id: i64) -> String {
+        self.acl.lock().unwrap().acl.get(id).map(|m| m.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_string())
+    }
+
+    /// ask the app to put a company on (`on`) or take it off its «Telegram orqali kuzatilayotgan» list: one job, everyone who asked is told when it is done. It starts NOTHING in the app.
+    pub fn queue_watch(&self, tin: &str, on: bool, by: Vec<(i64, String)>, name: String) -> crate::link::Queued {
+        let first = by.first().map(|b| b.0).unwrap_or(0);
+        let mut l = self.link.lock().unwrap();
+        let rest: Vec<i64> = by.iter().skip(1).map(|b| b.0).collect();
+        let r = l.ask(crate::link::What::Watch { tin: tin.to_string(), on, by, name: name.clone() }, first, crate::state::now());
+        // the others who asked join the same job (they are told too)
+        for chat in rest {
+            let key = format!("w{}:{tin}", u8::from(on));
+            if let Some(j) = l.jobs.iter_mut().find(|j| j.what.key() == key && j.result.is_none()) {
+                if !j.chats.contains(&chat) {
+                    j.chats.push(chat);
+                }
+            }
+        }
+        r
+    }
+
+    /// where a company stands for this person: «on» (on the app's Telegram list), «pending» (waiting for the admin), «off»; and whether they may take it off (the admin, or who asked)
+    pub fn watch_info(&self, tin: &str, uid: i64, admin: bool) -> (&'static str, bool) {
+        let l = self.link.lock().unwrap();
+        if let Some(by) = l.telegram.get(tin) {
+            return ("on", admin || by.contains(&uid));
+        }
+        if l.pending.iter().any(|r| r.tin == tin) {
+            return ("pending", false);
+        }
+        ("off", false)
     }
 
     /// The record of an order by its file id (the buckets `orders:*` the backup names are small), for a caption.

@@ -1274,3 +1274,8 @@ button.ob2-stat:focus-visible { outline: 2px solid var(--text-1); outline-offset
 .orders-batch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 10px; }
 .orders-batch .faint { flex: 1 1 100%; font-size: 12px; }
 .ofs-presets { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* the pills beside a section title (Kuzatuv: «4» and «Telegram orqali kuzatilayotgan · N»): buttons that switch the list under them; the chosen one is ringed in ink, never a colour */
+.section-head button.count { cursor: pointer; background: none; border: 1px solid transparent; border-radius: 999px; padding: 1px 9px; }
+.section-head button.count:hover { color: var(--text-1); }
+.section-head button.count[aria-pressed='true'] { border-color: var(--text-1); color: var(--text-1); }

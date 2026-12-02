@@ -61,8 +61,8 @@ pub fn verify(token: &str, ts: &str, sig: &str, path: &str, body: &[u8], now: i6
 #[derive(Debug, Clone, PartialEq)]
 pub enum What {
     Company(String),
-    /// take a company into (`on`) or off the app's watch list: «Kuzatuvga olish» / «Kuzatuvdan olish»
-    Watch { tin: String, on: bool },
+    /// put a company on (`on`) or take it off the app's «Telegram orqali kuzatilayotgan» list: `by` = who asked (id, short name), `name` = the company's name for the card. Starts NOTHING in the app.
+    Watch { tin: String, on: bool, by: Vec<(i64, String)>, name: String },
     /// an order that was found but whose PDF was never downloaded (`pdf_id` = the file id in the backup's record)
     Order { pdf_id: String, case: String, instance: String },
 }
@@ -72,7 +72,7 @@ impl What {
     pub fn key(&self) -> String {
         match self {
             What::Company(t) => t.clone(),
-            What::Watch { tin, on } => format!("w{}:{tin}", u8::from(*on)),
+            What::Watch { tin, on, .. } => format!("w{}:{tin}", u8::from(*on)),
             What::Order { pdf_id, .. } => format!("o:{pdf_id}"),
         }
     }
@@ -124,11 +124,41 @@ pub fn parse_app_schedule(body: &[u8], now: i64) -> Option<AppSchedule> {
     })
 }
 
-/// the companies the app has taken off its watch list (`{"app":{"unwatched":["207…"]}}`), read leniently: only nine-digit STIRs, at most 5000; None when the app did not say
-pub fn parse_app_unwatched(body: &[u8]) -> Option<std::collections::HashSet<String>> {
+/// the companies on the app's «Telegram orqali kuzatilayotgan» list with who asked for each (`{"app":{"telegram":[{"tin":"207…","by":[123]}]}}`), read leniently: only nine-digit STIRs and
+/// whole-number ids, at most 5000 companies; None when the app did not say
+pub fn parse_app_telegram(body: &[u8]) -> Option<std::collections::HashMap<String, Vec<i64>>> {
     let v: Value = serde_json::from_slice(body).ok()?;
-    let a = v["app"]["unwatched"].as_array()?;
-    Some(a.iter().filter_map(|t| t.as_str()).filter(|t| t.len() == 9 && t.bytes().all(|b| b.is_ascii_digit())).take(5000).map(str::to_string).collect())
+    let a = v["app"]["telegram"].as_array()?;
+    Some(
+        a.iter()
+            .filter_map(|e| {
+                let tin = e["tin"].as_str().filter(|t| t.len() == 9 && t.bytes().all(|b| b.is_ascii_digit()))?;
+                let by = e["by"].as_array().map(|b| b.iter().filter_map(|x| x.as_i64()).filter(|x| *x > 0).take(50).collect()).unwrap_or_default();
+                Some((tin.to_string(), by))
+            })
+            .take(5000)
+            .collect(),
+    )
+}
+
+/// a «Kuzatuvga olish» an ordinary person pressed: it waits here (in memory, like the access requests) for the admin's «Tasdiqlash» / «Rad etish»
+#[derive(Debug, Clone, PartialEq)]
+pub struct WatchRequest {
+    pub tin: String,
+    pub name: String,
+    /// everyone who asked for this company: (id, short name)
+    pub by: Vec<(i64, String)>,
+    pub at: i64,
+}
+
+pub const PENDING_WATCH_MAX: usize = 50;
+
+pub enum Pending {
+    /// a new request: tell the admin
+    New,
+    /// already waiting: this person is added to the ones who will be told
+    Joined,
+    Full,
 }
 
 #[derive(Default)]
@@ -141,8 +171,10 @@ pub struct Link {
     pub done_at: std::collections::HashMap<String, i64>,
     /// the app's download schedule, as it last said (in memory: a restart forgets it until the next pull, a minute later)
     pub schedule: Option<AppSchedule>,
-    /// the companies the app has TAKEN OFF its watch list («Kuzatuvdan olish»), as it last said in a pull: they are not in the bot's «Kuzatuvda» list (their data stays in the backup)
-    pub unwatched: std::collections::HashSet<String>,
+    /// the companies on the app's «Telegram orqali kuzatilayotgan» list and who asked for each, as the app last said in a pull (in memory: a restart forgets it until the next pull, a minute later)
+    pub telegram: std::collections::HashMap<String, Vec<i64>>,
+    /// «Kuzatuvga olish» requests of ordinary people that wait for the admin
+    pub pending: Vec<WatchRequest>,
 }
 
 pub enum Queued {
@@ -157,6 +189,27 @@ pub enum Queued {
 }
 
 impl Link {
+    /// a person's request waits for the admin (one entry per company: more people just join it)
+    pub fn add_pending(&mut self, tin: &str, name: &str, who: (i64, String), now: i64) -> Pending {
+        if let Some(r) = self.pending.iter_mut().find(|r| r.tin == tin) {
+            if !r.by.iter().any(|(id, _)| *id == who.0) {
+                r.by.push(who);
+            }
+            return Pending::Joined;
+        }
+        if self.pending.len() >= PENDING_WATCH_MAX {
+            return Pending::Full;
+        }
+        self.pending.push(WatchRequest { tin: tin.to_string(), name: name.to_string(), by: vec![who], at: now });
+        Pending::New
+    }
+
+    /// the admin's decision: the request leaves the waiting list
+    pub fn take_pending(&mut self, tin: &str) -> Option<WatchRequest> {
+        let i = self.pending.iter().position(|r| r.tin == tin)?;
+        Some(self.pending.remove(i))
+    }
+
     pub fn alive(&self, now: i64) -> bool {
         self.last_seen > 0 && now - self.last_seen <= ALIVE_SECS
     }
@@ -266,12 +319,12 @@ pub async fn deliver(sh: &Arc<Shared>) {
                     sh.outbox.send_html(chat, &text, None).await;
                 }
             }
-            What::Watch { tin, on } => {
-                let name = sh.name_of(tin).await;
+            What::Watch { tin, on, name: given, .. } => {
+                let name = if given.is_empty() { sh.name_of(tin).await } else { given.clone() };
                 let who = if name.is_empty() { format!("<code>{tin}</code>") } else { format!("<b>{}</b>", crate::format::esc(&crate::translit::to_latin(&name))) };
                 let text = match (ok, *on) {
-                    (true, true) => format!("✅ {who} kuzatuvga olindi. Ilova uning maʼlumotlarini oʻqidi; bot zaxirani bir necha daqiqada oʻqiydi."),
-                    (true, false) => format!("✅ {who} kuzatuvdan olindi."),
+                    (true, true) => format!("✅ {who} Telegram orqali kuzatuvga olindi. Ilovada «Telegram orqali kuzatilayotgan» boʻlimida koʻrinadi. Maʼlumotlar ilovada toʻlovlar va sud roʻyxatlari oʻqilgach (zaxira orqali) botga keladi."),
+                    (true, false) => format!("✅ {who} Telegram orqali kuzatuvdan olindi."),
                     (false, true) => format!("⚠️ {who} kuzatuvga olinmadi: {}", crate::format::esc(&note)),
                     (false, false) => format!("⚠️ {who} kuzatuvdan olinmadi: {}", crate::format::esc(&note)),
                 };
@@ -313,7 +366,7 @@ pub fn pull_json(jobs: &[(u64, What)]) -> Value {
     json!({ "ok": true, "jobs": jobs.iter().map(|(id, w)| match w {
         What::Company(tin) => json!({ "id": id, "tin": tin }),
         What::Order { pdf_id, .. } => json!({ "id": id, "kind": "order", "pdfId": pdf_id }),
-        What::Watch { tin, on } => json!({ "id": id, "kind": "watch", "tin": tin, "on": on }),
+        What::Watch { tin, on, by, name } => json!({ "id": id, "kind": "watch", "tin": tin, "on": on, "name": name, "by": by.iter().map(|(i, n)| json!({ "id": i, "name": n })).collect::<Vec<_>>() }),
     }).collect::<Vec<_>>() })
 }
 
@@ -424,21 +477,40 @@ mod tests {
     }
 
     #[test]
-    fn a_watch_request_is_its_own_job_per_direction_and_the_unwatched_list_is_read_leniently() {
-        let w = |tin: &str, on: bool| What::Watch { tin: tin.into(), on };
+    fn a_watch_request_is_its_own_job_per_direction_and_the_apps_telegram_list_is_read_leniently() {
+        let w = |tin: &str, on: bool| What::Watch { tin: tin.into(), on, by: vec![(7, "ali".into())], name: "X MCHJ".into() };
         let mut l = Link::default();
         l.pull(10);
         assert!(matches!(l.ask(w("207275139", true), 1, 11), Queued::New));
         assert!(matches!(l.ask(w("207275139", true), 2, 12), Queued::Joined), "the same request twice is one job");
-        assert!(matches!(l.ask(w("207275139", false), 1, 13), Queued::New), "taking it off is another job than taking it in");
+        assert!(matches!(l.ask(w("207275139", false), 1, 13), Queued::New), "taking it off is another job than putting it on");
         assert!(matches!(l.ask(co("207275139"), 1, 14), Queued::New), "a refresh of the same company is another thing again");
         let got = l.pull(20);
         let j = pull_json(&got);
-        assert_eq!(j["jobs"][0], json!({ "id": got[0].0, "kind": "watch", "tin": "207275139", "on": true }));
-        assert_eq!(j["jobs"][1], json!({ "id": got[1].0, "kind": "watch", "tin": "207275139", "on": false }));
-        let u = parse_app_unwatched(br#"{"app":{"unwatched":["207275139","bad","12345678","300000001",5,"2072751399"]}}"#).unwrap();
-        assert_eq!(u, ["207275139", "300000001"].iter().map(|t| t.to_string()).collect(), "only nine-digit STIRs");
-        assert_eq!(parse_app_unwatched(br#"{"app":{"schedule":{}}}"#), None, "an app that does not say leaves what the bot knew");
-        assert_eq!(parse_app_unwatched(b"not json"), None);
+        assert_eq!(j["jobs"][0], json!({ "id": got[0].0, "kind": "watch", "tin": "207275139", "on": true, "name": "X MCHJ", "by": [{ "id": 7, "name": "ali" }] }));
+        assert_eq!(j["jobs"][1]["on"], false);
+        let u = parse_app_telegram(br#"{"app":{"telegram":[{"tin":"207275139","by":[7,-1,"x",8]},{"tin":"bad"},{"tin":"300000001"},{"tin":"2072751399","by":[1]}]}}"#).unwrap();
+        assert_eq!(u.len(), 2, "only nine-digit STIRs");
+        assert_eq!(u["207275139"], vec![7, 8], "only whole positive ids");
+        assert_eq!(u["300000001"], Vec::<i64>::new());
+        assert_eq!(parse_app_telegram(br#"{"app":{"schedule":{}}}"#), None, "an app that does not say leaves what the bot knew");
+        assert_eq!(parse_app_telegram(b"not json"), None);
+    }
+
+    #[test]
+    fn a_request_waits_for_the_admin_one_per_company_and_leaves_when_decided() {
+        let mut l = Link::default();
+        assert!(matches!(l.add_pending("207275139", "X MCHJ", (1, "ali".into()), 10), Pending::New));
+        assert!(matches!(l.add_pending("207275139", "X MCHJ", (2, "vali".into()), 11), Pending::Joined));
+        assert!(matches!(l.add_pending("207275139", "X MCHJ", (2, "vali".into()), 12), Pending::Joined), "the same person twice is once");
+        assert_eq!(l.pending.len(), 1);
+        assert_eq!(l.pending[0].by.len(), 2);
+        let r = l.take_pending("207275139").unwrap();
+        assert_eq!(r.by, vec![(1, "ali".to_string()), (2, "vali".to_string())]);
+        assert!(l.take_pending("207275139").is_none());
+        for i in 0..PENDING_WATCH_MAX {
+            assert!(matches!(l.add_pending(&format!("{}", 200_000_000 + i), "", (1, "a".into()), 1), Pending::New));
+        }
+        assert!(matches!(l.add_pending("999999999", "", (1, "a".into()), 1), Pending::Full));
     }
 }

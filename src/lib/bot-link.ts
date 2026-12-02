@@ -16,10 +16,7 @@ import type { CourtType } from './court-case-types'
 import { retireCaseSnapshots } from './snapshot-store'
 import { readTelegram } from './telegram-config'
 import { watchRunning } from './watch'
-import { readWatchConfig, saveWatchConfig, setUnwatched, unwatchedTins } from './watch-store'
-import { ensureCompany } from './company-meta'
-import { companyNameOf } from './db-buckets'
-import { partyNameOf, pushInbox } from './registry-inbox'
+import { addTelegramWatch, removeTelegramWatch, telegramBrief } from './telegram-watch'
 import { logger } from '@/infra/logger'
 
 /**
@@ -63,6 +60,8 @@ export interface Reply {
 }
 
 export interface Finished {
+  /** told to the bot at once, with no backup to wait for (a job that changed no data: the Telegram list) */
+  instant?: boolean
   id: number
   ok: boolean
   note: string
@@ -86,14 +85,14 @@ export interface LinkDeps {
   refresh: (tin: string) => Promise<{ ok: boolean; note: string }>
   /** download one order's PDF (a found order that was never downloaded) */
   downloadOrder: (pdfId: string) => Promise<{ ok: boolean; note: string }>
-  /** take a company into (`on`) or off the watch list */
-  watchCompany: (tin: string, on: boolean) => Promise<{ ok: boolean; note: string }>
+  /** put a company on (`on`) or take it off the «Telegram orqali kuzatilayotgan» list: starts NOTHING */
+  watchCompany: (tin: string, on: boolean, name: string, by: Asker[]) => Promise<{ ok: boolean; note: string }>
   /** the bills job or Kuzatuv is running: wait for them */
   working: () => boolean
   backup: () => BackupView
   backupNow: () => BackupNow
   /** what the app tells the bot about itself in every «anything for me?» (the download schedule); absent = nothing */
-  appStatus?: () => { schedule: ScheduleBrief; unwatched?: string[] } | null
+  appStatus?: () => { schedule: ScheduleBrief; telegram?: Array<{ tin: string; by: number[] }> } | null
 }
 
 export interface LinkStatus {
@@ -130,8 +129,11 @@ export const forgetLink = (): void => {
 
 const TIN = /^\d{9}$/
 
-/** a job the bot asks for: refresh a company (`tin`), download one order's PDF (`pdfId`), or take a company into (`watch: true`) or off (`watch: false`) the watch list */
-export type LinkJob = { id: number; tin: string } | { id: number; pdfId: string } | { id: number; tin: string; watch: boolean }
+/** who asked, as the bot knows them */
+export type Asker = { id: number; name: string }
+
+/** a job the bot asks for: refresh a company (`tin`), download one order's PDF (`pdfId`), or put a company on (`watch: true`) or take it off (`watch: false`) the «Telegram orqali kuzatilayotgan» list */
+export type LinkJob = { id: number; tin: string } | { id: number; pdfId: string } | { id: number; tin: string; watch: boolean; name: string; by: Asker[] }
 
 const labelOf = (j: LinkJob): string => ('pdfId' in j ? j.pdfId : 'watch' in j ? `w:${j.tin}` : j.tin)
 
@@ -140,10 +142,13 @@ export function parseJobs(v: unknown): LinkJob[] {
   if (!Array.isArray(v)) return []
   const out: LinkJob[] = []
   for (const j of v.slice(0, 50)) {
-    const o = j as { id?: unknown; tin?: unknown; kind?: unknown; pdfId?: unknown; on?: unknown }
+    const o = j as { id?: unknown; tin?: unknown; kind?: unknown; pdfId?: unknown; on?: unknown; name?: unknown; by?: unknown }
     if (typeof o?.id !== 'number' || !Number.isSafeInteger(o.id) || o.id <= 0) continue
     if (o.kind === 'watch') {
-      if (typeof o.tin === 'string' && TIN.test(o.tin) && typeof o.on === 'boolean') out.push({ id: o.id, tin: o.tin, watch: o.on })
+      if (typeof o.tin === 'string' && TIN.test(o.tin) && typeof o.on === 'boolean') {
+        const by = (Array.isArray(o.by) ? o.by : []).filter((b): b is Asker => !!b && Number.isSafeInteger((b as Asker).id) && (b as Asker).id > 0).slice(0, 50).map((b) => ({ id: b.id, name: String(b.name ?? '').slice(0, 40) }))
+        out.push({ id: o.id, tin: o.tin, watch: o.on, name: typeof o.name === 'string' ? o.name.slice(0, 200) : '', by })
+      }
     } else if (o.kind === 'order') {
       if (typeof o.pdfId === 'string' && isOrderFileId(o.pdfId)) out.push({ id: o.id, pdfId: o.pdfId.toLowerCase() })
     } else if (typeof o.tin === 'string' && TIN.test(o.tin)) out.push({ id: o.id, tin: o.tin })
@@ -185,10 +190,10 @@ export async function linkTick(d: LinkDeps): Promise<void> {
     if (!s.running && s.todo.length && !d.working()) {
       const job = s.todo.shift()!
       s.running = labelOf(job)
-      void ('watch' in job ? d.watchCompany(job.tin, job.watch) : 'tin' in job ? d.refresh(job.tin) : d.downloadOrder(job.pdfId))
+      void ('watch' in job ? d.watchCompany(job.tin, job.watch, job.name, job.by) : 'tin' in job ? d.refresh(job.tin) : d.downloadOrder(job.pdfId))
         .catch((e) => ({ ok: false, note: e instanceof Error ? e.message.slice(0, 200) : 'xato' }))
         .then((res) => {
-          s.awaiting.push({ id: job.id, ok: res.ok, note: res.note, at: d.now() })
+          s.awaiting.push({ id: job.id, ok: res.ok, note: res.note, at: d.now(), instant: 'watch' in job })
         })
         .finally(() => {
           s.running = null
@@ -196,8 +201,8 @@ export async function linkTick(d: LinkDeps): Promise<void> {
     }
 
     // 3. what the bot should hear: a failed run needs no backup; a good one needs a backup that STARTED after it
-    const failed = s.awaiting.filter((f) => !f.ok)
-    if (failed.length && (await ping(d, s, failed))) s.awaiting = s.awaiting.filter((f) => f.ok)
+    const failed = s.awaiting.filter((f) => !f.ok || f.instant)
+    if (failed.length && (await ping(d, s, failed))) s.awaiting = s.awaiting.filter((f) => f.ok && !f.instant)
     const bk = d.backup()
     if (bk.busy) return
     const covered = s.awaiting.filter((f) => bk.doneStartedAt > 0 && bk.doneStartedAt >= f.at)
@@ -264,26 +269,20 @@ async function refreshCompany(tin: string): Promise<{ ok: boolean; note: string 
 }
 
 /**
- * «Kuzatuvga olish» / «Kuzatuvdan olish» asked in the bot. ON: the company is brought back from «taken off» (if it was), made known to the database, put on Kuzatuv's own list when that
- * list is a chosen one, and its three court lists are read (`refreshCompany`), so the next backup carries it and the bot lists it under «Kuzatuvda». OFF: Kuzatuv skips it from now on and the
- * bot hides it from «Kuzatuvda»; its DATA stays (the app never deletes it) and «Kuzatuvga olish» brings it back.
+ * The bot's admin approved «Kuzatuvga olish» (or took a company off): the company goes on (`on`) or off the «Telegram orqali kuzatilayotgan» list (`lib/telegram-watch`). THAT IS ALL: nothing is
+ * scraped, no court list is read, no Kuzatuv or backup is started: the person opens the company in the app and starts the workflows as for any other company. Taking it off removes it from the
+ * list only; whatever the app scraped for it stays. The result is told to the bot at once (`instant`): there is no backup to wait for.
  */
-export async function watchCompany(tin: string, on: boolean): Promise<{ ok: boolean; note: string }> {
+export async function watchCompany(tin: string, on: boolean, name: string, by: Asker[]): Promise<{ ok: boolean; note: string }> {
   try {
-    const cfg = readWatchConfig()
-    const name = companyNameOf(tin) ?? partyNameOf(tin)
-    pushInbox({ tin, on, name }) // the open page flips its own registry (the company lists of the app live in the browser)
-    if (!on) {
-      setUnwatched(tin, true)
-      if (cfg.tins) saveWatchConfig({ ...cfg, tins: cfg.tins.filter((t) => t !== tin) })
-      console.log(`[bot-link] telefondan soʻrov: ${tin} kuzatuvdan olindi`)
-      return { ok: true, note: '' }
+    if (on) {
+      if (!addTelegramWatch({ tin, name, by })) return { ok: false, note: 'Roʻyxat toʻla yoki STIR notoʻgʻri' }
+      console.log(`[bot-link] telefondan soʻrov: ${tin} «Telegram orqali kuzatilayotgan» roʻyxatiga qoʻshildi (hech narsa oʻzi boshlanmaydi)`)
+    } else {
+      removeTelegramWatch(tin)
+      console.log(`[bot-link] telefondan soʻrov: ${tin} «Telegram orqali kuzatilayotgan» roʻyxatidan olindi`)
     }
-    console.log(`[bot-link] telefondan soʻrov: ${tin} kuzatuvga olinmoqda`)
-    ensureCompany(tin, Date.now())
-    setUnwatched(tin, false)
-    if (cfg.tins && !cfg.tins.includes(tin)) saveWatchConfig({ ...cfg, tins: [...cfg.tins, tin] })
-    return await refreshCompany(tin)
+    return { ok: true, note: '' }
   } catch (e) {
     return { ok: false, note: e instanceof Error ? e.message.slice(0, 200) : 'xato' }
   }
@@ -343,7 +342,7 @@ const REAL: LinkDeps = {
     return { busy: backupBusy(), doneStartedAt: ok ? b.startedAt : 0, doneId: ok ? b.result!.id : '' }
   },
   backupNow: () => backupNow(),
-  appStatus: () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), unwatched: unwatchedTins() }),
+  appStatus: () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), telegram: telegramBrief() }),
 }
 
 export function linkStatus(): LinkStatus {

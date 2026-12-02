@@ -708,7 +708,6 @@ mod chat {
             courts: Default::default(),
             by_year: vec![],
             party: None,
-            watched: true,
         }
     }
 
@@ -1735,48 +1734,6 @@ mod the_app_link {
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
     }
 
-    async fn post_json(sh: &std::sync::Arc<crate::state::Shared>, uri: &str, body: Value, init: Option<&str>) -> (StatusCode, Value) {
-        let mut r = Request::builder().method("POST").uri(uri).header("content-type", "application/json");
-        if let Some(i) = init {
-            r = r.header("x-init-data", i);
-        }
-        let res = crate::http::router(sh.clone()).oneshot(r.body(Body::from(body.to_string())).unwrap()).await.unwrap();
-        let status = res.status();
-        let bytes = axum::body::to_bytes(res.into_body(), 10_000_000).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
-    }
-
-    #[tokio::test]
-    async fn the_app_takes_a_company_in_or_off_its_watch_list_when_the_bot_asks_and_the_bot_hides_what_was_taken_off() {
-        let (sh, _b) = ready_bot().await;
-        let me = signed(4242);
-        // the app is on (a pull), saying nothing is off
-        let body = r#"{"app":{"unwatched":[]}}"#;
-        assert_eq!(call(&sh, "/link/pull", body, now(), None).await.0, StatusCode::OK);
-        // a bad STIR and a missing flag are refused; a good request is queued
-        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": "12", "on": true }), Some(&me)).await.0, StatusCode::BAD_REQUEST);
-        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN }), Some(&me)).await.0, StatusCode::BAD_REQUEST);
-        let (st, j) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), Some(&me)).await;
-        assert_eq!((st, j["status"].as_str()), (StatusCode::OK, Some("queued")), "{j}");
-        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), None).await.0, StatusCode::UNAUTHORIZED);
-        // the app pulls: the job is a watch job with the direction
-        let (_, pulled) = call(&sh, "/link/pull", body, now(), None).await;
-        assert_eq!(pulled["jobs"][0]["kind"], "watch", "{pulled}");
-        assert_eq!((pulled["jobs"][0]["tin"].as_str(), pulled["jobs"][0]["on"].as_bool()), (Some(TIN), Some(false)));
-        // the app reports the company is off its list (in its next pull): the bot's «Kuzatuvda» list no longer has it, and its screen says it is not watched
-        let (_, all) = get(&sh, "/api/companies", Some(&me)).await;
-        assert!(all["companies"].as_array().unwrap().iter().any(|c| c["tin"] == TIN), "{all}");
-        call(&sh, "/link/pull", &format!(r#"{{"app":{{"unwatched":["{TIN}"]}}}}"#), now(), None).await;
-        let (_, all) = get(&sh, "/api/companies", Some(&me)).await;
-        assert!(!all["companies"].as_array().unwrap().iter().any(|c| c["tin"] == TIN), "{all}");
-        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&me)).await;
-        assert_eq!(o["overview"]["watched"], false, "its data is still in the backup, the screen opens");
-        // taken back in: it is listed again
-        call(&sh, "/link/pull", r#"{"app":{"unwatched":[]}}"#, now(), None).await;
-        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&me)).await;
-        assert_eq!(o["overview"]["watched"], true);
-    }
-
     #[tokio::test]
     async fn both_doors_refuse_a_wrong_old_or_missing_signature() {
         let (sh, _b) = ready_bot().await;
@@ -1963,6 +1920,89 @@ mod access_control {
     }
     fn me_signed(user: i64) -> String {
         signed(user)
+    }
+
+    #[tokio::test]
+    async fn kuzatuvga_olish_waits_for_the_admin_and_the_app_is_asked_only_after_he_approves() {
+        let (sh, _b) = bot_with_admin().await;
+        let who = signed(4242); // a listed person (not the admin) who may ask the app
+        let telegram = |tins: &[(&str, &[i64])]| {
+            let mut l = sh.link.lock().unwrap();
+            l.telegram = tins.iter().map(|(t, by)| (t.to_string(), by.to_vec())).collect();
+        };
+        // a request while the app is off: the admin still decides; approving then says the app is off and the request stays
+        let (st, j) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": true }), &who).await;
+        assert_eq!((st, j["status"].as_str()), (StatusCode::OK, Some("pending")), "{j}");
+        let asked = to(&sh, ADMIN);
+        let req = asked.last().unwrap();
+        assert!(req.text.contains("Kuzatuvga olish soʻrovi") && req.text.contains(TIN), "{}", req.text);
+        let keys = req.markup.as_ref().unwrap().to_string();
+        assert!(keys.contains(&format!("wa:y:{TIN}")) && keys.contains(&format!("wa:n:{TIN}")), "{keys}");
+        assert!(sh.link.lock().unwrap().jobs.is_empty(), "NOTHING is asked of the app before the admin approves");
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": true }), &who).await.1["status"], "pending", "asking again joins the same request");
+        assert_eq!(to(&sh, ADMIN).len(), asked.len(), "the admin is not asked twice");
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&who)).await;
+        assert_eq!(o["watch"], json!({ "state": "pending", "canRemove": false }));
+        // only the admin presses the buttons
+        handle_update(sh.clone(), press(4242, &format!("wa:y:{TIN}"))).await;
+        assert!(sh.link.lock().unwrap().jobs.is_empty());
+        handle_update(sh.clone(), press(ADMIN, &format!("wa:y:{TIN}"))).await;
+        assert!(sh.link.lock().unwrap().pending.len() == 1, "the app is off: the request stays");
+        assert!(to(&sh, ADMIN).last().unwrap().text.contains("Ilova ulanmagan"), "{:?}", to(&sh, ADMIN).last());
+        // the app is on: approved, the app is asked ONCE, to put it on its list (a «watch» job), and the person is told
+        sh.link.lock().unwrap().pull(crate::state::now());
+        handle_update(sh.clone(), press(ADMIN, &format!("wa:y:{TIN}"))).await;
+        assert!(sh.link.lock().unwrap().pending.is_empty());
+        let jobs = sh.link.lock().unwrap().pull(crate::state::now());
+        assert_eq!(jobs.len(), 1);
+        let j = crate::link::pull_json(&jobs);
+        assert_eq!((j["jobs"][0]["kind"].as_str(), j["jobs"][0]["on"].as_bool(), j["jobs"][0]["tin"].as_str()), (Some("watch"), Some(true), Some(TIN)));
+        assert_eq!(j["jobs"][0]["by"][0]["id"], 4242);
+        assert!(to(&sh, 4242).iter().any(|m| m.text.contains("tasdiqlandi")), "{:?}", to(&sh, 4242));
+        // the app reports the list (in its next pull): the screen says «on», and only who asked (or the admin) may take it off
+        telegram(&[(TIN, &[4242])]);
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&who)).await;
+        assert_eq!(o["watch"], json!({ "state": "on", "canRemove": true }));
+        assert_eq!(sh.watch_info(TIN, 5, false), ("on", false), "somebody else may not");
+        assert_eq!(sh.watch_info(TIN, ADMIN, true), ("on", true));
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": true }), &who).await.1["status"], "already");
+        // taking it off: the person who asked goes straight to the app, no approval
+        let (st, j) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), &who).await;
+        assert_eq!((st, j["status"].as_str()), (StatusCode::OK, Some("queued")), "{j}");
+        let off = sh.link.lock().unwrap().pull(crate::state::now());
+        assert_eq!(crate::link::pull_json(&off)["jobs"][0]["on"], false);
+        // a company on the app's list that the app has not scraped (nothing in the backup, in no order): it is in the «Kuzatuvda» list with zeros and its screen opens, empty
+        telegram(&[(TIN, &[4242]), ("300000007", &[4242])]);
+        let (_, all) = get(&sh, "/api/companies", Some(&who)).await;
+        let stub = all["companies"].as_array().unwrap().iter().find(|c| c["tin"] == "300000007").unwrap_or_else(|| panic!("{all}"));
+        assert_eq!((stub["bills"].as_u64(), stub["found"].as_u64(), stub["listed"].as_u64()), (Some(0), Some(0), Some(0)));
+        let (st, o) = get(&sh, "/api/overview?tin=300000007", Some(&who)).await;
+        assert_eq!((st, o["overview"]["bills"].as_u64(), o["watch"]["state"].as_str()), (StatusCode::OK, Some(0), Some("on")), "{o}");
+        // a company that is not on the list cannot be taken off
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": "300000001", "on": false }), &who).await.1["status"], "not_watched");
+        // a bad STIR and a missing flag are refused; a stranger is refused
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": "12", "on": true }), &who).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN }), &who).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": true }), &signed(777)).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn the_admin_can_reject_a_watch_request_and_his_own_request_needs_no_approval() {
+        let (sh, _b) = bot_with_admin().await;
+        sh.link.lock().unwrap().pull(crate::state::now());
+        let who = signed(4242);
+        post_json(&sh, "/api/watch", json!({ "tin": "300000001", "on": true }), &who).await;
+        handle_update(sh.clone(), press(ADMIN, "wa:n:300000001")).await;
+        assert!(sh.link.lock().unwrap().pending.is_empty() && sh.link.lock().unwrap().jobs.is_empty());
+        assert!(to(&sh, 4242).iter().any(|m| m.text.contains("rad etildi")), "{:?}", to(&sh, 4242));
+        // a button for a request that is gone says so and does nothing
+        handle_update(sh.clone(), press(ADMIN, "wa:y:300000001")).await;
+        assert!(to(&sh, ADMIN).last().unwrap().text.contains("allaqachon hal qilingan"));
+        assert!(sh.link.lock().unwrap().jobs.is_empty());
+        // the admin's own request goes to the app at once
+        let asked = crate::admin::ask_watch(&sh, "300000002", ADMIN, true).await;
+        assert!(matches!(asked, crate::admin::WatchAsk::Queued(crate::link::Queued::New)));
+        assert_eq!(sh.link.lock().unwrap().jobs.len(), 1);
     }
 
     #[tokio::test]

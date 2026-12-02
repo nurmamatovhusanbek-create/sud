@@ -32,26 +32,47 @@ pub async fn companies(u: AuthUser, sh: Sh) -> AppResult<Json<Value>> {
     Ok(Json(json!({ "ok": true, "companies": sh.watched_companies().await, "info": sh.info().await })))
 }
 
-/// «Kuzatuvga olish» / «Kuzatuvdan olish» `{ tin, on }`: ask the app (through the link) to take a company into or off its watch list; it tells the person when it is done
+/// «Kuzatuvga olish» / «Kuzatuvdan olish» `{ tin, on }`. ON: an ordinary person's request goes to the ADMIN (nothing happens until he approves; his own request is approved at once);
+/// approving asks the app to put the company on its «Telegram orqali kuzatilayotgan» list: the app scrapes nothing by itself. OFF: the person who asked, or the admin, asks the app to take it off.
 pub async fn watch(u: AuthUser, sh: Sh, Json(body): Json<Value>) -> AppResult<Json<Value>> {
     u.need(Feat::Ask)?;
+    use crate::admin::WatchAsk;
     use crate::link::Queued;
     let tin = body["tin"].as_str().unwrap_or("");
     if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) {
         return Err(AppError::BadRequest("STIR aynan 9 ta raqamdan iborat boʻlishi kerak".into()));
     }
     let on = body["on"].as_bool().ok_or_else(|| AppError::BadRequest("on (true yoki false) kerak".into()))?;
-    let asked = sh.request_watch(tin, on, u.id);
-    let status = match &asked {
-        Queued::New => "queued",
-        Queued::Joined => "joined",
-        Queued::NotLinked => "not_linked",
-        Queued::Full => "full",
-        Queued::TooMany => "too_many",
-        Queued::Recent(_) => "recent",
+    let queued = |asked: Queued, done: &str| {
+        let status = match &asked {
+            Queued::New => "queued",
+            Queued::Joined => "joined",
+            Queued::NotLinked => "not_linked",
+            Queued::Full => "full",
+            Queued::TooMany => "too_many",
+            Queued::Recent(_) => "recent",
+        };
+        let message = crate::format::plain(&crate::chat::queued_text(asked, &format!("STIR {tin}"), done));
+        json!({ "ok": true, "status": status, "message": message })
     };
-    let message = crate::format::plain(&crate::chat::queued_text(asked, &format!("STIR {tin}"), if on { "kuzatuvga olingan" } else { "kuzatuvdan olingan" }));
-    Ok(Json(json!({ "ok": true, "status": status, "message": message })))
+    if !on {
+        let (state, can_remove) = sh.watch_info(tin, u.id, u.access.is_admin());
+        if state != "on" {
+            return Ok(Json(json!({ "ok": true, "status": "not_watched", "message": "Bu kompaniya Telegram orqali kuzatilmayapti." })));
+        }
+        if !can_remove {
+            return Err(AppError::Denied("Kompaniyani faqat uni soʻragan odam yoki admin kuzatuvdan olishi mumkin.".into()));
+        }
+        let name = sh.display_name(tin).await;
+        return Ok(Json(queued(sh.queue_watch(tin, false, vec![(u.id, sh.person_name(u.id))], name), "kuzatuvdan olingan")));
+    }
+    Ok(Json(match crate::admin::ask_watch(&sh, tin, u.id, u.access.is_admin()).await {
+        WatchAsk::Queued(q) => queued(q, "kuzatuvga olingan"),
+        WatchAsk::Sent => json!({ "ok": true, "status": "pending", "message": "Soʻrov adminga yuborildi. Admin tasdiqlasa, kompaniya ilovada «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshiladi va sizga xabar beraman." }),
+        WatchAsk::Waiting => json!({ "ok": true, "status": "pending", "message": "Soʻrovingiz admin javobini kutmoqda." }),
+        WatchAsk::Already => json!({ "ok": true, "status": "already", "message": "Bu kompaniya allaqachon Telegram orqali kuzatilmoqda." }),
+        WatchAsk::Full => json!({ "ok": true, "status": "full", "message": "Kutilayotgan soʻrovlar juda koʻp: admin avvalgilarini hal qilsin." }),
+    }))
 }
 
 /// the companies the published orders name as a party and the backup does not scrape (the «Kompaniyalar» tab's second list): `?q=&offset=&limit=`
@@ -63,7 +84,11 @@ pub async fn party_companies(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json
 
 pub async fn overview(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
     u.need(Feat::Companies)?;
-    Ok(Json(json!({ "ok": true, "overview": sh.overview(&tin(&q)?).await? })))
+    let t = tin(&q)?;
+    let overview = sh.overview(&t).await?;
+    // where the company stands for THIS person (the «Kuzatuvga olish» button): on the app's Telegram list, waiting for the admin, or neither
+    let (state, can_remove) = sh.watch_info(&t, u.id, u.access.is_admin());
+    Ok(Json(json!({ "ok": true, "overview": overview, "watch": { "state": state, "canRemove": can_remove } })))
 }
 
 pub async fn search(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {

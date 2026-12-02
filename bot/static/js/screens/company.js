@@ -106,6 +106,21 @@ function overviewPane(o, years) {
     years.length === 0 && Empty('Kvitansiyalar zaxirada yoʻq.'))
 }
 
+/** the watch control under the company header: «Kuzatuvga olish» (asks the admin), the wait for his answer, or «Kuzatuvdan olish» for who may */
+function watchControl(tin, watch, signal) {
+  const state = watch?.state || 'off'
+  if (state === 'pending') return h('p', { class: 'muted small hint', role: 'status' }, 'Kuzatuvga olish soʻrovi adminga yuborilgan: tasdiqlashini kuting.')
+  if (state === 'on' && !watch.canRemove) return h('p', { class: 'muted small hint' }, 'Bu kompaniya Telegram orqali kuzatilmoqda. Uni faqat soʻragan odam yoki admin olib tashlay oladi.')
+  const on = state === 'on'
+  return Action({ label: on ? 'Kuzatuvdan olish' : 'Kuzatuvga olish', busy: 'Soʻralmoqda…', variant: on ? 'tonal' : 'primary', run: async () => { const r = await api.watch(tin, !on, { signal }); return { message: r.message, again: ['full', 'too_many', 'not_linked', 'not_watched'].includes(r.status) } } })
+}
+
+/** what the app has sent for a company on the Telegram list: the bot scrapes NOTHING, so everything comes from the app's backup; says so when there is none yet */
+function coverageHint(o) {
+  if (!(o.bills + o.found + o.listed > 0)) return h('p', { class: 'muted small hint' }, 'Ilova bu kompaniya maʼlumotini hali oʻqimagan. Ilovada kompaniyani oching va toʻlovlar hamda sud roʻyxatlarini yuklang: ular zaxira orqali shu yerga keladi (botning oʻzi hech narsa oʻqimaydi).')
+  return h('p', { class: 'muted small hint' }, `Ilovadan kelgan: toʻlovlar ${num(o.bills)} · sud roʻyxati ${num(o.listed)} · raqam boʻyicha topilgan ishlar ${num(o.found)}. Ilova yangisini oʻqisa, zaxira orqali shu yerga keladi.`)
+}
+
 /** the overview of a company known only from the orders: ONLY orders (live cases are the app's): how many, in which role (daʼvogar + javobgar [+ uchinchi shaxs] = the orders), in which courts and years */
 function partyPane(o) {
   const p = o.party
@@ -118,7 +133,7 @@ function partyPane(o) {
 }
 
 export async function company(route, { signal }) {
-  const { overview: o } = await api.overview(route.key, { signal })
+  const { overview: o, watch } = await api.overview(route.key, { signal })
   const years = (o.years || []).slice().sort().reverse()
   const party = o.party || null // a company the backup does not scrape but the published orders name as a party: only its orders are known
   const tab = party ? 'orders' : route.tab || 'overview'
@@ -152,8 +167,10 @@ export async function company(route, { signal }) {
   return h('div', { class: 'screen stack' },
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name, aside: CopyButton(o.tin, 'STIR raqamini') }),
-    // «Kuzatuvga olish» / «Kuzatuvdan olish»: asks the app (through the link) to take the company into or off its watch list; the answer says what was queued, the list changes after the app has done it
-    can('ask') && Action({ label: o.watched ? 'Kuzatuvdan olish' : 'Kuzatuvga olish', busy: 'Soʻralmoqda…', variant: o.watched ? 'tonal' : 'primary', run: async () => { const r = await api.watch(o.tin, !o.watched, { signal }); return { message: r.message, again: r.status === 'full' || r.status === 'too_many' || r.status === 'not_linked' } } }),
+    // «Kuzatuvga olish» goes to the ADMIN first; only when he approves is the app asked to put the company on its «Telegram orqali kuzatilayotgan» list (it scrapes nothing by itself).
+    // «Kuzatuvdan olish» (the person who asked, or the admin) goes straight to the app.
+    can('ask') && watchControl(o.tin, watch, signal),
+    !party && watch?.state === 'on' && coverageHint(o),
     Stats(...(party ? [[o.party.orders, 'qaror'], [o.party.plaintiff, 'daʼvogar'], [o.party.defendant, 'javobgar']] : [[o.cases, 'ish'], [o.bills, 'toʻlov']]).map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), ...(party ? [] : [[String(o.byYear.length), 'yil']])),
     tabsHost, paneHost)
 }

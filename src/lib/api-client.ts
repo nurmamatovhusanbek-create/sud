@@ -591,6 +591,28 @@ export function getPublicOrdersLibrary(
   return request<LibraryPage>(`/api/public-orders/library?${qs}&_=${Date.now()}`, signal)
 }
 
+/** «Telegram orqali kuzatilayotgan»: the companies the bot's admin approved (`GET /api/telegram-watch`) and the ✕ that takes one off (`POST {action:'remove'}`). A list only: nothing is scraped. */
+export interface TelegramWatchEntry {
+  tin: string
+  name: string
+  by: Array<{ id: number; name: string }>
+  at: number
+  /** the app's database knows the company (something was scraped for it) */
+  scraped: boolean
+}
+async function telegramWatchCall(init?: RequestInit): Promise<ApiResult<TelegramWatchEntry[]>> {
+  try {
+    const res = await fetch('/api/telegram-watch', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && Array.isArray(json.data?.entries)) return { ok: true, data: json.data.entries as TelegramWatchEntry[] }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export const getTelegramWatch = () => telegramWatchCall()
+export const removeTelegramWatchEntry = (tin: string) => telegramWatchCall({ method: 'POST', body: JSON.stringify({ action: 'remove', tin }) })
+
 /** What the stored published orders say about one company (`GET /api/public-orders/party-history`): local disk only. */
 export function getPartyHistory(stir: string, signal?: AbortSignal) {
   return request<PartyHistory>(`/api/public-orders/party-history?stir=${encodeURIComponent(stir)}&_=${Date.now()}`, signal)

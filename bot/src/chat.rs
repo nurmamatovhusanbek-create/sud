@@ -748,6 +748,13 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
             }
             return;
         }
+        // «wa:…»: the admin's Tasdiqlash / Rad etish under a «Kuzatuvga olish» request (the admin only)
+        if let Some(rest) = data.strip_prefix("wa:") {
+            if me.is_admin() {
+                crate::admin::watch_press(&sh, chat, rest).await;
+            }
+            return;
+        }
         // «m:…»: the main menu
         if let Some(rest) = data.strip_prefix("m:") {
             menu_press(&sh, &me, chat, msg_id, rest).await;
