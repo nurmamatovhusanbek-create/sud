@@ -607,8 +607,10 @@ export interface DownloadJobState {
   problems: DownloadProblem[]
   /** the order being downloaded now */
   current: string
-  /** a job-level reason it ended early (the disk refused the file) */
+  /** a job-level reason it ended early (the disk refused the file), or why it is waiting */
   note: string
+  /** the captcha readers' quota is used up and is back at this time (ms): the job is WAITING for it (a manual run) or stopped and says when to go on (a timed run); 0 = no */
+  resumeAt: number
   startedAt: number
   finishedAt: number
 }

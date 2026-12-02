@@ -125,6 +125,19 @@ describe('a quota with a named time', () => {
     await h.pool.ask(REQ).catch(() => null)
     expect(h.calls.length).toBeGreaterThan(calls)
   })
+  test('backAt: null while any reader can be asked, the earliest return when every reader is out of its daily quota, null again when the time has come', async () => {
+    const h = make([G, M], (id) => (id === 'groq' ? daily(1_000_000 + 3 * 3_600_000) : daily(1_000_000 + 2 * 3_600_000)))
+    expect(h.pool.backAt()).toBeNull() // nobody has failed yet
+    await h.pool.ask(REQ).catch(() => null)
+    expect(h.pool.backAt()).toBe(1_000_000 + 2 * 3_600_000) // both are out: the earlier one is back first
+    h.advance(2 * 3_600_000 + 1)
+    expect(h.pool.backAt()).toBeNull() // one of them can be asked again
+  })
+  test('backAt is null when only ONE of two readers is out', async () => {
+    const h = make([G, M], (id) => (id === 'groq' ? daily(1_000_000 + 3_600_000) : '7'))
+    await h.pool.ask(REQ) // groq fails, gemini answers
+    expect(h.pool.backAt()).toBeNull()
+  })
   test('a per-minute 429 rests for the time it names, not five minutes', async () => {
     const h = make([G, M], (id) => (id === 'groq' ? Object.assign(new VlmError('rate_limited', 'min'), { restUntil: 1_000_000 + 38_000 }) : '1'))
     await h.pool.ask(REQ)

@@ -34,10 +34,19 @@ export interface JobDeps {
   afterSaved?: (pdfId: string) => Promise<void>
   /** a run ended by itself (not stopped by the person): the next job may go on */
   afterRun?: () => void
+  /** when the captcha readers' daily quota is back, if every reader is out of it (null: a reader can be asked): the job waits for it instead of burning orders */
+  quotaBackAt?: () => number | null
+  /** wait this long (the job asks for short pieces so a stop is noticed); tests give it a fake clock */
+  sleep?: (ms: number) => Promise<void>
   now?: () => number
 }
 
-const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', startedAt: 0, finishedAt: 0 })
+const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0 })
+
+/** a quota that is back later than this is not waited for (the daily quota is back at Pacific midnight: at most a day away) */
+export const MAX_QUOTA_WAIT_MS = 26 * 60 * 60 * 1000
+const QUOTA = /VLM kvotasi tugagan/
+const hhmm = (t: number): string => new Date(t).toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit' })
 
 export const MAX_JOB = 5000
 
@@ -127,6 +136,28 @@ export function createDownloadJob(deps: JobDeps) {
           bad('removed', `Sayt ikki urinishda ham PDF bermadi (${e.what.label}${e.what.preview ? `: «${e.what.preview}»` : ''}, ${e.size} bayt): qaror maʼlumotlardan olib tashlandi`)
         } else {
           const message = e instanceof Error ? e.message : 'yuklab boʻlmadi'
+          // the captcha readers' DAILY quota is used up and the time it is back is known: this is not a failure of the order. A manual run WAITS for that time and goes on with
+          // the same order (the person asked for all of them); a timed run that would end first stops and says when to go on (the schedule rests until then)
+          const back = QUOTA.test(message) ? (deps.quotaBackAt?.() ?? 0) : 0
+          if (back > now() && back - now() <= MAX_QUOTA_WAIT_MS) {
+            st.resumeAt = back
+            if (until && back >= until) {
+              st.deferred = ids.length - i
+              st.note = `VLM kvotasi tugagan: ${hhmm(back)} da tiklanadi. Qolgan ${ids.length - i} ta qaror shundan keyin yuklanadi`
+              break
+            }
+            st.note = `VLM kvotasi tugagan: ${hhmm(back)} da oʻzi davom etadi (${ids.length - i} ta qaror qoldi). Toʻxtatish uchun «Toʻxtatish» ni bosing`
+            const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+            while (!stopFlag && now() < back + 5_000) await sleep(Math.min(5_000, Math.max(1, back + 5_000 - now())))
+            st.resumeAt = 0
+            st.note = ''
+            if (stopFlag) {
+              st.phase = 'stopped'
+              break
+            }
+            i-- // the same order again, now that the quota is back
+            continue
+          }
           bad('other', message)
           const key = failureKey(message)
           sameFailure = sameFailure.message === key ? { message: key, n: sameFailure.n + 1 } : { message: key, n: 1 }

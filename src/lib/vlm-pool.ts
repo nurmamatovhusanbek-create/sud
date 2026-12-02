@@ -92,6 +92,22 @@ export function createVlmPool(deps: VlmPoolDeps) {
       next = (start + 1) % all.length // do not start on the same failing one next time
       throw new VlmPoolError(`barcha VLM xato berdi: ${failures.map((f) => `${f.id} (${f.kind})`).join(', ')}`, failures)
     },
+    /**
+     * When the readers' DAILY quota is back, if every saved reader is out of it (the earliest time any of them is back); null when at least one can be asked (or none is saved).
+     * The download job waits for this time instead of burning orders on a quota that cannot answer.
+     */
+    backAt(): number | null {
+      const all = deps.list()
+      if (!all.length) return null
+      const now = deps.now()
+      const times: number[] = []
+      for (const v of all) {
+        const f = frozen.get(vlmId(v))
+        if (!f || f.until <= now) return null
+        times.push(f.until)
+      }
+      return Math.min(...times)
+    },
     /** for the Settings status and tests */
     restingUntil: (id: string): number => resting.get(id) ?? 0,
     reset(): void {

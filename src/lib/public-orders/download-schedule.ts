@@ -71,10 +71,12 @@ export function createSchedule(deps: ScheduleDeps) {
     ownRun = false
     const js = deps.job.state()
     const timeUp = js.note.startsWith(TIME_UP_NOTE)
+    // the captcha readers' daily quota is used up and the job said when it is back: that is waiting, not a failed run (no doubled rest, no «blocked»)
+    const quota = js.resumeAt > t
     // an order the site has no file for (`missing`, `removed`) is only data: it is neither a failure of the run nor retried (the download job already set it aside)
     const real = js.problems.filter((p) => p.kind !== 'missing' && p.kind !== 'removed')
     const attempted = real.length + js.ok
-    const bad = !timeUp && (js.deferred > 0 || (attempted > 0 && js.ok === 0) || (!!js.note && js.phase !== 'done'))
+    const bad = !timeUp && !quota && (js.deferred > 0 || (attempted > 0 && js.ok === 0) || (!!js.note && js.phase !== 'done'))
     for (const p of real) failed[p.pdfId.toLowerCase()] = t
     st.runs++
     st.okTotal += js.ok
@@ -82,6 +84,13 @@ export function createSchedule(deps: ScheduleDeps) {
     st.last = { at: t, minutes: Math.max(0, Math.round((t - st.runStartedAt) / MIN)), ok: js.ok, problems: real.length, bad, note: js.note.slice(0, 240) }
     st.runStartedAt = 0
     st.runUntil = 0
+    if (quota) {
+      st.restUntil = js.resumeAt
+      st.nextRunAt = js.resumeAt
+      st.phase = 'resting'
+      st.note = `VLM kvotasi tugagan: ${new Date(js.resumeAt).toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit' })} da oʻzi davom etadi`
+      return
+    }
     if (st.badRuns >= MAX_BAD_RUNS) {
       st.phase = 'blocked'
       st.note = `${MAX_BAD_RUNS} yurish ketma-ket muvaffaqiyatsiz tugadi${js.note ? `: ${js.note.slice(0, 240)}` : ''}. Captcha va sayt holatini tekshiring, soʻng «Qayta boshlash» ni bosing.`

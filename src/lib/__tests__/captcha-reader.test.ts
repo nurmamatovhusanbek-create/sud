@@ -65,6 +65,14 @@ describe('the gate', () => {
   const goLive = (): void => {
     for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
   }
+  test('with the model\'s quota used up the reader may answer BEFORE it has proven itself, but the brakes still hold', () => {
+    expect(reader.mayAnswer()).toBe(false) // still in shadow
+    expect(reader.mayAnswerWithoutModel()).toBe(true) // the model is down: better than nothing
+    const t0 = Date.now()
+    for (let i = 0; i < reader.STREAK; i++) reader.recordLive(false, t0)
+    expect(reader.mayAnswerWithoutModel(t0 + 1000)).toBe(false) // paused after a run of refusals
+    expect(reader.mayAnswerWithoutModel(t0 + reader.PAUSE_MS + 1000)).toBe(true)
+  })
   test('a run of refusals PAUSES it, and it comes back after the pause', async () => {
     goLive()
     const t0 = Date.now()

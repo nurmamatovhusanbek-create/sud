@@ -6,7 +6,7 @@ import type { JobState } from '../download-job'
 
 const MIN = 60_000
 const idOf = (n: number): string => `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`
-const jobState = (over: Partial<JobState> = {}): JobState => ({ phase: 'done', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', startedAt: 0, finishedAt: 0, ...over })
+const jobState = (over: Partial<JobState> = {}): JobState => ({ phase: 'done', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0, ...over })
 
 function rig(cfg: Partial<ScheduleConfig> = {}, total = 1000) {
   let t = Date.UTC(2026, 0, 5, 12, 0, 0) // a Monday noon, UTC; tests that use the daily hours pass `date`
@@ -234,6 +234,31 @@ describe('opening the app never starts downloads by itself', () => {
     const r = rig({ resumeOnLaunch: true })
     await r.s.tick()
     expect(r.started).toHaveLength(1)
+  })
+})
+
+describe('the captcha readers\' quota and the schedule', () => {
+  test('a run stopped by the quota is WAITING, not a failed run: it rests until the quota is back (no doubled rest, no «blocked»), then runs again', async () => {
+    const r = rig()
+    await r.s.tick()
+    const back = r.now() + 4 * 60 * MIN
+    r.endRun({ ok: 0, deferred: 5, note: 'VLM kvotasi tugagan: 13:00 da tiklanadi', resumeAt: back })
+    await r.s.tick()
+    expect(r.s.state()).toMatchObject({ phase: 'resting', restUntil: back, badRuns: 0, runs: 1 })
+    expect(r.s.state().note).toContain('VLM kvotasi tugagan')
+    // the same again, three times: still never «blocked» (a daily quota is not a broken site)
+    for (let k = 0; k < 3; k++) {
+      r.at(4 * 60 * MIN + 1)
+      await r.s.tick()
+      const again = r.now() + 4 * 60 * MIN
+      r.endRun({ ok: 0, deferred: 5, note: 'VLM kvotasi tugagan', resumeAt: again })
+      await r.s.tick()
+      expect(r.s.state().phase).toBe('resting')
+    }
+    expect(r.s.state().badRuns).toBe(0)
+    r.at(4 * 60 * MIN + 1)
+    await r.s.tick()
+    expect(r.started.length).toBeGreaterThanOrEqual(5) // it went on by itself once the time came
   })
 })
 

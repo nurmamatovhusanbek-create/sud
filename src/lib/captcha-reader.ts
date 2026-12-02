@@ -72,6 +72,16 @@ export function mayAnswer(now = Date.now()): boolean {
   return s.liveOn && now >= s.pausedUntil && recent(s, now).length < HOURLY_CAP
 }
 
+/**
+ * The model's quota is used up (every reader out of its DAILY quota): the alternative to the local reader is NOTHING, so it may answer even before it has proven itself
+ * (the shadow stage needs the model's answers to compare with, and there are none now). The brakes stay: not while paused, not past the hourly cap of refused answers.
+ * About two in three of its answers are right, and each refusal only costs a fresh picture.
+ */
+export function mayAnswerWithoutModel(now = Date.now()): boolean {
+  const s = readState()
+  return now >= s.pausedUntil && recent(s, now).length < HOURLY_CAP
+}
+
 /** SHADOW: the reader's answer was compared with the answer the site accepted. May switch the reader live. */
 export function recordShadow(correct: boolean): void {
   const s = readState()

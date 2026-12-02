@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, FlaskConical, Trash2, XCircle, ScanEye } from 'lucide-react'
+import { CheckCircle2, Download, FlaskConical, Trash2, XCircle, ScanEye } from 'lucide-react'
 import { toast } from '@/lib/notify'
 import { authHeaders, privilegedHeaders } from '@/lib/api-client'
 import { VLM_PRESETS, presetOf, type VlmFailure, type VlmProvider } from '@/core/vlm'
@@ -27,6 +27,15 @@ interface Status {
   env?: { baseUrl: string; keyHint: string }
   /** the captcha memory (lib/captcha-memory): present on the GET */
   captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[]; local_used: number; refused_local: number; accepted_local: number; reader?: { mode: 'unavailable' | 'shadow' | 'live' | 'paused'; problem: string | null; shadowReadings: number; shadowAccuracy: number; liveAnswers: number; liveAccuracy: number; refusedLastHour: number; hourlyCap: number; need: string[] } }
+}
+interface ReaderTestOut {
+  stored: number
+  tested: number
+  correct: number
+  unreadable: number
+  accuracyPercent: number
+  misses: Array<{ expr: string; read: string; answer: number; readAnswer: number | null }>
+  ms: number
 }
 interface TestOut {
   ok: boolean
@@ -64,6 +73,8 @@ export function VlmTab() {
   const [editId, setEditId] = useState<string | null>(null)
   const [busy, setBusy] = useState<'test' | 'save' | null>(null)
   const [out, setOut] = useState<TestOut | null>(null)
+  const [rt, setRt] = useState<ReaderTestOut | null>(null)
+  const [rtBusy, setRtBusy] = useState<'test' | 'export' | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -76,6 +87,36 @@ export function VlmTab() {
   useEffect(() => {
     void load()
   }, [load])
+
+  /** the local reader against this computer's own picture base (local only: no site, no model) */
+  const testReaderNow = async () => {
+    setRtBusy('test')
+    try {
+      const r = await unwrap<ReaderTestOut>(await fetch('/api/settings/captcha-test?limit=300', { headers: authHeaders() }))
+      if (r.ok) setRt(r.data)
+      else toast.error(r.error)
+    } catch {
+      toast.error('Tarmoq xatosi')
+    }
+    setRtBusy(null)
+  }
+  /** the picture base as one file to keep or hand over */
+  const exportPictures = async () => {
+    setRtBusy('export')
+    try {
+      const res = await fetch('/api/settings/captcha-export', { headers: authHeaders() })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `captcha-pictures-${new Date().toISOString().slice(0, 10)}.jsonl.gz`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      toast.error('Rasmlar bazasini yuklab boʻlmadi')
+    }
+    setRtBusy(null)
+  }
 
   const pick = (p: VlmProvider) => {
     const pr = presetOf(p)
@@ -194,6 +235,31 @@ export function VlmTab() {
                 </>
               )}
             </span>
+          </div>
+        )}
+        {!!status?.captcha?.stored && (
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-outline btn-sm" disabled={!!rtBusy} onClick={() => void testReaderNow()} title="Faqat shu kompyuterda: saqlangan rasmlarni mahalliy oʻqigich oʻqiydi, saytga ham, modelga ham soʻrov ketmaydi">
+                <FlaskConical />
+                <span>{rtBusy === 'test' ? 'Sinalmoqda…' : 'Oʻqigichni oʻz rasmlarimda sinash'}</span>
+              </button>
+              <button className="btn btn-outline btn-sm" disabled={!!rtBusy} onClick={() => void exportPictures()} title="Saqlangan rasmlar javobi bilan bitta fayl (.jsonl.gz): oʻzingizda saqlash yoki berish uchun. Shaxsiy maʼlumot yoʻq">
+                <Download />
+                <span>{rtBusy === 'export' ? 'Tayyorlanmoqda…' : 'Rasmlar bazasini yuklab olish'}</span>
+              </button>
+            </div>
+            {rt && (
+              <div className="faint" style={{ fontSize: 12.5, lineHeight: 1.5, marginTop: 8 }} role="status">
+                Soʻnggi {rt.tested} ta rasmdan (bazada {rt.stored}) oʻqigich <b>{rt.correct}</b> tasini toʻgʻri yechdi: <b>{rt.accuracyPercent}%</b>
+                {rt.unreadable ? ` · oʻqiy olmagani ${rt.unreadable}` : ''} · {Math.round(rt.ms / 100) / 10} soniya. Taxminan har uchtadan ikkitasi toʻgʻri boʻlsa yetarli: xato javobni sayt rad etadi, keyingi rasm olinadi.
+                {rt.misses.length > 0 && (
+                  <div className="mono" style={{ marginTop: 4 }}>
+                    xatolar (rasmda → oʻqigich): {rt.misses.map((m) => `${m.expr} → ${m.read}`).join(' · ')}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         {!!status?.providers.length && (

@@ -43,7 +43,7 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
-import { mayAnswer as readerMayAnswer, readLocal, recordLive, recordShadow } from './captcha-reader'
+import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readLocal, recordLive, recordShadow } from './captcha-reader'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -146,6 +146,9 @@ async function getZai() {
 }
 
 const vlmPool = createVlmPool({ list: readSavedVlmList, call: callVision, now: Date.now, log: (l) => console.error(l) })
+
+/** when the readers' daily quota is back, if EVERY saved reader is out of it (the download job waits for this time); null when a reader can still be asked */
+export const vlmQuotaBackAt = (): number | null => vlmPool.backAt()
 
 /** Read a math captcha image with a model: the expression it shows and the answer calculated from it (a reply that is only a number still counts). */
 async function solveMathImage(imageBase64: string): Promise<CaptchaReading> {
@@ -442,14 +445,16 @@ export async function getCaptchaToken(
         let reading: CaptchaReading
         let via: 'memory' | 'local' | 'model' = 'model'
         // the LOCAL reader (lib/captcha-ocr, 8 to 15 ms): it reads the picture too; it answers on its own only once it has proven itself and is not braked (lib/captcha-reader), otherwise it just watches
-        const local = known || localRefused ? null : await readLocal(analyze.challenge.imageBase64)
+        // the model's daily quota is used up: the local reader is the only way left, so it may answer before it has proven itself and keeps trying with new pictures after a refusal
+        const modelDown = vlmPool.backAt() !== null
+        const local = known || (localRefused && !modelDown) ? null : await readLocal(analyze.challenge.imageBase64)
         if (known) {
           reading = { answer: known.answer, expr: known.expr }
           via = 'memory'
           noteMemoryHit(key)
           countCaptcha('memory_hits')
           console.log(`[captcha] picture known: ${known.expr ?? '(number)'} → answer=${known.answer} (no model call)`)
-        } else if (local && readerMayAnswer()) {
+        } else if (local && (readerMayAnswer() || (modelDown && mayAnswerWithoutModel()))) {
           reading = { answer: local.answer, expr: local.expr }
           via = 'local'
           countCaptcha('local_used')
@@ -497,7 +502,7 @@ export async function getCaptchaToken(
           countCaptcha('refused_remembered')
         } else if (via === 'local') {
           recordLive(false)
-          localRefused = true
+          localRefused = true // (with the model down the next picture goes to the reader again: see `modelDown`)
           countCaptcha('refused_local')
         } else {
           countCaptcha('refused_model')

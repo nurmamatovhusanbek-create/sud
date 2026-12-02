@@ -277,3 +277,83 @@ describe('the hooks for what comes after a download', () => {
     expect(r.runs()).toBe(0)
   })
 })
+
+
+describe('the captcha readers\' daily quota is used up', () => {
+  const quota = (): never => {
+    throw new Error('public.sud.uz file: hech bir yoʻl ishlamadi · bu kompyuter: dam olmoqda (token olinmadi: VLM kvotasi tugagan (gemini ••••B3HA): kuting)')
+  }
+  function waiting(back: number | null, behaviour: (id: string, attempt: number, clock: () => number) => OrderPdf) {
+    let t = 1_000_000
+    const slept: number[] = []
+    const calls: string[] = []
+    const job = createDownloadJob({
+      load: async (id) => {
+        calls.push(id)
+        return behaviour(id, calls.length, () => t)
+      },
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      quotaBackAt: () => (back !== null && t < back ? back : null),
+      sleep: async (ms) => {
+        slept.push(ms)
+        t += ms
+      },
+      now: () => t,
+    })
+    return { job, slept, calls, clock: () => t }
+  }
+  test('a manual run WAITS for the time it is back and goes on with the SAME order: nothing is reported as failed', async () => {
+    const back = 1_000_000 + 3 * 3_600_000
+    const r = waiting(back, (id, n) => (n === 1 ? quota() : ok))
+    r.job.start([ID(1), ID(2)])
+    await r.job.settled()
+    expect(r.calls).toEqual([ID(1), ID(1), ID(2)]) // the first order is tried again, then the next
+    expect(r.job.state()).toMatchObject({ phase: 'done', ok: 2, problems: [], deferred: 0, resumeAt: 0, note: '' })
+    expect(r.clock()).toBeGreaterThanOrEqual(back)
+  })
+  test('while it waits the state says when it goes on, and «stop» ends the wait', async () => {
+    const back = 1_000_000 + 3 * 3_600_000
+    let job: ReturnType<typeof createDownloadJob>
+    const seen: Array<{ resumeAt: number; note: string }> = []
+    let t = 1_000_000
+    job = createDownloadJob({
+      load: async () => quota(),
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      quotaBackAt: () => back,
+      sleep: async (ms) => {
+        const s = job.state()
+        seen.push({ resumeAt: s.resumeAt, note: s.note })
+        t += ms
+        job.stop()
+      },
+      now: () => t,
+    })
+    job.start([ID(1), ID(2)])
+    await job.settled()
+    expect(seen[0]!.resumeAt).toBe(back)
+    expect(seen[0]!.note).toContain('VLM kvotasi tugagan')
+    expect(seen[0]!.note).toContain('oʻzi davom etadi')
+    expect(job.state().phase).toBe('stopped')
+  })
+  test('a TIMED run that would end before the quota is back stops at once and tells the schedule when to go on', async () => {
+    const back = 1_000_000 + 3 * 3_600_000
+    const r = waiting(back, () => quota())
+    r.job.start([ID(1), ID(2), ID(3)], { until: 1_000_000 + 3_600_000 })
+    await r.job.settled()
+    expect(r.calls).toEqual([ID(1)]) // one probe, not three orders burnt
+    expect(r.slept).toEqual([])
+    expect(r.job.state()).toMatchObject({ resumeAt: back, deferred: 3, problems: [] })
+  })
+  test('with no known time the old behaviour stays: stop at the first one and report the reason', async () => {
+    const r = waiting(null, () => quota())
+    r.job.start([ID(1), ID(2), ID(3)])
+    await r.job.settled()
+    expect(r.calls).toEqual([ID(1)])
+    expect(r.job.state().note).toContain('sabab hamma qarorlar uchun bir xil')
+    expect(r.job.state().resumeAt).toBe(0)
+  })
+})
