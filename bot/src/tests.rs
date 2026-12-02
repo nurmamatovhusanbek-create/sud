@@ -1295,6 +1295,10 @@ mod orders {
         let t = &sh.outbox.captured()[0].text;
         assert!(t.contains("Daʼvogar: IPOTEKA BANK AJ") || t.contains("Daʼvogar: «IPOTEKA BANK» AJ"), "{t}");
         assert!(t.contains("(STIR 202858483)") && t.contains("Javobgar: KARIMOV A."), "{t}");
+        // «/orders <STIR>» also finds the orders of cases where the company is only a PARTY (it is in no list of its own): the three orders of the case, not «no data»
+        handle_update(sh.clone(), message(4242, "/orders 202858483")).await;
+        let t = &sh.outbox.captured().last().unwrap().text.clone();
+        assert!(t.contains(CASE) && !t.contains("maʼlumoti yoʻq"), "{t}");
         // a backup with no parties bucket still reads, and filters to nothing
         let (sh2, _b2) = with_orders().await;
         assert_eq!(total(&get(&sh2, "/api/orders?party=202858483", Some(&me)).await.1), 0);

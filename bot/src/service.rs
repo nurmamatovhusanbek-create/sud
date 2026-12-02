@@ -383,7 +383,15 @@ impl Shared {
                 out.extend(orders::parse(&t).into_iter().filter(|o| wanted.contains(&orders::norm(&o.case))));
             }
         }
-        Ok(orders::newest_case_first(self.with_parties(out, Some(&{ let ys: std::collections::BTreeSet<u32> = wanted.iter().filter_map(|n| orders::year_of(n)).collect(); ys })).await))
+        let mut out = self.with_parties(out, Some(&{ let ys: std::collections::BTreeSet<u32> = wanted.iter().filter_map(|n| orders::year_of(n)).collect(); ys })).await;
+        // and the orders of cases where the company is a PARTY (the app's «Tomonlar»), which neither its court lists nor its bills show: typically the cases it is the defendant in
+        let have: std::collections::HashSet<String> = out.iter().map(|o| o.id.clone()).collect();
+        for o in self.orders_all().await? {
+            if !have.contains(&o.id) && o.parties.iter().any(|p| orders::party_matches(p, tin)) {
+                out.push(o);
+            }
+        }
+        Ok(orders::newest_case_first(out))
     }
 
     /// Every order the backup knows, the newest case first (the Qarorlar tab). The `orders:<yy>` buckets are small (one per registration year) and cached.
