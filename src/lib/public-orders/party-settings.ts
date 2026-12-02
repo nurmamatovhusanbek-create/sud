@@ -1,6 +1,7 @@
 import 'server-only'
 import fs from 'node:fs'
 import path from 'node:path'
+import { clampLanes, PARTY_LANES } from '@/core/order-parties'
 import { dataDir } from './data-dir'
 
 /**
@@ -10,23 +11,25 @@ import { dataDir } from './data-dir'
  */
 export interface PartySettings {
   afterDownload: boolean
+  /** the orginfo lanes of the parties job (1 to 6): see `PARTY_LANES` */
+  lanes: number
 }
 
 const file = () => path.join(dataDir(), 'parties-settings.json')
 
 export function readPartySettings(): PartySettings {
   try {
-    const j = JSON.parse(fs.readFileSync(file(), 'utf8')) as { afterDownload?: unknown }
-    return { afterDownload: j.afterDownload === true }
+    const j = JSON.parse(fs.readFileSync(file(), 'utf8')) as { afterDownload?: unknown; lanes?: unknown }
+    return { afterDownload: j.afterDownload === true, lanes: j.lanes === undefined ? PARTY_LANES.default : clampLanes(j.lanes) }
   } catch {
-    return { afterDownload: false }
+    return { afterDownload: false, lanes: PARTY_LANES.default }
   }
 }
 
 export function writePartySettings(s: PartySettings): void {
   try {
     fs.mkdirSync(dataDir(), { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file(), JSON.stringify({ afterDownload: s.afterDownload === true }) + '\n', { encoding: 'utf8', mode: 0o600 })
+    fs.writeFileSync(file(), JSON.stringify({ afterDownload: s.afterDownload === true, lanes: clampLanes(s.lanes) }) + '\n', { encoding: 'utf8', mode: 0o600 })
   } catch {
     /* the switch just is not remembered */
   }

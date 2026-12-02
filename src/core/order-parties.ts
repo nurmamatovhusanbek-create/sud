@@ -203,6 +203,17 @@ export function matchBrand(name: string, hits: readonly OrgHit[]): NameMatch {
 /** the court's case API at ONE request in flight and this gap was measured safe (80 sequential `findByNumber` calls at 1 a second: no 429/403/5xx; docs/design-notes › «bill-cases»): the same pace as the by-number fill job */
 export const PARTY_CASE_GAP_MS = 1_200
 export const PARTY_ORGINFO_GAP_MS = 4_000
+/**
+ * The conveyor: ONE lane reads court pages (one shared 1.2 s pace: a second lane would only share it) while N lanes search orginfo names, each resting 4 s after its own search.
+ * The pool sends every orginfo request through the NEXT worker (round robin), so with ten workers three lanes still ask each worker about once in 13 s. The person sets N.
+ * A lane that fails drops out (the job never asks a failing site harder); after `PARTY_MAX_AHEAD` fetched pages are waiting for their names the court lane waits.
+ */
+export const PARTY_LANES = { min: 1, max: 6, default: 3 } as const
+export const PARTY_MAX_AHEAD = 300
+export const clampLanes = (n: unknown): number => {
+  const v = Math.round(Number(n))
+  return Number.isFinite(v) ? Math.min(PARTY_LANES.max, Math.max(PARTY_LANES.min, v)) : PARTY_LANES.default
+}
 /** a case the court has no page for is asked again after this long; one that failed (a site error) after this */
 export const PARTY_ABSENT_RETRY_MS = 7 * 86_400_000
 export const PARTY_ERROR_RETRY_MS = 12 * 3_600_000
@@ -224,6 +235,8 @@ export interface PartiesJobState {
   withTin: number
   unconfirmed: number
   note: string
+  /** the orginfo lanes that are still working (a lane that failed dropped out); 0 when nothing runs */
+  lanes: number
   startedAt: number
   finishedAt: number
 }
@@ -243,10 +256,10 @@ export interface PartiesView {
   state: PartiesJobState
   stats: PartiesStats
   /** the person's switch: settle parties after each download, and go on with the sites when a run ends */
-  settings: { afterDownload: boolean }
+  settings: { afterDownload: boolean; lanes: number }
 }
 
-export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', startedAt: 0, finishedAt: 0 }
+export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', lanes: 0, startedAt: 0, finishedAt: 0 }
 
 /** the court type a stored order's case is asked in (`PublicCourtType` → the case services' own) */
 export const courtOfOrder = (t: string): 'economic' | 'civil' | 'administrative' | 'criminal' | null =>
@@ -323,15 +336,16 @@ export const SECONDS_PER_ORGINFO_NAME = Math.round(((PARTY_ORGINFO_GAP_MS + 1_00
 /** and for one court page (the gap and the answer's time) */
 export const SECONDS_PER_CASE_PAGE = (PARTY_CASE_GAP_MS + 1_000) / 1000
 
-export function estimateSeconds(p: Pick<PartiesPlan, 'fetch' | 'names' | 'fetchNames'>): number {
-  return Math.round(p.fetch * SECONDS_PER_CASE_PAGE + (p.names + p.fetchNames) * SECONDS_PER_ORGINFO_NAME)
+/** the court lane and the orginfo lanes work at the same time: the run takes as long as the slower of the two */
+export function estimateSeconds(p: Pick<PartiesPlan, 'fetch' | 'names' | 'fetchNames'>, lanes = 1): number {
+  return Math.round(Math.max(p.fetch * SECONDS_PER_CASE_PAGE, ((p.names + p.fetchNames) * SECONDS_PER_ORGINFO_NAME) / clampLanes(lanes)))
 }
 
 /**
  * Sorts the cases by what they cost (free first, then those that only need orginfo, then those whose page has to be fetched; the order given is kept inside a group)
  * and counts. `free(party)` says whether a party is settled without a request.
  */
-export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => boolean): { order: number[]; plan: PartiesPlan } {
+export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => boolean, lanes = 1): { order: number[]; plan: PartiesPlan } {
   const tier: number[] = []
   /** distinct company names still to search → in how many stored cases they are open; and each stored case's own open names */
   const freq = new Map<string, number>()
@@ -353,8 +367,8 @@ export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => bool
   // the names a fetched case will bring: as many per case as the stored ones bring (0.6 when none is stored to learn from)
   const ratio = nStored ? freq.size / nStored : 0.6
   const plan: PartiesPlan = { cases: cases.length, free: count(0), stored: count(1), fetch, names: freq.size, fetchNames: Math.round(fetch * ratio), seconds: 0, secondsMin: 0, coverage: [] }
-  plan.seconds = estimateSeconds(plan)
-  plan.secondsMin = estimateSeconds({ fetch, names: freq.size, fetchNames: 0 })
+  plan.seconds = estimateSeconds(plan, lanes)
+  plan.secondsMin = estimateSeconds({ fetch, names: freq.size, fetchNames: 0 }, lanes)
   // THE NAMES FIRST: among the cases that only need orginfo, those that need ONE name go first and, among them, the commonest name first: one search then settles all its cases at once
   // (the next ones find the answer remembered), so the first minutes finish the most cases and an interrupted run has done the most it could
   const maxFreq = (i: number): number => Math.max(...(openOf.get(i) ?? [0]).map((f) => freq.get(f) ?? 0))
@@ -369,7 +383,7 @@ export function planOf(cases: readonly PlanCase[], free: (p: PartyInput) => bool
     const top = new Set(ranked.slice(0, k))
     let done = 0
     for (const open of openOf.values()) if (open.every((f) => top.has(f))) done++
-    plan.coverage.push({ names: k, cases: done, seconds: Math.round(k * SECONDS_PER_ORGINFO_NAME) })
+    plan.coverage.push({ names: k, cases: done, seconds: Math.round((k * SECONDS_PER_ORGINFO_NAME) / clampLanes(lanes)) })
   }
   return { order, plan }
 }

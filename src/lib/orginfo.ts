@@ -96,9 +96,11 @@ export async function searchCompanies(query: string): Promise<CompanySearchResul
  * The organizations whose name has these words, ACTIVE ones first (`/uz/search/organizations/?sort=active`, ten a page; one request). The `all` search mixes in founders, directors,
  * sole traders and brands and orders by relevance, so a company that is still working can sit below ten liquidated namesakes (a famous bank has a dozen old registrations).
  */
-export async function searchOrganizations(query: string): Promise<CompanySearchResult[]> {
+/** `direct: false` (the parties job with several lanes): a failed worker attempt is retried through the NEXT worker, never from this machine's own address */
+export async function searchOrganizations(query: string, opts: { direct?: boolean } = {}): Promise<CompanySearchResult[]> {
   console.log(`[orginfo] organizations named "${query}"`)
-  return parseSearchResults(await fetchHtml(`${ORGINFO_BASE}/uz/search/organizations/?q=${encodeURIComponent(query)}&sort=active`))
+  const url = `${ORGINFO_BASE}/uz/search/organizations/?q=${encodeURIComponent(query)}&sort=active`
+  return parseSearchResults(opts.direct === false ? await fetchHtml(url, 2, false) : await fetchHtml(url))
 }
 
 /**
@@ -358,8 +360,8 @@ const BROWSER_HEADERS = {
   'Accept-Language': 'uz,ru;q=0.9,en;q=0.8',
 }
 
-async function fetchHtml(url: string, retries = 1): Promise<string> {
-  const directOk = process.env.ORGINFO_DIRECT_FALLBACK !== '0'
+async function fetchHtml(url: string, retries = 1, allowDirect = true): Promise<string> {
+  const directOk = allowDirect && process.env.ORGINFO_DIRECT_FALLBACK !== '0'
   let reason = 'javob yoʻq'
   for (let attempt = 0; attempt <= retries; attempt++) {
     const direct = attempt > 0 && directOk // 1st: worker, then: direct

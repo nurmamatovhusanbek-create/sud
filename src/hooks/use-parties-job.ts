@@ -86,14 +86,24 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
   }, [])
 
   // the person's switch «settle after each download»
-  const setAfterDownload = useCallback(
-    async (on: boolean): Promise<string | null> => {
-      const r = await setPartiesSettings(on)
+  const save = useCallback(
+    async (patch: { afterDownload?: boolean; lanes?: number }): Promise<string | null> => {
+      const r = await setPartiesSettings(patch)
       if (!r.ok) return r.error
       apply(r.data)
       return null
     },
     [apply],
   )
-  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan, setAfterDownload }
+  const setAfterDownload = useCallback((on: boolean) => save({ afterDownload: on }), [save])
+  // how many orginfo lanes the NEXT run uses (the plan below is counted again with it)
+  const setLanes = useCallback(
+    async (lanes: number): Promise<string | null> => {
+      const err = await save({ lanes })
+      if (!err) setPlan(null)
+      return err
+    },
+    [save],
+  )
+  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan, setAfterDownload, setLanes }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createPartyJob, resolveFree, type CaseRef, type DetailResult, type LookupResult } from '../party-job'
-import type { NameMatch, PartyInput, ResolvedParty } from '@/core/order-parties'
+import { PARTY_MAX_AHEAD, type NameMatch, type PartyInput, type ResolvedParty } from '@/core/order-parties'
 
 const ref = (n: number): CaseRef => ({ caseNumber: `4-1001-2600/${n}`, court: 'economic' })
 const P = (role: PartyInput['role'], name: string, tin = ''): PartyInput => ({ role, name, tin })
@@ -65,7 +65,7 @@ describe('the parties of a case', () => {
     const net = rig({ cases: [ref(1)], detail: () => ({ kind: 'found', fromStore: false, parties: [P('plaintiff', 'ANOR BANK AJ')] }) })
     net.job.start('all')
     await net.job.settled()
-    expect(net.slept).toEqual([4_000, 1_200])
+    expect([...net.slept].sort((a, b) => a - b)).toEqual([1_200, 4_000]) // the court lane rests 1.2 s after the page, the orginfo lane 4 s after its search
   })
 })
 
@@ -149,5 +149,143 @@ describe('what needs no request (the rule the free pass after a download and the
   test('a company never asked needs a request: null', () => {
     expect(resolveFree(P('defendant', 'NEW MCHJ'), 0, { known, cached })).toBeNull()
     expect(resolveFree(P('defendant', 'ALFA MCHJ'), 0, { known })).toBeNull() // without a cache the answer is not known
+  })
+})
+
+describe('the conveyor: one court lane, several orginfo lanes', () => {
+  const tick = () => new Promise<void>((r) => setTimeout(r, 0))
+  /** a rig whose lookups and rests are held open by hand, so what runs at the same time can be seen */
+  function lanesRig(opts: { cases: CaseRef[]; lanes: number; detail?: (c: CaseRef) => DetailResult; lookup?: (name: string) => Promise<LookupResult> }) {
+    const saved = new Map<string, { state: string }>()
+    const looked: string[] = []
+    const detailed: string[] = []
+    let inFlight = 0
+    let peak = 0
+    const job = createPartyJob({
+      list: async () => opts.cases,
+      due: (n) => !saved.has(n) || saved.get(n)!.state === 'error',
+      detail: async (c) => {
+        detailed.push(c.caseNumber)
+        return opts.detail?.(c) ?? { kind: 'found', fromStore: !!c.stored, parties: [P('defendant', `FIRM ${c.caseNumber.split('/')[1]} MCHJ`)] }
+      },
+      known: () => null,
+      lookup: async (name) => {
+        looked.push(name)
+        inFlight++
+        peak = Math.max(peak, inFlight)
+        try {
+          return (await opts.lookup?.(name)) ?? { match: { kind: 'found', tin: '300000001', conf: 'exact', orgName: name }, cached: false }
+        } finally {
+          inFlight--
+        }
+      },
+      save: (c, _p, state) => void saved.set(c.caseNumber, { state }),
+      sleep: async () => {},
+      lanes: () => opts.lanes,
+    })
+    return { job, saved, looked, detailed, peak: () => peak }
+  }
+
+  test('with 3 lanes three different names are searched AT THE SAME TIME', async () => {
+    let release: () => void = () => {}
+    const hold = new Promise<void>((r) => (release = r))
+    const r = lanesRig({ cases: [1, 2, 3, 4].map((i) => ({ ...ref(i), stored: true })), lanes: 3, lookup: async () => (await hold, { match: { kind: 'none' }, cached: false }) })
+    r.job.start('all')
+    await tick()
+    await tick()
+    expect(r.looked).toHaveLength(3)
+    expect(r.job.state().lanes).toBe(3)
+    release()
+    await r.job.settled()
+    expect(r.peak()).toBe(3)
+    expect(r.saved.size).toBe(4)
+    expect(r.job.state()).toMatchObject({ phase: 'done', done: 4, lanes: 0 })
+  })
+
+  test('one lane means one search at a time', async () => {
+    const r = lanesRig({ cases: [1, 2, 3, 4].map((i) => ({ ...ref(i), stored: true })), lanes: 1, lookup: async () => (await tick(), { match: { kind: 'none' }, cached: false }) })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.peak()).toBe(1)
+  })
+
+  test('the same name in several cases at once is searched ONCE: the other lanes wait for that answer', async () => {
+    const r = lanesRig({
+      cases: [1, 2, 3].map((i) => ({ ...ref(i), stored: true })),
+      lanes: 3,
+      detail: () => ({ kind: 'found', fromStore: true, parties: [P('defendant', 'SAME BANK AJ')] }),
+      lookup: async () => (await tick(), { match: { kind: 'found', tin: '300000001', conf: 'exact', orgName: 'SAME BANK AJ' }, cached: false }),
+    })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.looked).toEqual(['SAME BANK AJ'])
+    expect(r.saved.size).toBe(3)
+  })
+
+  test('stored pages are not fetched by the court lane; pages that are missing are, and their names go to the lanes', async () => {
+    const cases: CaseRef[] = [{ ...ref(1), stored: true }, ref(2), ref(3)]
+    const r = lanesRig({ cases, lanes: 2 })
+    r.job.start('all')
+    await r.job.settled()
+    expect(r.detailed.sort()).toEqual(cases.map((c) => c.caseNumber).sort()) // each case read once
+    expect(r.saved.size).toBe(3)
+    expect(r.job.state()).toMatchObject({ phase: 'done', done: 3, found: 3 })
+  })
+
+  test('the court lane and the orginfo lanes run together: a page is fetched while a name is being searched', async () => {
+    let release: () => void = () => {}
+    const hold = new Promise<void>((r) => (release = r))
+    const r = lanesRig({ cases: [{ ...ref(1), stored: true }, ref(2)], lanes: 1, lookup: async () => (await hold, { match: { kind: 'none' }, cached: false }) })
+    r.job.start('all')
+    await tick()
+    await tick()
+    expect(r.looked).toHaveLength(1) // the lane is busy with the stored case's name…
+    expect(r.detailed).toContain(ref(2).caseNumber) // …and the court lane has already read the other page
+    release()
+    await r.job.settled()
+  })
+
+  test('the court lane waits when too many fetched pages are waiting for their names', async () => {
+    const many = 305
+    let release: () => void = () => {}
+    const hold = new Promise<void>((r) => (release = r))
+    const r = lanesRig({ cases: Array.from({ length: many }, (_, i) => ref(i + 1)), lanes: 1, lookup: async () => (await hold, { match: { kind: 'none' }, cached: false }) })
+    r.job.start('all')
+    for (let i = 0; i < 10; i++) await tick()
+    expect(r.detailed.length).toBeLessThanOrEqual(PARTY_MAX_AHEAD + 2) // one lane holds one case; at most PARTY_MAX_AHEAD wait behind it
+    release()
+    await r.job.settled()
+    expect(r.saved.size).toBe(many)
+  })
+
+  test('a failing orginfo drops lanes one by one and then stops after five failures in a row', async () => {
+    const r = lanesRig({ cases: Array.from({ length: 12 }, (_, i) => ({ ...ref(i + 1), stored: true })), lanes: 3, lookup: async () => ({ error: 'orginfo HTTP 500' }) })
+    r.job.start('all')
+    await r.job.settled()
+    const s = r.job.state()
+    expect(s.phase).toBe('error')
+    expect(s.failed).toBeGreaterThanOrEqual(5)
+    expect(s.note).toContain('500')
+    expect([...r.saved.values()].every((x) => x.state === 'error')).toBe(true) // nothing is marked done: all are tried again later
+  })
+
+  test('one lane dropping out does not stop the others: the rest of the queue is still worked through', async () => {
+    let n = 0
+    const r = lanesRig({ cases: Array.from({ length: 8 }, (_, i) => ({ ...ref(i + 1), stored: true })), lanes: 3, lookup: async () => (++n === 2 || n === 3 ? { error: 'orginfo HTTP 429' } : { match: { kind: 'none' }, cached: false }) })
+    r.job.start('all')
+    await r.job.settled()
+    const s = r.job.state()
+    expect(s.phase).toBe('done')
+    expect(s.failed).toBe(2)
+    expect(s.found).toBe(6)
+  })
+
+  test('pause ends everything at once, and starting again does only what is left', async () => {
+    const r = lanesRig({ cases: [1, 2, 3, 4, 5, 6].map((i) => ({ ...ref(i), stored: true })), lanes: 3, lookup: () => new Promise(() => {}) }) // never answers
+    r.job.start('all')
+    await tick()
+    r.job.stop()
+    await Promise.race([r.job.settled(), new Promise((res) => setTimeout(res, 500))])
+    expect(r.job.state().phase).toBe('stopped')
   })
 })

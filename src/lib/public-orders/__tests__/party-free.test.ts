@@ -59,10 +59,12 @@ describe('the plan over the real database', () => {
 
 describe('the switch', () => {
   test('is off until ticked, is remembered, and a damaged file is off', () => {
-    expect(readPartySettings()).toEqual({ afterDownload: false })
-    writePartySettings({ afterDownload: true })
-    expect(readPartySettings()).toEqual({ afterDownload: true })
+    expect(readPartySettings()).toEqual({ afterDownload: false, lanes: 3 })
+    writePartySettings({ afterDownload: true, lanes: 5 })
+    expect(readPartySettings()).toEqual({ afterDownload: true, lanes: 5 })
+    writePartySettings({ afterDownload: true, lanes: 99 }) // out of range: clamped
+    expect(readPartySettings().lanes).toBe(6)
     fs.writeFileSync(path.join(DIR, 'orders', 'parties-settings.json'), '{not json')
-    expect(readPartySettings()).toEqual({ afterDownload: false })
+    expect(readPartySettings()).toEqual({ afterDownload: false, lanes: 3 })
   })
 })

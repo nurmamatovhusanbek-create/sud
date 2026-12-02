@@ -10,7 +10,7 @@ import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { usePartiesJob } from '@/hooks/use-parties-job'
-import { PARTY_CASE_GAP_MS, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
+import { PARTY_CASE_GAP_MS, PARTY_LANES, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
 const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
@@ -26,7 +26,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const stats = job.view?.stats
   const busy = !!job.running
   const left = st && st.phase === 'running' ? Math.max(0, st.total - st.done) : 0
-  const mins = Math.ceil((left * (PARTY_CASE_GAP_MS + 1500)) / 60000)
+  const mins = Math.ceil((left * (PARTY_CASE_GAP_MS + 1500)) / 60000 / Math.max(1, st?.lanes ?? 1))
 
   const go = async () => {
     const err = await job.start(scope)
@@ -90,6 +90,25 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             )}
           </div>
         )}
+        <label className="faint ofs-hint" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <span style={{ width: 120 }}>
+            <SelectField
+              size="sm"
+              ariaLabel="orginfo yoʻllari"
+              value={String(job.view?.settings.lanes ?? PARTY_LANES.default)}
+              onChange={(v) => void job.setLanes(Number(v)).then((err) => err && toast.error(err))}
+            >
+              {Array.from({ length: PARTY_LANES.max }, (_, i) => i + 1).map((k) => (
+                <option key={k} value={k}>
+                  {k} ta yoʻl
+                </option>
+              ))}
+            </SelectField>
+          </span>
+          <span>
+            Orginfo qidiruvi bir vaqtda nechta yoʻldan: sud sahifalarini bitta yoʻl oʻqiydi (1,2 soniyada bittadan), nomlarni shuncha yoʻl qidiradi (har biri 4 soniya dam bilan); ishchilar navbat bilan almashadi. Sayt xato bersa, yoʻl kamayadi. Keyingi boshlashda kuchga kiradi.
+          </span>
+        </label>
         <label className="faint ofs-hint" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
           <input
             type="checkbox"
@@ -103,7 +122,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
         </label>
         {st && st.phase !== 'idle' && (
           <div className="ofs-note" role="status">
-            {st.phase === 'running' ? 'Oʻqilmoqda' : st.phase === 'stopped' ? 'Pauzada' : st.phase === 'error' ? 'Xato' : 'Tugadi'}: {n(st.done)} / {n(st.total)} ish
+            {st.phase === 'running' ? `Oʻqilmoqda${st.lanes > 1 ? ` (${st.lanes} yoʻl)` : ''}` : st.phase === 'stopped' ? 'Pauzada' : st.phase === 'error' ? 'Xato' : 'Tugadi'}: {n(st.done)} / {n(st.total)} ish
             {st.phase === 'running' && left > 0 ? ` · taxminan ${mins < 90 ? `${mins} daqiqa` : `${Math.round(mins / 6) / 10} soat`} qoldi` : ''} · tomonlar {n(st.parties)} · STIR bilan {n(st.withTin)} · tasdiqlanmagan {n(st.unconfirmed)}
             {st.absent ? ` · sudda sahifasi yoʻq ${n(st.absent)}` : ''}
             {st.failed ? ` · xato ${n(st.failed)}` : ''}

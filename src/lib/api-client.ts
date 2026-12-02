@@ -651,7 +651,7 @@ async function partiesCall(init?: RequestInit): Promise<ApiResult<PartiesView>> 
   try {
     const res = await fetch('/api/public-orders/parties-job', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
     const json = await res.json().catch(() => null)
-    if (json?.ok === true && json.data?.state && typeof json.data.state.phase === 'string' && json.data.stats && typeof json.data.stats.cases === 'number' && json.data.settings && typeof json.data.settings.afterDownload === 'boolean') return { ok: true, data: json.data as PartiesView }
+    if (json?.ok === true && json.data?.state && typeof json.data.state.phase === 'string' && json.data.stats && typeof json.data.stats.cases === 'number' && json.data.settings && typeof json.data.settings.afterDownload === 'boolean' && typeof json.data.settings.lanes === 'number') return { ok: true, data: json.data as PartiesView }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
   } catch {
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
@@ -677,7 +677,7 @@ export async function getPartiesPlan(scope: 'downloaded' | 'all'): Promise<ApiRe
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
   }
 }
-export const setPartiesSettings = (afterDownload: boolean) => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'settings', afterDownload }) })
+export const setPartiesSettings = (patch: { afterDownload?: boolean; lanes?: number }) => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'settings', ...patch }) })
 export const getPartiesJob = () => partiesCall()
 export const startPartiesJob = (scope: 'downloaded' | 'all') => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'start', scope }) })
 export const stopPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })

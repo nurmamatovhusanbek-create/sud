@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
+import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -159,7 +159,18 @@ describe('the plan: what a run costs, and which cases go first', () => {
     expect(plan.seconds).toBe(estimateSeconds({ fetch: 4, names: 2, fetchNames: 4 }))
     expect(plan.secondsMin).toBe(estimateSeconds({ fetch: 4, names: 2, fetchNames: 0 })) // the lower bound: the pages and the names already known, none of the guessed ones
     expect(plan.secondsMin).toBeLessThan(plan.seconds)
-    expect(plan.seconds).toBe(Math.round(4 * SECONDS_PER_CASE_PAGE + 6 * SECONDS_PER_ORGINFO_NAME))
+    // the court lane and the orginfo lane work at the same time: the slower one sets the time (one lane: 6 names, 4 pages)
+    expect(plan.seconds).toBe(Math.round(Math.max(4 * SECONDS_PER_CASE_PAGE, 6 * SECONDS_PER_ORGINFO_NAME)))
+  })
+  test('more orginfo lanes cut the name time, never the court time', () => {
+    const p = { fetch: 100, names: 300, fetchNames: 0 }
+    expect(estimateSeconds(p, 1)).toBe(Math.round(300 * SECONDS_PER_ORGINFO_NAME))
+    expect(estimateSeconds(p, 3)).toBe(Math.round((300 * SECONDS_PER_ORGINFO_NAME) / 3))
+    expect(estimateSeconds(p, 6)).toBe(Math.round(Math.max(100 * SECONDS_PER_CASE_PAGE, (300 * SECONDS_PER_ORGINFO_NAME) / 6))) // the pages are now the slower side
+    expect(estimateSeconds(p, 99)).toBe(estimateSeconds(p, 6)) // the lanes are clamped to the limit
+    expect(clampLanes(0)).toBe(1)
+    expect(clampLanes('x')).toBe(3)
+    expect(clampLanes(4.4)).toBe(4)
   })
   test('with nothing stored to learn from, 0.6 names per fetched case; no cases, no time', () => {
     expect(planOf([{ caseNumber: 'f', parties: null }, { caseNumber: 'g', parties: null }], free).plan.fetchNames).toBe(1)

@@ -9,6 +9,7 @@ import { knownTins } from '../watch-store'
 import { listPdfs } from './pdf-store'
 import { createPartyJob, resolveFree, type CaseRef, type LookupResult } from './party-job'
 import { caseState, readName, saveCase, writeName } from './party-store'
+import { readPartySettings } from './party-settings'
 import { allOrders } from './store'
 
 /** The one parties job of this server (on `globalThis`: a route bundle and the presence route must see the same one). */
@@ -72,7 +73,7 @@ export function settleFree(caseNumber: string, court: CaseRef['court']): boolean
 const tick = () => new Promise<void>((r) => setImmediate(r))
 
 /** the cases still to do, counted and put in order of cost (free ones first, then those that only need orginfo, then those whose court page must be fetched) */
-export async function planCases(refs: CaseRef[], due: (caseNumber: string) => boolean): Promise<{ refs: CaseRef[]; plan: PartiesPlan }> {
+export async function planCases(refs: CaseRef[], due: (caseNumber: string) => boolean, lanes = 1): Promise<{ refs: CaseRef[]; plan: PartiesPlan }> {
   const todo = refs.filter((x) => due(x.caseNumber))
   const deps = freeDeps()
   const cases: Array<{ caseNumber: string; parties: PartyInput[] | null }> = []
@@ -83,11 +84,13 @@ export async function planCases(refs: CaseRef[], due: (caseNumber: string) => bo
     cases.push({ caseNumber: r.caseNumber, parties: parties.length ? parties : null })
     if (++n % 500 === 0) await tick() // thousands of stored pages are read one by one: the server keeps answering meanwhile
   }
-  const { order, plan } = planOf(cases, (p) => resolveFree(p, 0, deps) !== null)
-  return { refs: order.map((i) => todo[i]!), plan }
+  const { order, plan } = planOf(cases, (p) => resolveFree(p, 0, deps) !== null, lanes)
+  // `stored`: the page is in the database, so the job hands the case straight to the orginfo lanes (the court lane only reads the pages that are missing)
+  return { refs: order.map((i) => ({ ...todo[i]!, stored: cases[i]!.parties !== null })), plan }
 }
 
-async function lookupName(name: string): Promise<LookupResult> {
+/** `direct`: after a worker failed, the retry may leave from this machine (only with ONE lane: with several, a failure goes to another worker, never to the operator's own address) */
+async function lookupName(name: string, direct: boolean): Promise<LookupResult> {
   const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
   const cached = readName(fold)
   // a company found once is found for good; a name that gave nothing is asked again after two weeks
@@ -98,7 +101,7 @@ async function lookupName(name: string): Promise<LookupResult> {
     const terms = searchTerms(name)
     for (const [i, term] of terms.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
-      const hits = (await searchOrganizations(term)).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
+      const hits = (await searchOrganizations(term, { direct })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchOrginfo(name, hits)
       // another spelling of the query is tried only when orginfo found NOTHING at all: it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
       if (hits.length > 0) {
@@ -110,7 +113,7 @@ async function lookupName(name: string): Promise<LookupResult> {
     const brand = match.kind === 'none' && !found ? brandTerm(name) : null
     if (brand) {
       await new Promise((r) => setTimeout(r, 2_000))
-      const hits = (await searchOrganizations(brand)).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
+      const hits = (await searchOrganizations(brand, { direct })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchBrand(name, hits)
     }
     writeName(fold, {
@@ -154,7 +157,7 @@ export function dueCase(caseNumber: string): boolean {
 
 /** what a run of this scope would cost, counted now (a local read: no site is asked) */
 export async function partiesPlan(scope: 'downloaded' | 'all'): Promise<PartiesPlan> {
-  return (await planCases(await listCases(scope), dueCase)).plan
+  return (await planCases(await listCases(scope), dueCase, readPartySettings().lanes)).plan
 }
 
 export const partyJob = (): Job =>
@@ -174,7 +177,8 @@ export const partyJob = (): Job =>
       return r.kind === 'absent' ? { kind: 'absent' } : { kind: 'error', message: r.message }
     },
     known: (name) => knownCompanies().find((k) => samePartyName(name, k.name))?.tin ?? null,
-    lookup: (name) => lookupName(name),
+    lookup: (name) => lookupName(name, readPartySettings().lanes <= 1),
+    lanes: () => readPartySettings().lanes,
     save: (c, parties, state, note) => saveCase(c.caseNumber, c.court, parties, state, note),
   }))
 
