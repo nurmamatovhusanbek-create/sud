@@ -47,6 +47,11 @@ const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, remove
 /** a quota that is back later than this is not waited for (the daily quota is back at Pacific midnight: at most a day away) */
 export const MAX_QUOTA_WAIT_MS = 26 * 60 * 60 * 1000
 const QUOTA = /VLM kvotasi tugagan/
+/** the site itself is down for a while (a gateway answers instead of the site): not about the order, and every try burns a solved captcha. A firewall block («Web Page Blocked», attack_ID) is NOT this: it has its own rest. */
+const OUTAGE = /HTTP 50[234]\b|Bad Gateway|Service Unavailable|Gateway Time-?out/i
+const BLOCKED = /Web Page Blocked|attack_ID|firewall|WAF/i
+/** how long the job waits, one step per try, when the site is down (the second failure in a row starts it); after the last step it stops like any other repeated failure */
+export const OUTAGE_STEPS_MS = [2, 5, 10, 15, 15, 15].map((m) => m * 60_000)
 const hhmm = (t: number): string => new Date(t).toLocaleTimeString('uz', { hour: '2-digit', minute: '2-digit' })
 
 export const MAX_JOB = 5000
@@ -70,6 +75,7 @@ export function createDownloadJob(deps: JobDeps) {
   async function run(ids: string[], until: number): Promise<void> {
     let refusedInARow = 0
     let sameFailure = { message: '', n: 0 }
+    const outage = { n: 0, step: 0 } // site-down failures in a row, and how many waits were spent on them
     for (let i = 0; i < ids.length; i++) {
       if (stopFlag) {
         st.phase = 'stopped'
@@ -100,6 +106,8 @@ export function createDownloadJob(deps: JobDeps) {
         }
         refusedInARow = 0
         sameFailure = { message: '', n: 0 }
+        outage.n = 0
+        outage.step = 0
         if (!r.saved) {
           st.note = `PDF olindi, lekin kompyuterga saqlanmadi: ${r.saveError || 'sababi nomaʼlum'}. Yuklash toʻxtatildi.`
           break
@@ -162,6 +170,37 @@ export function createDownloadJob(deps: JobDeps) {
             continue
           }
           bad('other', message)
+          // the SITE is down (502 / 503 / 504): the second one in a row makes the job WAIT (2, 5, 10, 15 … minutes) and try the same order again, instead of burning a solved captcha on
+          // every order and stopping after three; a timed run that would end first stops and tells the schedule when to go on. After the last wait it stops as before.
+          if (OUTAGE.test(message) && !BLOCKED.test(message)) {
+            outage.n++
+            if (outage.n >= 2 && outage.step < OUTAGE_STEPS_MS.length) {
+              const ms = OUTAGE_STEPS_MS[outage.step++]!
+              const back = now() + ms
+              st.problems.pop() // this order is tried again: it is not a problem yet
+              if (until && back >= until) {
+                st.resumeAt = back
+                st.deferred = ids.length - i
+                st.note = `Sayt vaqtincha ishlamayapti (HTTP 502/503/504): ${hhmm(back)} dan keyin davom etadi`
+                break
+              }
+              st.resumeAt = back
+              st.note = `Sayt vaqtincha ishlamayapti (HTTP 502/503/504): ${Math.round(ms / 60_000)} daqiqadan keyin (${hhmm(back)}) shu qarordan qayta uriniladi. Toʻxtatish uchun «Toʻxtatish» ni bosing`
+              console.log(`[orders-download] ${st.note}`)
+              const sleep = deps.sleep ?? ((w: number) => new Promise<void>((r) => setTimeout(r, w)))
+              while (!stopFlag && now() < back) await sleep(Math.min(5_000, Math.max(1, back - now())))
+              st.resumeAt = 0
+              st.note = ''
+              if (stopFlag) {
+                st.phase = 'stopped'
+                break
+              }
+              i-- // the same order again
+              continue
+            }
+          } else {
+            outage.n = 0
+          }
           if (READER_MISSED_RE.test(message)) {
             // the local reader could not solve this order's captcha and every model is out: the order is saved as «to try later» (the report lists it; the schedule leaves it out for
             // a while) and the job goes on with the NEXT order, which may get a picture the reader can read. This is not the site's fault and not the same failure for every order.

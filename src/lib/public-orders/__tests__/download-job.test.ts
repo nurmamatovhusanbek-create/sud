@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { ManualDownloadRequired, NotPdfError, type OrderPdf } from '../order-pdf'
 
 mock.module('server-only', () => ({}))
-const { createDownloadJob } = await import('../download-job')
+const { createDownloadJob, OUTAGE_STEPS_MS } = await import('../download-job')
 
 const ID = (n: number) => `0000000${n}-1111-2222-3333-444444444444`
 const ok: OrderPdf = { saved: true, bytes: new Uint8Array(), filename: null, cached: false }
@@ -378,3 +378,94 @@ describe('the local reader could not solve a captcha while every model is out', 
   })
 })
 
+
+describe('the site itself is down (HTTP 502 / 503 / 504)', () => {
+  const gateway = (code = 502): never => {
+    throw new Error(`public.sud.uz file: HTTP ${code} (bu kompyuter) <html><head><title>${code} Bad Gateway</title></head></html>`)
+  }
+  function rigOutage(behaviour: (id: string, n: number) => OrderPdf) {
+    let t = 1_000_000
+    const slept: number[] = []
+    const calls: string[] = []
+    const job = createDownloadJob({
+      load: async (id) => {
+        calls.push(id)
+        return behaviour(id, calls.length)
+      },
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      sleep: async (ms) => {
+        slept.push(ms)
+        t += ms
+      },
+      now: () => t,
+    })
+    return { job, slept, calls, clock: () => t, t0: 1_000_000 }
+  }
+  test('the SECOND failure in a row makes it wait and try THAT order again: the first one stays listed for a later run', async () => {
+    const r = rigOutage((_id, n) => (n <= 2 ? gateway() : ok))
+    r.job.start([ID(1), ID(2), ID(3)])
+    await r.job.settled()
+    expect(r.calls).toEqual([ID(1), ID(2), ID(2), ID(3)])
+    const st = r.job.state()
+    expect(st).toMatchObject({ phase: 'done', ok: 2, deferred: 0, resumeAt: 0, note: '' })
+    expect(st.problems.map((p) => p.pdfId)).toEqual([ID(1)]) // the waited-for order is not a problem; the first, which only failed once, is
+    expect(r.slept.reduce((a, b) => a + b, 0)).toBe(OUTAGE_STEPS_MS[0])
+  })
+  test('the waits grow (2, 5, 10, 15 … minutes) and a success starts them over', async () => {
+    // 1 fails, 2 fails (wait 2), 2 fails again (wait 5), 2 is saved; 3 fails, 4 fails (wait 2 again: the steps started over), 4 is saved
+    const r = rigOutage((_id, n) => (n === 1 || n === 2 || n === 3 || n === 5 || n === 6 ? gateway(n % 2 ? 503 : 504) : ok))
+    r.job.start([ID(1), ID(2), ID(3), ID(4)])
+    await r.job.settled()
+    expect(r.slept.reduce((a, b) => a + b, 0)).toBe(2 * OUTAGE_STEPS_MS[0]! + OUTAGE_STEPS_MS[1]!)
+    expect(r.job.state()).toMatchObject({ phase: 'done', ok: 2 })
+  })
+  test('a firewall block is NOT an outage: it keeps its own handling and nothing waits', async () => {
+    const r = rigOutage(() => {
+      throw new Error('public.sud.uz file: HTTP 500 Web Page Blocked! attack_ID 123')
+    })
+    r.job.start([ID(1), ID(2), ID(3), ID(4)])
+    await r.job.settled()
+    expect(r.slept).toEqual([])
+    expect(r.job.state().resumeAt).toBe(0)
+  })
+  test('after the last wait it stops like before, with the reason', async () => {
+    const r = rigOutage(() => gateway())
+    r.job.start([ID(1), ID(2), ID(3), ID(4)])
+    await r.job.settled()
+    expect(r.slept.length).toBeGreaterThan(0)
+    expect(r.slept.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(OUTAGE_STEPS_MS.reduce((a, b) => a + b, 0))
+    const st = r.job.state()
+    expect(st.phase).not.toBe('running')
+    expect(st.note).toContain('HTTP 502')
+  })
+  test('a TIMED run that would end before the wait is over stops at once and tells the schedule when to go on', async () => {
+    const r = rigOutage(() => gateway())
+    r.job.start([ID(1), ID(2), ID(3)], { until: 1_000_000 + 60_000 })
+    await r.job.settled()
+    expect(r.calls).toEqual([ID(1), ID(2)]) // the second failure starts the wait, which does not fit
+    expect(r.slept).toEqual([])
+    expect(r.job.state().resumeAt).toBe(1_000_000 + OUTAGE_STEPS_MS[0]!)
+    expect(r.job.state().deferred).toBe(2)
+  })
+  test('«stop» ends the wait', async () => {
+    let job: ReturnType<typeof createDownloadJob>
+    let t = 1_000_000
+    job = createDownloadJob({
+      load: async () => gateway(),
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      sleep: async (ms) => {
+        t += ms
+        job.stop()
+      },
+      now: () => t,
+    })
+    job.start([ID(1), ID(2)])
+    await job.settled()
+    expect(job.state().phase).toBe('stopped')
+    expect(job.state().resumeAt).toBe(0)
+  })
+})
