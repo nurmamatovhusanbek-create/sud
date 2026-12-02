@@ -63,6 +63,9 @@ function writeState(s: State): void {
 const rate = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 const recent = (s: State, now: number): number[] => s.refused.filter((t) => now - t < HOUR)
 
+/** can the reader run at all on this computer (the model file and its runtime loaded)? */
+export const readerAvailable = async (): Promise<boolean> => !!(await ocrEngine())
+
 /** The reader's reading of a picture (null when it cannot read it or cannot run). Never throws. */
 export const readLocal = (pngBase64: string): Promise<OcrReading | null> => ocrPredict(pngBase64)
 

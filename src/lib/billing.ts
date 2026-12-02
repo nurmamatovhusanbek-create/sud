@@ -43,7 +43,8 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
-import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readLocal, recordLive, recordShadow } from './captcha-reader'
+import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readLocal, recordLive, recordShadow } from './captcha-reader'
+import { READER_MISSED } from '@/core/captcha-notes'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -372,6 +373,7 @@ export async function getCaptchaToken(
   site: CaptchaSite = BILLING_CAPTCHA,
 ): Promise<string> {
   let why = '' // the last reason an attempt failed: said in the final error, so «after 3 attempts» is never the whole story
+  let readerOnly = false // the model's quota is used up in this request: only the local reader was tried, and when it fails the order is SKIPPED (READER_MISSED), not waited for
   let localRefused = false // the site refused the local reader's answer once in this request: the rest of it goes to the model, never back to the reader
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     // 1. PoW challenge
@@ -459,10 +461,17 @@ export async function getCaptchaToken(
           via = 'local'
           countCaptcha('local_used')
           console.log(`[captcha] local reader: ${local.expr} → answer=${local.answer} (no model call)`)
+        } else if (modelDown && !known && !local && mayAnswerWithoutModel() && (await readerAvailable())) {
+          // the model is out and the reader could not read THIS picture: not a reason to wait for the model; a new picture is asked for
+          readerOnly = true
+          why = 'mahalliy oʻqigich rasmni oʻqiy olmadi'
+          await new Promise((r) => setTimeout(r, 400 + attempt * 150))
+          continue
         } else {
           countCaptcha('model_calls')
           reading = await solveMathImage(analyze.challenge.imageBase64)
         }
+        if (modelDown && via === 'local') readerOnly = true
         const answer = reading.answer
         const solveStart = Date.now()
         const result = await fetchJsonWithRetry<{
@@ -519,6 +528,12 @@ export async function getCaptchaToken(
         if (e instanceof VlmPoolError && e.failures.length > 0 && e.failures.every((f) => f.kind === 'rate_limited')) {
           // the earliest time ANY of them is back, when their answers said so (the daily quota: Pacific midnight)
           const backAt = Math.min(...e.failures.map((f) => f.until ?? Infinity))
+          // the quota was just found out to be used up, but the local reader is still there: a NEW picture is asked for and the reader tries it (the next pass sees the model as down)
+          if (attempt < maxAttempts - 1 && mayAnswerWithoutModel() && (await readerAvailable())) {
+            readerOnly = true
+            why = 'model kvotasi tugagan: mahalliy oʻqigich urinadi'
+            continue
+          }
           const at = new Date(backAt)
           const when = Number.isFinite(backAt) ? ` Eng erta ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')} da (shu kompyuter soati) tiklanadi.` : ''
           throw new Error(`VLM kvotasi tugagan (${e.failures.map((f) => f.id).join(', ')}): Sozlamalar › Captcha da boshqa kalit yoki provayder qoʻshing, yoki kvota tiklanguncha kuting.${when}`)
@@ -536,6 +551,7 @@ export async function getCaptchaToken(
 
     await new Promise((r) => setTimeout(r, 400 + attempt * 150))
   }
+  if (readerOnly) throw new Error(READER_MISSED)
   throw new Error('Failed to obtain captcha token after ' + maxAttempts + ' attempts' + (why ? `: ${why}` : ''))
 }
 

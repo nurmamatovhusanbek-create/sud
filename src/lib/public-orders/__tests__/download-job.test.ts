@@ -357,3 +357,24 @@ describe('the captcha readers\' daily quota is used up', () => {
     expect(r.job.state().resumeAt).toBe(0)
   })
 })
+
+describe('the local reader could not solve a captcha while every model is out', () => {
+  const missed = (): never => {
+    throw new Error('public.sud.uz file: hech bir yoʻl ishlamadi · bu kompyuter: Mahalliy oʻqigich captchani yecha olmadi (model kvotasi tugagan): qaror keyinroq qayta uriniladi')
+  }
+  test('the order is SKIPPED and the job goes on with the next one: a run of misses never stops it, a solved one is downloaded', async () => {
+    const order: string[] = []
+    const r = rig((id) => {
+      order.push(id)
+      return [2, 4, 5, 6].some((n) => id === ID(n)) ? missed() : ok // 1 and 3 and 7 are solved, the others missed (four in a row-ish)
+    })
+    r.job.start([ID(1), ID(2), ID(3), ID(4), ID(5), ID(6), ID(7)])
+    await r.job.settled()
+    expect(order).toEqual([ID(1), ID(2), ID(3), ID(4), ID(5), ID(6), ID(7)]) // every order was tried
+    const st = r.job.state()
+    expect(st).toMatchObject({ phase: 'done', ok: 3, done: 7, deferred: 0, resumeAt: 0 })
+    expect(st.problems).toHaveLength(4) // the four skipped ones are listed, to be tried again later
+    expect(st.problems.every((p) => /Mahalliy oʻqigich/.test(p.message))).toBe(true)
+  })
+})
+

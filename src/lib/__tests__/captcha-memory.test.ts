@@ -29,6 +29,7 @@ let pictures: string[] = [] // base64 of the next challenges, in order
 let truth = new Map<string, number>() // picture → the answer the site accepts
 let modelReply = '7-3'
 let modelCalls = 0
+let modelQuota = false // the model answers 429 «per day» (the quota is used up)
 let served: string | null = null
 const realFetch = globalThis.fetch
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -36,6 +37,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   if (full.startsWith('https://vlm.example.com/')) {
     modelCalls++
+    if (modelQuota) return json(429, { error: { message: 'Quota exceeded for metric: requests PerDay' } })
     return json(200, { choices: [{ message: { content: modelReply } }] })
   }
   const url = WORKERS.reduce((u, w) => (u.startsWith(w) ? u.slice(w.length) : u), full)
@@ -70,6 +72,7 @@ beforeEach(() => {
   truth = new Map()
   modelReply = '7-3'
   modelCalls = 0
+  modelQuota = false
   served = null
 })
 
@@ -213,3 +216,40 @@ describe('the local reader in a token request', () => {
     expect(after.accepted_model).toBe(before.accepted_model + 1)
   })
 })
+
+describe('the model\'s quota is used up and the local reader is all there is', () => {
+  const readable = (name: string, answer: number): string => {
+    const b = fix(name)
+    mem.forget(mem.pictureKey(b)) // an earlier test may have stored it: a memory hit would hide what is tested here
+    truth.set(b, answer)
+    return b
+  }
+  test('the first call finds the quota used up: the reader takes the NEXT picture and the token comes (no waiting for tomorrow)', async () => {
+    const a = readable('2plus6.png', 8)
+    const b = readable('9plus1.png', 10)
+    pictures = [a, b]
+    modelQuota = true
+    const before = mem.captchaStats().accepted_local
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(1) // asked once, found out, never asked again
+    expect(mem.captchaStats().accepted_local).toBe(before + 1)
+  })
+  test('with the model already known to be out, the reader answers at once (even though it has not proven itself) and a refusal sends the next picture to the reader again', async () => {
+    modelQuota = true
+    pictures = [png(20), png(21), png(22)]
+    await getCaptchaToken(3).catch(() => {}) // the first one (pictures the reader cannot read) learns that the model is out
+    const calls = modelCalls
+    const wrong = fix('8minus7-misread.png')
+    truth.set(wrong, 1) // the reader misreads this one: the site refuses it
+    const good = readable('6minus2.png', 4)
+    pictures = [wrong, good]
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(calls) // the model is not asked while it is frozen
+  })
+  test('when the reader cannot read the pictures either, the order gets the «reader missed» note (it is skipped, not waited for)', async () => {
+    modelQuota = true
+    pictures = [png(10), png(11), png(12), png(13)]
+    await expect(getCaptchaToken(3)).rejects.toThrow('Mahalliy oʻqigich captchani yecha olmadi')
+  })
+})
+

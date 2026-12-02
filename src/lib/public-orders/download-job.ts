@@ -1,6 +1,7 @@
 import 'server-only'
 import { isOrderFileId, type DownloadJobState as JobState, type DownloadProblem as Problem, type DownloadProblemKind as ProblemKind } from '@/core/public-orders'
 import { TIME_UP_NOTE } from '@/core/orders-schedule'
+import { READER_MISSED_RE } from '@/core/captcha-notes'
 import type { OrderPdf } from './order-pdf'
 import { ManualDownloadRequired, NotPdfError } from './order-pdf'
 
@@ -159,6 +160,12 @@ export function createDownloadJob(deps: JobDeps) {
             continue
           }
           bad('other', message)
+          if (READER_MISSED_RE.test(message)) {
+            // the local reader could not solve this order's captcha and every model is out: the order is saved as «to try later» (the report lists it; the schedule leaves it out for
+            // a while) and the job goes on with the NEXT order, which may get a picture the reader can read. This is not the site's fault and not the same failure for every order.
+            st.done++
+            continue
+          }
           const key = failureKey(message)
           sameFailure = sameFailure.message === key ? { message: key, n: sameFailure.n + 1 } : { message: key, n: 1 }
           if (sameFailure.n >= MAX_SAME_FAILURE_IN_A_ROW || SYSTEMIC.test(message)) {
