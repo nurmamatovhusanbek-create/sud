@@ -61,8 +61,9 @@ const partyCard = (c) => h('button', { type: 'button', class: 'ccard', on: { cli
   c.name && h('div', { class: 'ccard__id mono muted' }, `STIR ${c.tin}`),
   h('div', { class: 'ccard__figs' },
     h('span', {}, h('b', { class: 'mono' }, num(c.orders)), ' qaror'),
+    h('span', {}, h('b', { class: 'mono' }, num(c.plaintiff)), ' daʼvogar'),
     h('span', {}, h('b', { class: 'mono' }, num(c.defendant)), ' javobgar'),
-    h('span', {}, h('b', { class: 'mono' }, num(c.plaintiff)), ' daʼvogar')))
+    c.third > 0 && h('span', {}, h('b', { class: 'mono' }, num(c.third)), ' uchinchi')))
 
 /** the companies the published orders name as a party (the app's «Tomonlar») that the backup does not scrape: searched on the server (there can be thousands), paged here */
 async function partyPane(route, { signal }) {

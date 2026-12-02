@@ -55,6 +55,7 @@ pub struct Overview {
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PartyStats {
+    /// `plaintiff + defendant + third`: every figure of a company known from the orders counts ORDERS
     pub orders: usize,
     pub plaintiff: usize,
     pub defendant: usize,

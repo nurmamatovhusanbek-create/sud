@@ -106,15 +106,15 @@ function overviewPane(o, years) {
     years.length === 0 && Empty('Kvitansiyalar zaxirada yoʻq.'))
 }
 
-/** the overview of a company known only from the orders: how many orders and cases, in which role, in which courts and years */
+/** the overview of a company known only from the orders: ONLY orders (live cases are the app's): how many, in which role (daʼvogar + javobgar [+ uchinchi shaxs] = the orders), in which courts and years */
 function partyPane(o) {
   const p = o.party
   const courts = Object.entries(o.courts).sort((a, b) => b[1] - a[1])
   return h('div', { class: 'stack' },
-    Card({ title: 'Qarorlardagi oʻrni' }, Kv('Qarorlar', num(p.orders), { raw: true }), Kv('Ishlar', num(o.cases), { raw: true }), Kv('Javobgar', `${num(p.defendant)} ta ish`, { raw: true }), Kv('Daʼvogar', `${num(p.plaintiff)} ta ish`, { raw: true }), p.third > 0 && Kv('Uchinchi shaxs', `${num(p.third)} ta ish`, { raw: true })),
-    courts.length > 0 && Card({ title: 'Sud turlari boʻyicha ishlar' }, Bars(courts.map(([k, v]) => ({ label: COURT[k] || k, value: v })), { format: num })),
-    o.byYear.length > 0 && Card({ title: 'Ishlar roʻyxatga olingan yil' }, Columns(o.byYear.map((y) => ({ label: y.year, a: y.cases })))),
-    h('p', { class: 'muted small hint' }, 'Bu kompaniya kuzatuvda emas: faqat eʼlon qilingan qarorlardagi tomon sifatida maʼlum (ilovaning «Tomonlar» ishi aniqlagan), shuning uchun kvitansiyalari va sud roʻyxati yoʻq.'))
+    Card({ title: 'Qarorlardagi oʻrni' }, Kv('Qarorlar', num(p.orders), { raw: true }), Kv('Daʼvogar', `${num(p.plaintiff)} ta qaror`, { raw: true }), Kv('Javobgar', `${num(p.defendant)} ta qaror`, { raw: true }), p.third > 0 && Kv('Uchinchi shaxs', `${num(p.third)} ta qaror`, { raw: true })),
+    courts.length > 0 && Card({ title: 'Sud turlari boʻyicha qarorlar' }, Bars(courts.map(([k, v]) => ({ label: COURT[k] || k, value: v })), { format: num })),
+    o.byYear.length > 0 && Card({ title: 'Qarorlar yil boʻyicha (ish roʻyxatga olingan yil)' }, Columns(o.byYear.map((y) => ({ label: y.year, a: y.cases })))),
+    h('p', { class: 'muted small hint' }, 'Bu kompaniya kuzatuvda emas: bu yerda faqat eʼlon qilingan qarorlar hisoblanadi.'))
 }
 
 export async function company(route, { signal }) {
@@ -152,6 +152,6 @@ export async function company(route, { signal }) {
   return h('div', { class: 'screen stack' },
     TopBar(),
     Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name, aside: CopyButton(o.tin, 'STIR raqamini') }),
-    Stats(...(party ? [[o.party.orders, 'qaror'], [o.cases, 'ish']] : [[o.cases, 'ish'], [o.bills, 'toʻlov']]).map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
+    Stats(...(party ? [[o.party.orders, 'qaror'], [o.party.plaintiff, 'daʼvogar'], [o.party.defendant, 'javobgar']] : [[o.cases, 'ish'], [o.bills, 'toʻlov']]).map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), ...(party ? [] : [[String(o.byYear.length), 'yil']])),
     tabsHost, paneHost)
 }

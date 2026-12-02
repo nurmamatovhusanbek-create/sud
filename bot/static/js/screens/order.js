@@ -47,12 +47,12 @@ function Action({ label, busy, run }) {
   return h('div', { class: 'stack' }, btn, note)
 }
 
-/** «Tomonlar»: who the plaintiff and the defendant are, with the STIR the app found; «≈» when it rests on a part of the name, «STIR aniqlanmadi» when none could be chosen. Null when the app has not looked at the case. */
+/** «Tomonlar»: who the plaintiff and the defendant are, with the STIR the app found; «≈» when it rests on a part of the name; a party with no STIR is just the name (nothing is said about what is not known). Null when the app has not looked at the case. */
 export function partiesCard(parties) {
   if (!(parties?.length > 0)) return null
   const weak = (p) => ['partial', 'brand', 'liquidated'].includes(p.conf)
   return Card({ title: 'Tomonlar' }, ...parties.map((p) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, p.roleWord),
-    h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono', title: weak(p) ? 'Nomi toʻliq mos emas: taxminiy' : undefined }, `STIR ${p.tin}${weak(p) ? ' ≈' : ''}`) : p.kind !== 'person' && (p.conf === 'ambiguous' || p.conf === 'none') ? h('span', { class: 'kv__sub' }, 'STIR aniqlanmadi') : null))))
+    h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono', title: weak(p) ? 'Nomi toʻliq mos emas: taxminiy' : undefined }, `STIR ${p.tin}${weak(p) ? ' ≈' : ''}`) : null))))
 }
 
 export async function orderScreen(route, { signal }) {

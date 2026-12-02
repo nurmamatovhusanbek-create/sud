@@ -96,7 +96,7 @@ pub fn role_word(r: &str) -> &'static str {
     }
 }
 
-/// «Daʼvogar: X (STIR …) · Javobgar: Y ?»: a name whose STIR could not be chosen carries «?», a person neither
+/// «Daʼvogar: X (STIR …) · Javobgar: Y»: the STIR when one was found («≈» when it rests on a part of the name); a name with none is just the name: nothing is said about what is not known
 pub fn party_line(parties: &[Party], max: usize) -> String {
     let short = |s: &str| -> String { if s.chars().count() > 50 { format!("{}…", s.chars().take(49).collect::<String>()) } else { s.to_string() } };
     let mut bits: Vec<String> = parties
@@ -105,7 +105,7 @@ pub fn party_line(parties: &[Party], max: usize) -> String {
         .map(|p| {
             // a STIR that rests on a weaker claim than the exact name (part of the name, the brand word, a liquidated registration) carries «≈»: never shown as certain
             let weak = matches!(p.conf.as_str(), "partial" | "brand" | "liquidated");
-            let tail = if !p.tin.is_empty() { format!(" (STIR {}{})", p.tin, if weak { " ≈" } else { "" }) } else if p.kind != "person" && (p.conf == "ambiguous" || p.conf == "none") { " ?".to_string() } else { String::new() };
+            let tail = if !p.tin.is_empty() { format!(" (STIR {}{})", p.tin, if weak { " ≈" } else { "" }) } else { String::new() };
             format!("{}: {}{}", role_word(&p.role), esc(&short(&crate::translit::to_latin(&p.name))), tail)
         })
         .collect();
@@ -183,17 +183,15 @@ pub fn year_of(case: &str) -> Option<u32> {
 
 /// cases compare case- and space-insensitively
 /// a company the PUBLISHED ORDERS name as a party (the app's «Tomonlar» job): the Kompaniyalar tab lists them next to the watched companies, so the bot can help with ANY company that
-/// is in a court order, not only the few the app scrapes
+/// is in a court order, not only the few the app scrapes. EVERY figure is a count of ORDERS (live cases are the app's business, not the bot's): `orders` = `plaintiff + defendant + third`,
+/// each order counted once, in the company's role in it (plaintiff first, then defendant, then third party, when a company is on both sides of one order)
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PartyCompany {
     pub tin: String,
     /// the name the courts wrote most often
     pub name: String,
-    /// distinct orders and distinct cases
     pub orders: usize,
-    pub cases: usize,
-    /// distinct cases per role
     pub plaintiff: usize,
     pub defendant: usize,
     pub third: usize,
@@ -204,44 +202,44 @@ pub fn is_sure(conf: &str) -> bool {
     matches!(conf, "exact" | "given" | "known")
 }
 
+/// the company's one role in this order (plaintiff, else defendant, else third party), by a sure STIR; None when the order does not name it
+pub fn role_in(o: &Order, tin: &str) -> Option<&'static str> {
+    let mut role = None;
+    for p in o.parties.iter().filter(|p| p.tin == tin && is_sure(&p.conf)) {
+        match p.role.as_str() {
+            "plaintiff" => return Some("plaintiff"),
+            "defendant" => role = Some("defendant"),
+            _ => role = role.or(Some("third")),
+        }
+    }
+    role
+}
+
 /// every company with a sure STIR among the parties of the orders, the busiest first
 pub fn party_companies(all: &[Order]) -> Vec<PartyCompany> {
     use std::collections::{BTreeMap, BTreeSet};
     #[derive(Default)]
     struct Acc {
         names: BTreeMap<String, usize>,
-        orders: BTreeSet<String>,
-        cases: BTreeSet<String>,
         by_role: [BTreeSet<String>; 3],
     }
     let mut by: BTreeMap<String, Acc> = BTreeMap::new();
     for o in all {
-        let case = norm(&o.case);
-        for p in o.parties.iter().filter(|p| p.kind == "company" && p.tin.len() == 9 && is_sure(&p.conf)) {
-            let a = by.entry(p.tin.clone()).or_default();
-            if !p.name.trim().is_empty() {
+        let tins: BTreeSet<&str> = o.parties.iter().filter(|p| p.kind == "company" && p.tin.len() == 9 && is_sure(&p.conf)).map(|p| p.tin.as_str()).collect();
+        for tin in tins {
+            let Some(role) = role_in(o, tin) else { continue };
+            let a = by.entry(tin.to_string()).or_default();
+            for p in o.parties.iter().filter(|p| p.tin == tin && !p.name.trim().is_empty()) {
                 *a.names.entry(p.name.trim().to_string()).or_default() += 1;
             }
-            a.orders.insert(o.id.clone());
-            a.cases.insert(case.clone());
-            let i = match p.role.as_str() {
-                "plaintiff" => 0,
-                "defendant" => 1,
-                _ => 2,
-            };
-            a.by_role[i].insert(case.clone());
+            a.by_role[match role { "plaintiff" => 0, "defendant" => 1, _ => 2 }].insert(o.id.clone());
         }
     }
     let mut out: Vec<PartyCompany> = by
         .into_iter()
-        .map(|(tin, a)| PartyCompany {
-            name: a.names.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(n, _)| n.clone()).unwrap_or_default(),
-            tin,
-            orders: a.orders.len(),
-            cases: a.cases.len(),
-            plaintiff: a.by_role[0].len(),
-            defendant: a.by_role[1].len(),
-            third: a.by_role[2].len(),
+        .map(|(tin, a)| {
+            let (plaintiff, defendant, third) = (a.by_role[0].len(), a.by_role[1].len(), a.by_role[2].len());
+            PartyCompany { name: a.names.iter().max_by(|x, y| x.1.cmp(y.1).then(y.0.cmp(x.0))).map(|(n, _)| n.clone()).unwrap_or_default(), tin, orders: plaintiff + defendant + third, plaintiff, defendant, third }
         })
         .collect();
     out.sort_by(|a, b| b.orders.cmp(&a.orders).then(a.tin.cmp(&b.tin)));
@@ -618,9 +616,9 @@ mod tests {
         assert!(!Query { q: "ipoteka".into(), ..Query::default() }.matches(&c));
         let v = party_values([&a, &b, &c].into_iter(), 10);
         assert_eq!(v, vec![("202858483".to_string(), "IPOTEKA BANK AJ".to_string(), "202858483".to_string(), 2)], "one entry per company, counted in orders; the person is not offered");
-        // the chat line: roles, the STIR, «?» for an unchosen company, the names in Latin
+        // the chat line: roles, the STIR when there is one, the names in Latin; a name with no STIR is just the name (no «?», nothing is said about what is not known)
         let line = party_line(&[Party { role: "plaintiff".into(), name: "«ИПОТЕКА БАНК» АЖ".into(), tin: "202858483".into(), conf: "exact".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "ULTRA MAX MCHJ".into(), tin: String::new(), conf: "none".into(), kind: "company".into() }, Party { role: "defendant".into(), name: "KARIMOV A.".into(), tin: String::new(), conf: String::new(), kind: "person".into() }], 2);
-        assert!(line.contains("Daʼvogar: ") && line.contains("(STIR 202858483)") && line.contains("Javobgar: ULTRA MAX MCHJ ?") && line.ends_with("+1"), "{line}");
+        assert!(line.contains("Daʼvogar: ") && line.contains("(STIR 202858483)") && line.contains("Javobgar: ULTRA MAX MCHJ") && !line.contains('?') && line.ends_with("+1"), "{line}");
         // a STIR that rests on a weaker claim (part of the name, the brand word, a liquidated registration) is marked «≈», an exact one is not
         for conf in ["partial", "brand", "liquidated"] {
             let weak = party_line(&[Party { role: "defendant".into(), name: "PROKAB TRADE".into(), tin: "300000009".into(), conf: conf.into(), kind: "company".into() }], 2);
@@ -757,5 +755,33 @@ mod tests {
         // a case number with odd characters is made safe too
         x.case = "2-1/2:3*".into();
         assert!(!file_name(&x).contains(['/', ':', '*']));
+    }
+
+    fn order_of(id: &str, case: &str, parties: Vec<Party>) -> Order {
+        Order { id: id.into(), case: case.into(), instance: "FIRST".into(), result: String::new(), court: String::new(), judge: String::new(), category: String::new(), pdf_id: String::new(), pdf_name: String::new(), size: 0, saved: false, court_type: "ECONOMIC".into(), saved_at: 0, parties }
+    }
+    fn party(role: &str, name: &str, tin: &str, conf: &str) -> Party {
+        Party { role: role.into(), name: name.into(), tin: tin.into(), conf: conf.into(), kind: "company".into() }
+    }
+
+    #[test]
+    fn a_company_known_from_the_orders_counts_orders_only_and_the_roles_add_up_to_them() {
+        let bank = |role: &str| party(role, "ANOR BANK AJ", "202858483", "exact");
+        let other = |role: &str| party(role, "ULTRA MAX MCHJ", "300000001", "exact");
+        let all = vec![
+            order_of("1", "2-1-2501/1", vec![bank("plaintiff"), other("defendant")]),
+            order_of("2", "2-1-2501/1", vec![bank("plaintiff"), other("defendant")]), // the same case's second order: counted as an ORDER
+            order_of("3", "2-1-2502/2", vec![other("plaintiff"), bank("defendant")]),
+            order_of("4", "2-1-2503/3", vec![other("plaintiff"), bank("third")]),
+            order_of("5", "2-1-2504/4", vec![bank("defendant"), bank("plaintiff"), other("defendant")]), // on both sides of one order: ONE order, as the plaintiff
+            order_of("6", "2-1-2505/5", vec![party("defendant", "WEAK MCHJ", "202858483", "partial")]), // a weak match is never this company
+        ];
+        let l = party_companies(&all);
+        let c = l.iter().find(|c| c.tin == "202858483").unwrap();
+        assert_eq!((c.orders, c.plaintiff, c.defendant, c.third), (5, 3, 1, 1));
+        assert_eq!(c.orders, c.plaintiff + c.defendant + c.third);
+        for c in &l {
+            assert_eq!(c.orders, c.plaintiff + c.defendant + c.third, "{c:?}");
+        }
     }
 }

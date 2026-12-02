@@ -175,27 +175,23 @@ impl Shared {
         (list.len(), list.into_iter().skip(offset).take(limit).collect())
     }
 
-    /// The dashboard of a company the backup does not scrape but the orders name as a party: its orders and cases per role, the court types and registration years of its cases.
+    /// The dashboard of a company the backup does not scrape but the orders name as a party: ONLY what the orders say (live cases belong to the app): its orders, in which role, in which
+    /// court types and in which years (of the case's registration). `cases` and `by_year[].cases` carry ORDER counts here.
     async fn party_overview(&self, tin: &str) -> AppResult<Overview> {
         let none = || AppError::NotFound("Bunday kompaniya zaxirada yoʻq".into());
         let all = self.orders_all().await?;
         let pc = orders::party_companies(&all).into_iter().find(|c| c.tin == tin).ok_or_else(none)?;
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut per_year: BTreeMap<u32, usize> = BTreeMap::new();
-        let mut seen = std::collections::HashSet::new();
-        for o in all.iter().filter(|o| o.parties.iter().any(|p| p.tin == tin && orders::is_sure(&p.conf))) {
-            let case = orders::norm(&o.case);
-            if !seen.insert(case.clone()) {
-                continue;
-            }
+        for o in all.iter().filter(|o| orders::role_in(o, tin).is_some()) {
             *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
-            if let Some(yy) = orders::year_of(&case) {
+            if let Some(yy) = orders::year_of(&orders::norm(&o.case)) {
                 *per_year.entry(2000 + yy).or_default() += 1;
             }
         }
-        let by_year = per_year.into_iter().map(|(year, cases)| YearCount { year, cases, bills: 0 }).collect();
+        let by_year = per_year.into_iter().map(|(year, n)| YearCount { year, cases: n, bills: 0 }).collect();
         let company = Company { tin: tin.to_string(), name: pc.name.clone(), ..Default::default() };
-        Ok(Overview { company, cases: pc.cases, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }) })
+        Ok(Overview { company, cases: pc.orders, courts, by_year, party: Some(PartyStats { orders: pc.orders, plaintiff: pc.plaintiff, defendant: pc.defendant, third: pc.third }) })
     }
 
     /// the search box: a STIR (company), a bill number or a case number, by prefix
@@ -490,7 +486,7 @@ impl Shared {
         if !tin.is_empty() {
             let mut cases = sets.iter().find(|(t, _, _)| t == tin).map(|(_, _, cs)| cs.clone()).unwrap_or_default();
             // and the cases where the company is only a PARTY (the app's «Tomonlar», a sure STIR): typically the defendant, in none of its lists
-            for o in all.iter().filter(|o| o.parties.iter().any(|p| p.tin == tin && orders::is_sure(&p.conf))) {
+            for o in all.iter().filter(|o| orders::role_in(o, tin).is_some()) {
                 cases.insert(orders::norm(&o.case));
             }
             q.cases = Some(cases);

@@ -1340,7 +1340,9 @@ mod orders {
         let (_, j) = get(&sh, "/api/party-companies", Some(&me)).await;
         assert_eq!(j["total"], 1, "{j}");
         let c = &j["rows"][0];
-        assert_eq!((c["tin"].as_str(), c["orders"].as_u64(), c["cases"].as_u64(), c["plaintiff"].as_u64(), c["defendant"].as_u64()), (Some("202858483"), Some(3), Some(1), Some(1), Some(0)), "{c}");
+        // EVERY figure counts ORDERS (live cases are the app's): the three orders of the case, all as plaintiff, and orders = plaintiff + defendant + third
+        assert_eq!((c["tin"].as_str(), c["orders"].as_u64(), c["plaintiff"].as_u64(), c["defendant"].as_u64(), c["third"].as_u64()), (Some("202858483"), Some(3), Some(3), Some(0), Some(0)), "{c}");
+        assert!(c.get("cases").is_none(), "{c}");
         assert_eq!(get(&sh, "/api/party-companies?q=ipoteka", Some(&me)).await.1["total"], 1);
         assert_eq!(get(&sh, "/api/party-companies?q=Ипотека+банк", Some(&me)).await.1["total"], 1);
         assert_eq!(get(&sh, "/api/party-companies?q=2028", Some(&me)).await.1["total"], 1);
@@ -1350,9 +1352,8 @@ mod orders {
         // the company opens: its figures per role, its court types and years, no bills
         let (st, o) = get(&sh, "/api/overview?tin=202858483", Some(&me)).await;
         assert_eq!(st, StatusCode::OK, "{o}");
-        assert_eq!(o["overview"]["party"], json!({ "orders": 3, "plaintiff": 1, "defendant": 0, "third": 0 }));
-        assert_eq!(o["overview"]["cases"], 1);
-        assert_eq!(o["overview"]["courts"]["economic"], 1);
+        assert_eq!(o["overview"]["party"], json!({ "orders": 3, "plaintiff": 3, "defendant": 0, "third": 0 }));
+        assert_eq!(o["overview"]["courts"].as_object().unwrap().values().map(|v| v.as_u64().unwrap()).sum::<u64>(), 3, "the court types add up to the orders");
         assert_eq!(o["overview"]["bills"], 0);
         // …a company nobody names is still «not in the backup»
         assert_eq!(get(&sh, "/api/overview?tin=111111111", Some(&me)).await.0, StatusCode::NOT_FOUND);
