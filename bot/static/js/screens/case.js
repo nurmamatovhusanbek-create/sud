@@ -1,5 +1,4 @@
 import { h } from '../ui/h.js'
-import { icon } from '../ui/icons.js'
 import { Button, Callout, Card, Hero, Kv, List, Parties, Row, SectionLabel, Tabs, Timeline } from '../ui/components.js'
 import { BillStatus, billWord, CourtStatus, courtStatusOf, OutcomePill } from '../ui/status.js'
 import { outcomeOf } from '../core/outcome.js'
@@ -7,7 +6,7 @@ import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
 import { dmy, dmyKey, has, money, todayKey } from '../core/format.js'
 import { d } from '../core/text.js'
-import { companyTitle, courtName, ROLE, TopBar } from './common.js'
+import { CopyButton, companyTitle, courtName, ROLE, TopBar } from './common.js'
 import { orderRow } from './orders.js'
 import { partiesCard } from './order.js'
 
@@ -61,7 +60,7 @@ function ordersOnlyScreen(num, found) {
   const parties = found.rows.find((o) => o.parties?.length > 0)?.parties
   return h('div', { class: 'screen stack' },
     TopBar(),
-    Hero({ caption: `${courtName(first.courtType)} ish`, id: num }),
+    Hero({ caption: `${courtName(first.courtType)} ish`, id: num, aside: CopyButton(num, 'Ish raqamini') }),
     Card({}, h('p', { class: 'muted small' }, 'Bu ish hech bir kuzatuvdagi kompaniyaning roʻyxatida yoʻq: faqat eʼlon qilingan qarorlari orqali maʼlum, shuning uchun batafsil maʼlumot (holat, majlislar) zaxirada yoʻq.')),
     partiesCard(parties),
     SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false }))))
@@ -86,17 +85,7 @@ export async function caseScreen(route, { signal }) {
   const status = g?.caseStatus || row?.caseStatus
   const bills = c.bills || []
   const total = bills.reduce((a, b) => a + (Number(b.amount) || 0), 0)
-  // a copy icon; after a copy two ticks for five seconds, then the icon again
-  const copy = h('button', { type: 'button', class: 'iconbtn copybtn', 'aria-label': 'Ish raqamini nusxalash' }, icon('copy', 20))
-  let reset = 0
-  copy.addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(c.num) } catch { return /* not allowed here: nothing was copied, so no tick */ }
-    copy.replaceChildren(icon('checks', 20))
-    copy.setAttribute('aria-label', 'Nusxalandi')
-    copy.dataset.done = '1'
-    clearTimeout(reset)
-    reset = setTimeout(() => { copy.replaceChildren(icon('copy', 20)); copy.setAttribute('aria-label', 'Ish raqamini nusxalash'); delete copy.dataset.done }, 5000)
-  })
+  const copy = CopyButton(c.num, 'Ish raqamini')
   const next = nextHearing(detail, row)
   const side = g || row
   const instances = ORDER.filter((k) => detail[KEYS[k]] && typeof detail[KEYS[k]] === 'object')

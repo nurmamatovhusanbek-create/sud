@@ -7,7 +7,7 @@ import { go, remember } from '../core/router.js'
 import { pageSize, setPageSize } from '../core/page-size.js'
 import { compact, dmy, has, money, num } from '../core/format.js'
 import { d } from '../core/text.js'
-import { COURT, companyTitle, courtName, TopBar } from './common.js'
+import { COURT, CopyButton, companyTitle, courtName, TopBar } from './common.js'
 import { ordersTab } from './orders.js'
 import { hearingsTab } from './hearings.js'
 
@@ -139,7 +139,7 @@ export async function company(route, { signal }) {
   draw(tab, route)
   return h('div', { class: 'screen stack' },
     TopBar(),
-    Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name }),
+    Hero({ caption: o.name ? `Kompaniya · STIR ${o.tin}` : 'Kompaniya · STIR', id: companyTitle(o), line: dates, name: !!o.name, aside: CopyButton(o.tin, 'STIR raqamini') }),
     Stats(...[[o.cases, 'ish'], [o.bills, 'toʻlov']].map(([n, word]) => { const [v, unit] = compact(n); return [v, unit ? `${unit} ${word}` : word] }), [String(o.byYear.length), 'yil']),
     tabsHost, paneHost)
 }

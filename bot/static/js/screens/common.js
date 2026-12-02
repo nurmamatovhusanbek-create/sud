@@ -2,6 +2,7 @@
 import { h } from '../ui/h.js'
 import { d } from '../core/text.js'
 import { can } from '../core/me.js'
+import { icon } from '../ui/icons.js'
 
 export const COURT = { civil: 'Fuqarolik', economic: 'Iqtisodiy', administrative: 'Maʼmuriy', criminal: 'Jinoyat' }
 export const courtName = (c) => COURT[c] || c || '—'
@@ -33,3 +34,22 @@ export const companyTitle = (c) => d(c?.name) || c?.tin || ''
 
 /** the company's side of a case */
 export const ROLE = { plaintiff: 'Daʼvogar', defendant: 'Javobgar' }
+
+/**
+ * A copy icon for a number on a detail screen: one press copies `text`; the icon turns into two ticks for five seconds and then is the copy icon again. When copying is not
+ * allowed here (some Telegram clients) nothing is copied, so no tick is shown. One piece for the case, the order, the bill and the company screens.
+ */
+export function CopyButton(text, what) {
+  const label = `${what} nusxalash`
+  const b = h('button', { type: 'button', class: 'iconbtn copybtn', 'aria-label': label }, icon('copy', 20))
+  let reset = 0
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text) } catch { return }
+    b.replaceChildren(icon('checks', 20))
+    b.setAttribute('aria-label', 'Nusxalandi')
+    b.dataset.done = '1'
+    clearTimeout(reset)
+    reset = setTimeout(() => { b.replaceChildren(icon('copy', 20)); b.setAttribute('aria-label', label); delete b.dataset.done }, 5000)
+  })
+  return b
+}
