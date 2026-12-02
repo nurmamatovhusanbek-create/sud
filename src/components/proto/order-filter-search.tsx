@@ -6,7 +6,8 @@
  * Replaces saving a HAR just to get the RECORDS (the list needs no captcha). Nothing starts by itself.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useDismiss } from '@/hooks/use-dismiss'
 import { Loader2, Pause, Play, Search } from 'lucide-react'
 import { SearchSelect } from '@/components/ui-custom/search-select'
 import { SelectField } from '@/components/ui-custom/select-field'
@@ -80,6 +81,9 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   }
   const st = s.state
   const busy = !!s.running
+  const card = useRef<HTMLDetailsElement>(null)
+  // a press elsewhere closes the card, unless a search is going (its progress must stay in view)
+  useDismiss(open, card, () => setOpen(false), { keep: busy, ignoreDialogs: true })
   // every paused, cut-off or capped search keeps its OWN place on the server (per type, instance, court, dates…; even across a restart)
   const saved = st?.saved ?? []
   const here = saved.find((p) => p.key === filterKey(formFilter))
@@ -90,7 +94,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   }
 
   return (
-    <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details ref={card} className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Saytdan filtr boʻyicha olish</summary>
       <div className="ofs-body">
       <p className="faint ofs-hint">

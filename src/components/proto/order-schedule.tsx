@@ -6,7 +6,8 @@
  * The card only asks the server for its state while it is open.
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useDismiss } from '@/hooks/use-dismiss'
 import { Pause, Play, RotateCcw } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
@@ -54,9 +55,12 @@ export function OrderSchedule() {
   const st = view?.state
   const on = !!view?.config.enabled
   const est = estimateSchedule(draft, st?.pending ?? 0)
+  const card = useRef<HTMLDetailsElement>(null)
+  // a press elsewhere closes the card, unless unsaved changes are in it or a run is going
+  useDismiss(open, card, () => setOpen(false), { keep: dirty || st?.phase === 'running', ignoreDialogs: true })
 
   return (
-    <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details ref={card} className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Avtomatik yuklash jadvali{on && st ? ` · ${PHASE_LABEL[st.phase].toLowerCase()}` : ''}</summary>
       <div className="ofs-body">
         <p className="faint ofs-hint">

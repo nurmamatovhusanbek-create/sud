@@ -311,6 +311,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `use-channels.ts` | components/views/telegram-settings.tsx |  |
 | `use-company-orders.ts` | components/sections/company-orders.tsx |  |
 | `use-db-admin.ts` | components/views/db-settings.tsx |  |
+| `use-dismiss.ts` | components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, components/shell/app-shell.tsx, components/ui-custom/search-select.tsx |  |
 | `use-download-job.ts` | components/views/orders-view.tsx |  |
 | `use-download-schedule.ts` | components/proto/order-schedule.tsx |  |
 | `use-filter-search.ts` | components/proto/order-filter-search.tsx |  |

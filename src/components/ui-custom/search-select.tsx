@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Search } from 'lucide-react'
+import { useDismiss } from '@/hooks/use-dismiss'
 import { normalizeQuery } from '@/core/search-text'
 
 export interface SearchOption {
@@ -48,14 +49,9 @@ export function SearchSelect({
   const rows: SearchOption[] = nq ? shown : [{ value: '', label: allLabel }, ...shown]
   const current = options.find((o) => o.value === value)
 
+  useDismiss(open, box, () => setOpen(false))
   useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    input.current?.focus()
-    return () => document.removeEventListener('mousedown', onDown)
+    if (open) input.current?.focus()
   }, [open])
   useEffect(() => setActive(0), [q, open])
 

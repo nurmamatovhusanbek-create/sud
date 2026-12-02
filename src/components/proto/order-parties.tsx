@@ -5,7 +5,8 @@
  * A click starts it (nothing starts by itself); «Pauza» stops at once and starting again goes on from the next case. The card only asks the server while it is open.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useDismiss } from '@/hooks/use-dismiss'
 import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
@@ -25,6 +26,9 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
+  const card = useRef<HTMLDetailsElement>(null)
+  // a press elsewhere closes the card, unless a run is going (its progress must stay in view)
+  useDismiss(open, card, () => setOpen(false), { keep: busy, ignoreDialogs: true })
 
   const go = async () => {
     const err = await job.start(scope)
@@ -32,7 +36,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   }
 
   return (
-    <details className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+    <details ref={card} className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Tomonlar: kim daʼvogar, kim javobgar{st && PHASE[st.phase] ? ` · ${PHASE[st.phase]}` : ''}</summary>
       <div className="ofs-body">
         <p className="faint ofs-hint">

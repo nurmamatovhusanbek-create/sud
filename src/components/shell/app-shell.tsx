@@ -17,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useDismiss } from '@/hooks/use-dismiss'
 import { useTheme } from '@/lib/theme'
 import { useMotion } from '@/lib/motion'
 import { useLook } from '@/lib/look'
@@ -116,15 +117,8 @@ function BellPopover() {
   const alerts = useMemo(() => (hydrated ? computeAlerts() : []), [rv, hydrated])
   const rootRef = useRef<HTMLDivElement>(null)
 
-  // Outside click closes the popover
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('click', close)
-    return () => document.removeEventListener('click', close)
-  }, [open])
+  // a press anywhere else (even on something that stops clicks from bubbling) or Escape closes the popover
+  useDismiss(open, rootRef, () => setOpen(false))
 
   return (
     <div className="bellwrap" ref={rootRef}>
