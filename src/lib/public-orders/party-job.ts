@@ -219,7 +219,7 @@ export function createPartyJob(deps: PartyJobDeps) {
       const todo = all.filter((x) => deps.due(x.caseNumber))
       st.total = todo.length
       if (!todo.length) {
-        st.note = scope === 'downloaded' ? 'Yuklangan qarorlarning hammasi allaqachon koʻrib chiqilgan' : 'Hamma qarorlar allaqachon koʻrib chiqilgan'
+        st.note = scope === 'recheck' ? 'Qayta tekshiriladigan ish qolmadi' : scope === 'downloaded' ? 'Yuklangan qarorlarning hammasi allaqachon koʻrib chiqilgan' : 'Hamma qarorlar allaqachon koʻrib chiqilgan'
         return
       }
       st.lanes = active

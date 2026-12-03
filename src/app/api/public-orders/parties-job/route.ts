@@ -13,7 +13,7 @@ export const runtime = 'nodejs'
  *
  *   GET   → { state, stats }  (the job's state and what the database holds)
  *   POST  { action: 'start', scope: 'downloaded' | 'all' } | { action: 'stop' } (pause: at once, what was done stays) | { action: 'clear' } (dismiss the report)
- *         | { action: 'recheck' } (forgets the names that found nothing or could not be chosen and marks their cases to be looked at again: it asks no site; the person then starts the run. Refused while a run is going)
+ *         | { action: 'recheck' } (the click on «Aniqlanmaganlarni qayta tekshirish»: forgets the names that found nothing or could not be chosen, marks their cases, and STARTS a run over exactly those cases. Refused while a run is going)
  *         | { action: 'settings', afterDownload?: boolean, lanes?: 1..6 } (the person's switches: settle parties after each download and go on with the sites when a run ends; how many orginfo lanes work at once. A field left out stays as it was)
  *
  * Starting is a click (nothing starts by itself). Starting again goes on from the next case: a case looked at is not looked at again.
@@ -32,7 +32,7 @@ export const POST = guard(
     }
     const job = partyJob()
     if (body?.action === 'start') {
-      const r = job.start(body.scope === 'all' ? 'all' : 'downloaded')
+      const r = job.start(body.scope === 'all' ? 'all' : body.scope === 'recheck' ? 'recheck' : 'downloaded')
       return r.ok ? jsonOk(view()) : jsonFail(r.error, 'bad_request', 409)
     }
     if (body?.action === 'stop') {
@@ -49,7 +49,9 @@ export const POST = guard(
     }
     if (body?.action === 'recheck') {
       if (job.state().phase === 'running') return jsonFail('Avval yurishni pauzaga qoʻying, keyin qayta tekshirishni belgilang.', 'bad_request', 409)
-      return jsonOk({ ...view(), recheck: recheckUnconfirmed() })
+      const marked = recheckUnconfirmed()
+      const started = marked.cases > 0 && job.start('recheck').ok
+      return jsonOk({ ...view(), recheck: { ...marked, started } })
     }
     if (body?.action === 'clear') {
       job.clear()

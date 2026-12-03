@@ -719,7 +719,7 @@ export async function getPartiesPlan(scope: 'downloaded' | 'all'): Promise<ApiRe
 export const setPartiesSettings = (patch: { afterDownload?: boolean; lanes?: number }) => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'settings', ...patch }) })
 export const getPartiesJob = () => partiesCall()
 export const recheckParties = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'recheck' }) })
-export const startPartiesJob = (scope: 'downloaded' | 'all') => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'start', scope }) })
+export const startPartiesJob = (scope: 'downloaded' | 'all' | 'recheck') => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'start', scope }) })
 export const stopPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
 export const clearPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 

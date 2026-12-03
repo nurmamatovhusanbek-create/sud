@@ -247,7 +247,8 @@ export const PARTY_NAME_RETRY_MS = 14 * 86_400_000
 
 export interface PartiesJobState {
   phase: 'idle' | 'running' | 'stopped' | 'done' | 'error'
-  scope: 'downloaded' | 'all'
+  /** `recheck`: only the cases marked by «Aniqlanmaganlarni qayta tekshirish» */
+  scope: 'downloaded' | 'all' | 'recheck'
   /** cases to do when the run started, and how far it is */
   total: number
   done: number
@@ -272,7 +273,10 @@ export interface PartiesJobState {
 export interface PartiesStats {
   cases: number
   absent: number
+  /** cases whose look failed (a site error): asked again later by themselves */
   failed: number
+  /** cases marked by «Aniqlanmaganlarni qayta tekshirish» and not yet looked at again */
+  marked: number
   parties: number
   withTin: number
   unconfirmed: number
@@ -285,7 +289,7 @@ export interface PartiesView {
   /** the person's switch: settle parties after each download, and go on with the sites when a run ends */
   settings: { afterDownload: boolean; lanes: number }
   /** only in the answer to «recheck»: how many cases were marked to be looked at again and how many remembered names were forgotten */
-  recheck?: { cases: number; names: number }
+  recheck?: { cases: number; names: number; started: boolean }
 }
 
 export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', lanes: 0, etaSec: 0, startedAt: 0, finishedAt: 0 }
@@ -377,6 +381,8 @@ export interface PartiesWhyTop {
   parties: number
   cases: number
   candidates: string[]
+  /** what the app types into orginfo for this name, in order (so the person can try the same by hand) */
+  queries: string[]
 }
 
 export interface PartiesWhy {
@@ -418,7 +424,7 @@ export function summarizeWhy(groups: readonly PartyGroup[], now: number, topN = 
     .slice()
     .sort((a, b) => b.g.parties - a.g.parties || b.g.cases - a.g.cases || a.g.name.localeCompare(b.g.name))
     .slice(0, topN)
-    .map(({ g, why }) => ({ name: g.name, kind: g.kind, conf: g.conf, why, parties: g.parties, cases: g.cases, candidates: g.candidates.split('\n').filter((l) => l.trim()).slice(0, 3) }))
+    .map(({ g, why }) => ({ name: g.name, kind: g.kind, conf: g.conf, why, parties: g.parties, cases: g.cases, candidates: g.candidates.split('\n').filter((l) => l.trim()).slice(0, 3), queries: searchTerms(g.name) }))
   return { unconfirmed, reasons: WHY_KEYS.map((key) => ({ key, ...by.get(key)! })).filter((r) => r.parties > 0), reask, top }
 }
 

@@ -39,7 +39,7 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
   usePoll(open && !!running, POLL_MS, () => void refresh())
 
   const start = useCallback(
-    async (scope: 'downloaded' | 'all'): Promise<string | null> => {
+    async (scope: 'downloaded' | 'all' | 'recheck'): Promise<string | null> => {
       const r = await startPartiesJob(scope)
       if (!r.ok) return r.error
       was.current = 'running'
@@ -71,7 +71,7 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     } else setGapError(r.error)
   }, [])
 
-  // «Qayta tekshirish»: the names that found nothing or could not be chosen are marked to be looked at again (asks no site; «Boshlash» then runs them)
+  // «Qayta tekshirish»: the names that found nothing or could not be chosen are marked and a run over exactly those cases starts
   const [recheckBusy, setRecheckBusy] = useState(false)
   const [recheckNote, setRecheckNote] = useState('')
   const recheck = useCallback(async (): Promise<string | null> => {
@@ -81,7 +81,8 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     if (!r.ok) return r.error
     apply(r.data)
     const c = r.data.recheck
-    setRecheckNote(c ? (c.cases > 0 ? `${c.cases.toLocaleString('fr-FR')} ta ish (${c.names.toLocaleString('fr-FR')} ta nom) qayta koʻrishga belgilandi. Endi «Boshlash» ni bosing: hech narsa oʻzi boshlanmaydi.` : 'Qayta tekshiriladigan ish yoʻq: STIRsiz kompaniya topilmadi.') : '')
+    if (c?.started) was.current = 'running'
+    setRecheckNote(c ? (c.cases > 0 ? `${c.cases.toLocaleString('fr-FR')} ta ish (${c.names.toLocaleString('fr-FR')} ta nom) qayta tekshirilmoqda${c.started ? '' : ': ishga tushmadi, «Boshlash» ni bosing'}.` : 'Qayta tekshiriladigan ish yoʻq: STIRsiz kompaniya topilmadi.') : '')
     return null
   }, [apply])
 

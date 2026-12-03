@@ -151,6 +151,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             Bazada: {n(stats.cases)} ta ishning tomonlari ({n(stats.parties)} ta tomon, shundan {n(stats.withTin)} tasida STIR, {n(stats.unconfirmed)} tasi tasdiqlanmagan)
             {stats.absent ? ` · sudda sahifasi yoʻq: ${n(stats.absent)}` : ''}
             {stats.failed ? ` · keyinroq qayta uriniladigan: ${n(stats.failed)}` : ''}
+            {stats.marked ? ` · qayta tekshirishga belgilangan: ${n(stats.marked)}` : ''}
           </div>
         )}
         <div className="ofs-actions">
@@ -163,9 +164,9 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             className="btn btn-outline"
             disabled={recheckBusy || busy}
             onClick={() => void recheck().then((err) => err && toast.error(err))}
-            title="STIRsiz (topilmagan yoki tanlanmagan) kompaniyalarni orginfodan qayta qidirish uchun belgilaydi. Saytga soʻrov yubormaydi: qidirishni «Boshlash» boshlaydi."
+            title="STIRsiz (topilmagan yoki tanlanmagan) kompaniyalarni orginfodan yangi qoidalar bilan qayta qidiradi: faqat shu ishlar. Pauza bilan toʻxtatish mumkin."
           >
-            <span>{recheckBusy ? 'Belgilanmoqda…' : 'Aniqlanmaganlarni qayta tekshirish'}</span>
+            <span>{recheckBusy ? 'Boshlanmoqda…' : 'Aniqlanmaganlarni qayta tekshirish'}</span>
           </button>
           <button className="btn btn-outline" disabled={whyBusy} onClick={() => void countWhy()} title="Faqat sanaydi: bazadagi maʼlumotdan, hech qaysi saytga soʻrov yubormaydi">
             <span>{whyBusy ? 'Sanalmoqda…' : 'Nega aniqlanmadi: STIRsiz tomonlar sababi'}</span>
@@ -199,6 +200,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
                   <div key={`${t.name}|${t.conf}`}>
                     {n(t.parties)} ta tomon, {n(t.cases)} ta ish · <b>{t.name}</b> · <span className="faint">{WHY_UZ[t.why]}</span>
                     {t.candidates.length > 0 ? <div className="faint">{t.candidates.join(' · ')}</div> : null}
+                    {t.queries.length > 0 ? <div className="faint">Orginfoga yoziladigan: {t.queries.map((q) => `«${q}»`).join(' → ')}</div> : null}
                   </div>
                 ))}
               </div>

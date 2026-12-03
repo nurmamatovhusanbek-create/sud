@@ -1,6 +1,7 @@
 import 'server-only'
 import { distinctiveName, samePartyName } from '@/core/classify'
 import { brandTerm, courtOfOrder, matchBrand, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, planOf, searchTerms, type NameMatch, type PartiesPlan, type PartyInput, type ResolvedParty } from '@/core/order-parties'
+import { getDb } from '../db'
 import { companyNameOf } from '../db-buckets'
 import { readDetail, writeDetail } from '../case-store'
 import { getCaseLean } from '../court-case'
@@ -132,7 +133,11 @@ async function lookupName(name: string, direct: boolean): Promise<LookupResult> 
 }
 
 /** every case of the stored orders (distinct), the downloaded ones first when the scope is «downloaded» only those */
-export async function listCases(scope: 'downloaded' | 'all'): Promise<CaseRef[]> {
+export async function listCases(scope: 'downloaded' | 'all' | 'recheck'): Promise<CaseRef[]> {
+  // «recheck»: only the cases «Aniqlanmaganlarni qayta tekshirish» marked (state `error`, time 0): their pages are stored, so the run costs orginfo searches
+  if (scope === 'recheck') {
+    return getDb().prepare("SELECT case_number, court FROM order_party_cases WHERE state = 'error' AND at = 0 ORDER BY case_number").all().map((r) => ({ caseNumber: String(r.case_number), court: String(r.court) as CaseRef['court'] }))
+  }
   const [orders, saved] = await Promise.all([allOrders(), listPdfs()])
   const first = new Map<string, { ref: CaseRef; downloaded: boolean }>()
   for (const o of orders) {
@@ -157,7 +162,7 @@ export function dueCase(caseNumber: string): boolean {
 }
 
 /** what a run of this scope would cost, counted now (a local read: no site is asked) */
-export async function partiesPlan(scope: 'downloaded' | 'all'): Promise<PartiesPlan> {
+export async function partiesPlan(scope: 'downloaded' | 'all' | 'recheck'): Promise<PartiesPlan> {
   return (await planCases(await listCases(scope), dueCase, readPartySettings().lanes)).plan
 }
 

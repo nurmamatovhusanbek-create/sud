@@ -119,7 +119,8 @@ export function partiesStats(): PartiesStats {
   return {
     cases: one("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'done'"),
     absent: one("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'absent'"),
-    failed: one("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'error'"),
+    failed: one("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'error' AND at > 0"),
+    marked: one("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'error' AND at = 0"),
     parties: one('SELECT COUNT(*) n FROM order_parties'),
     withTin: one("SELECT COUNT(*) n FROM order_parties WHERE tin <> ''"),
     unconfirmed: one("SELECT COUNT(*) n FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none')"),
