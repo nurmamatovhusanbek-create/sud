@@ -85,6 +85,34 @@ export function casesOfParty(q: string, limit = 5000): Set<string> {
   return new Set(rows.map((r) => String(r.case_number)))
 }
 
+/**
+ * «Qayta tekshirish»: the names that found nothing on orginfo or could not be chosen are forgotten (they would otherwise wait 14 days to be asked again) and the cases that hold one are
+ * marked «to look at again» (state `error`, time 0: due at once). Their stored parties stay until the new look replaces them; the court pages are stored, so a look costs orginfo searches only.
+ * Companies already settled (and persons) are not touched. It asks no site: the job does, when the person starts it.
+ */
+export function recheckUnconfirmed(): { cases: number; names: number } {
+  const db = getDb()
+  let cases = 0
+  let names = 0
+  db.transaction(() => {
+    cases = db
+      .prepare(
+        `UPDATE order_party_cases SET state = 'error', at = 0, note = 'qayta tekshirish' WHERE state = 'done'
+         AND case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none') AND kind <> 'person')`,
+      )
+      .run().changes
+    names = db.prepare("DELETE FROM party_names WHERE tin = '' AND conf IN ('ambiguous', 'none')").run().changes
+  })
+  return { cases, names }
+}
+
+/** a company's name as the ORDERS give it: the registered name orginfo returned, else the court's most frequent spelling; null when no party has this STIR */
+export function partyNameOfTin(tin: string): string | null {
+  const r = getDb().prepare("SELECT org_name, name, COUNT(*) n FROM order_parties WHERE tin = ? GROUP BY org_name, name ORDER BY (org_name <> '') DESC, n DESC, name LIMIT 1").get(tin)
+  if (!r) return null
+  return String(r.org_name || r.name) || null
+}
+
 export function partiesStats(): PartiesStats {
   const db = getDb()
   const one = (sql: string): number => Number(db.prepare(sql).get()?.n ?? 0)

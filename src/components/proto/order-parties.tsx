@@ -32,7 +32,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<'downloaded' | 'all'>('downloaded')
   const job = usePartiesJob(open, () => onChanged())
-  const { gap, gapBusy, gapError, countGap, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan } = job
+  const { gap, gapBusy, gapError, countGap, recheck, recheckBusy, recheckNote, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan } = job
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
@@ -159,10 +159,19 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
           </button>
         </div>
         <div className="ofs-actions">
+          <button
+            className="btn btn-outline"
+            disabled={recheckBusy || busy}
+            onClick={() => void recheck().then((err) => err && toast.error(err))}
+            title="STIRsiz (topilmagan yoki tanlanmagan) kompaniyalarni orginfodan qayta qidirish uchun belgilaydi. Saytga soʻrov yubormaydi: qidirishni «Boshlash» boshlaydi."
+          >
+            <span>{recheckBusy ? 'Belgilanmoqda…' : 'Aniqlanmaganlarni qayta tekshirish'}</span>
+          </button>
           <button className="btn btn-outline" disabled={whyBusy} onClick={() => void countWhy()} title="Faqat sanaydi: bazadagi maʼlumotdan, hech qaysi saytga soʻrov yubormaydi">
             <span>{whyBusy ? 'Sanalmoqda…' : 'Nega aniqlanmadi: STIRsiz tomonlar sababi'}</span>
           </button>
         </div>
+        {recheckNote ? <div className="ofs-note" role="status">{recheckNote}</div> : null}
         {whyError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{whyError}</div> : null}
         {why && (
           <div className="ofs-note" role="status">
@@ -210,6 +219,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
                   <b>{c.name || 'Nomi nomaʼlum'}</b> · STIR {c.tin}: qarorlarda {n(c.inOrders)} ta ish · roʻyxatda bor {n(c.known)} · <b>yangi {n(c.missing)}</b>
                   {c.missing > 0 ? ` (${Object.entries(c.missingByCourt).map(([k, v]) => `${COURT_UZ[k] ?? k} ${v}`).join(', ')})` : ''}
                   {c.partialMissing > 0 ? <span className="faint"> · qisman mos nom boʻyicha yana {n(c.partialMissing)}</span> : null}
+                  {c.unread ? <span className="faint"> · ilova bu kompaniyani hali oʻqimagan (roʻyxat, topilgan ish, toʻlov yoʻq): avval uni yangilang</span> : null}
                 </div>
               ))
             )}

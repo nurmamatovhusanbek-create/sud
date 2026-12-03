@@ -3,7 +3,9 @@ import { normalizeCaseNumber } from '@/core/public-orders'
 import type { PartiesGap, PartiesGapRow } from '@/core/order-parties'
 import { knownCaseNumbers } from '../case-store'
 import { getDb } from '../db'
+import { uzCyrToLat } from '@/core/translit'
 import { companyNameOf } from '../db-buckets'
+import { partyNameOfTin } from './party-store'
 import { knownTins } from '../watch-store'
 
 /**
@@ -26,7 +28,9 @@ export function partiesGap(): PartiesGap {
     const have = new Set<string>()
     for (const n of knownCaseNumbers(tin)) have.add(normalizeCaseNumber(n))
     for (const r of db.prepare("SELECT case_number FROM bills WHERE tin = ? AND case_number IS NOT NULL AND case_number != ''").all(tin)) have.add(normalizeCaseNumber(String(r.case_number)))
-    const row: PartiesGapRow = { tin, name: companyNameOf(tin) ?? '', inOrders: 0, known: 0, missing: 0, missingByCourt: {}, partialMissing: 0 }
+    // a company the app has no bills for has no name in its own tables: the orders know it (orginfo's registered name, else the court's spelling); shown in Latin like the rest of the app
+    const raw = companyNameOf(tin) ?? partyNameOfTin(tin) ?? ''
+    const row: PartiesGapRow = { tin, name: raw ? uzCyrToLat(raw) : '', inOrders: 0, known: 0, missing: 0, missingByCourt: {}, partialMissing: 0, unread: have.size === 0 }
     for (const r of rows) {
       const isKnown = have.has(normalizeCaseNumber(String(r.case_number)))
       if (Number(r.sure) !== 1) {

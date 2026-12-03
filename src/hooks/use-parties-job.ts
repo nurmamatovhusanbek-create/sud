@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearPartiesJob, getPartiesGap, getPartiesJob, getPartiesPlan, getPartiesWhy, setPartiesSettings, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
+import { clearPartiesJob, getPartiesGap, getPartiesJob, getPartiesPlan, getPartiesWhy, recheckParties, setPartiesSettings, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
 import type { PartiesGap, PartiesPlan, PartiesView, PartiesWhy } from '@/core/order-parties'
 import { usePoll } from './use-poll'
 
@@ -71,6 +71,20 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     } else setGapError(r.error)
   }, [])
 
+  // «Qayta tekshirish»: the names that found nothing or could not be chosen are marked to be looked at again (asks no site; «Boshlash» then runs them)
+  const [recheckBusy, setRecheckBusy] = useState(false)
+  const [recheckNote, setRecheckNote] = useState('')
+  const recheck = useCallback(async (): Promise<string | null> => {
+    setRecheckBusy(true)
+    const r = await recheckParties()
+    setRecheckBusy(false)
+    if (!r.ok) return r.error
+    apply(r.data)
+    const c = r.data.recheck
+    setRecheckNote(c ? (c.cases > 0 ? `${c.cases.toLocaleString('fr-FR')} ta ish (${c.names.toLocaleString('fr-FR')} ta nom) qayta koʻrishga belgilandi. Endi «Boshlash» ni bosing: hech narsa oʻzi boshlanmaydi.` : 'Qayta tekshiriladigan ish yoʻq: STIRsiz kompaniya topilmadi.') : '')
+    return null
+  }, [apply])
+
   // why the companies have no confirmed STIR (a count over the database, asked by a click)
   const [why, setWhy] = useState<PartiesWhy | null>(null)
   const [whyBusy, setWhyBusy] = useState(false)
@@ -119,5 +133,5 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     },
     [save],
   )
-  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan, setAfterDownload, setLanes }
+  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, recheck, recheckBusy, recheckNote, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan, setAfterDownload, setLanes }
 }

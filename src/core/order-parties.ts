@@ -284,6 +284,8 @@ export interface PartiesView {
   stats: PartiesStats
   /** the person's switch: settle parties after each download, and go on with the sites when a run ends */
   settings: { afterDownload: boolean; lanes: number }
+  /** only in the answer to «recheck»: how many cases were marked to be looked at again and how many remembered names were forgotten */
+  recheck?: { cases: number; names: number }
 }
 
 export const IDLE_PARTIES_STATE: PartiesJobState = { phase: 'idle', scope: 'downloaded', total: 0, done: 0, found: 0, absent: 0, failed: 0, parties: 0, withTin: 0, unconfirmed: 0, note: '', lanes: 0, etaSec: 0, startedAt: 0, finishedAt: 0 }
@@ -318,6 +320,8 @@ export interface PartiesGapRow {
   missingByCourt: Record<string, number>
   /** cases where the STIR rests on a PARTIAL name match, not counted above (they would need a look first) */
   partialMissing: number
+  /** the app holds NOTHING for this company yet (no list, found case or bill with a case): «yangi» is then every case the orders show */
+  unread: boolean
 }
 
 export interface PartiesGap {

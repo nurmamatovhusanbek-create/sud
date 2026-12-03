@@ -1,7 +1,7 @@
 import { guard } from '@/server/middleware'
 import { jsonFail, jsonOk } from '@/server/envelope'
 import { partyJob } from '@/lib/public-orders/party-job-real'
-import { partiesStats } from '@/lib/public-orders/party-store'
+import { partiesStats, recheckUnconfirmed } from '@/lib/public-orders/party-store'
 import { clampLanes } from '@/core/order-parties'
 import { readPartySettings, writePartySettings } from '@/lib/public-orders/party-settings'
 
@@ -13,6 +13,7 @@ export const runtime = 'nodejs'
  *
  *   GET   → { state, stats }  (the job's state and what the database holds)
  *   POST  { action: 'start', scope: 'downloaded' | 'all' } | { action: 'stop' } (pause: at once, what was done stays) | { action: 'clear' } (dismiss the report)
+ *         | { action: 'recheck' } (forgets the names that found nothing or could not be chosen and marks their cases to be looked at again: it asks no site; the person then starts the run. Refused while a run is going)
  *         | { action: 'settings', afterDownload?: boolean, lanes?: 1..6 } (the person's switches: settle parties after each download and go on with the sites when a run ends; how many orginfo lanes work at once. A field left out stays as it was)
  *
  * Starting is a click (nothing starts by itself). Starting again goes on from the next case: a case looked at is not looked at again.
@@ -46,11 +47,15 @@ export const POST = guard(
       })
       return jsonOk(view())
     }
+    if (body?.action === 'recheck') {
+      if (job.state().phase === 'running') return jsonFail('Avval yurishni pauzaga qoʻying, keyin qayta tekshirishni belgilang.', 'bad_request', 409)
+      return jsonOk({ ...view(), recheck: recheckUnconfirmed() })
+    }
     if (body?.action === 'clear') {
       job.clear()
       return jsonOk(view())
     }
-    return jsonFail("action 'start', 'stop', 'clear' yoki 'settings' kerak", 'bad_request', 400)
+    return jsonFail("action 'start', 'stop', 'clear', 'recheck' yoki 'settings' kerak", 'bad_request', 400)
   },
   { maxBodyBytes: 4 * 1024 },
 )
