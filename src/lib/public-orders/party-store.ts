@@ -88,21 +88,21 @@ export function casesOfParty(q: string, limit = 5000): Set<string> {
 /**
  * «Qayta tekshirish»: the names that found nothing on orginfo or could not be chosen are forgotten (they would otherwise wait 14 days to be asked again) and the cases that hold one are
  * marked «to look at again» (state `error`, time 0: due at once). Their stored parties stay until the new look replaces them; the court pages are stored, so a look costs orginfo searches only.
- * Companies already settled (and persons) are not touched. It asks no site: the job does, when the person starts it.
+ * `cases` counts every case waiting (an earlier press that no run finished still counts), so pressing again starts the run. Companies already settled (and persons) are not touched. It asks no site: the job does, when the person starts it.
  */
 export function recheckUnconfirmed(): { cases: number; names: number } {
   const db = getDb()
-  let cases = 0
   let names = 0
   db.transaction(() => {
-    cases = db
-      .prepare(
+    db.prepare(
         `UPDATE order_party_cases SET state = 'error', at = 0, note = 'qayta tekshirish' WHERE state = 'done'
          AND case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none') AND kind <> 'person')`,
       )
-      .run().changes
+      .run()
     names = db.prepare("DELETE FROM party_names WHERE tin = '' AND conf IN ('ambiguous', 'none')").run().changes
   })
+  // `cases` = EVERY case now waiting to be looked at again: the ones just marked and the ones an earlier press (or the migration) marked that no run has done yet
+  const cases = Number(db.prepare("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'error' AND at = 0").get()?.n ?? 0)
   return { cases, names }
 }
 

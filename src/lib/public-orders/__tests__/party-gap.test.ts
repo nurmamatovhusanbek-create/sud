@@ -77,6 +77,6 @@ describe('what the orders show for a scraped company that its own cases do not',
     expect(rows).toEqual(['2-1-27/1 done kept', '2-1-27/2 error due', '2-1-27/3 error due', '2-1-27/4 absent kept'])
     expect(db.prepare('SELECT fold FROM party_names').all().map((r) => r.fold)).toEqual(['ok'])
     expect(db.prepare('SELECT COUNT(*) n FROM order_parties').get()?.n).toBe(4) // the parties stay until the new look replaces them
-    expect(recheckUnconfirmed()).toEqual({ cases: 0, names: 0 }) // nothing left to mark
+    expect(recheckUnconfirmed()).toEqual({ cases: 2, names: 0 }) // pressed again before any run: the two are still waiting, and nothing new to forget
   })
 })
