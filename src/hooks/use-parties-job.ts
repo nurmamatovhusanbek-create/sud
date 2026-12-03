@@ -6,8 +6,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clearPartiesJob, getPartiesGap, getPartiesJob, getPartiesPlan, setPartiesSettings, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
-import type { PartiesGap, PartiesPlan, PartiesView } from '@/core/order-parties'
+import { clearPartiesJob, getPartiesGap, getPartiesJob, getPartiesPlan, getPartiesWhy, setPartiesSettings, startPartiesJob, stopPartiesJob } from '@/lib/api-client'
+import type { PartiesGap, PartiesPlan, PartiesView, PartiesWhy } from '@/core/order-parties'
 import { usePoll } from './use-poll'
 
 const POLL_MS = 4000
@@ -71,6 +71,20 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     } else setGapError(r.error)
   }, [])
 
+  // why the companies have no confirmed STIR (a count over the database, asked by a click)
+  const [why, setWhy] = useState<PartiesWhy | null>(null)
+  const [whyBusy, setWhyBusy] = useState(false)
+  const [whyError, setWhyError] = useState('')
+  const countWhy = useCallback(async () => {
+    setWhyBusy(true)
+    const r = await getPartiesWhy()
+    setWhyBusy(false)
+    if (r.ok) {
+      setWhy(r.data)
+      setWhyError('')
+    } else setWhyError(r.error)
+  }, [])
+
   // what a run would cost, counted before it starts (a local read, asked by a click)
   const [plan, setPlan] = useState<PartiesPlan | null>(null)
   const [planBusy, setPlanBusy] = useState(false)
@@ -105,5 +119,5 @@ export function usePartiesJob(open: boolean, onFinished?: (v: PartiesView) => vo
     },
     [save],
   )
-  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan, setAfterDownload, setLanes }
+  return { view, running, start, stop, clear, gap, gapBusy, gapError, countGap, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan, setAfterDownload, setLanes }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, type PartyInput } from '../order-parties'
+import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, summarizeWhy, whyUnconfirmed, type PartyGroup, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -240,3 +240,37 @@ describe('the names first: the commonest name unlocks the most cases', () => {
   })
 })
 
+
+describe('why a company has no confirmed STIR', () => {
+  const G = (o: Partial<PartyGroup>): PartyGroup => ({ fold: 'x', name: 'ORION TRADE MCHJ', kind: 'company', conf: 'none', parties: 1, cases: 1, candidates: '', askedAt: 0, elsewhere: 0, ...o })
+  test('the first reason that fits: the same name settled elsewhere, several candidates, an unknown name, a short or generic one, a state body', () => {
+    expect(whyUnconfirmed(G({ elsewhere: 1, conf: 'ambiguous' }))).toBe('elsewhere')
+    expect(whyUnconfirmed(G({ elsewhere: 2, conf: 'none' }))).toBe('noMatch') // two different STIRs for one name settle nothing
+    expect(whyUnconfirmed(G({ conf: 'ambiguous', candidates: '1 A\n2 B' }))).toBe('ambiguous2')
+    expect(whyUnconfirmed(G({ conf: 'ambiguous', candidates: '1 A\n2 B\n3 C' }))).toBe('ambiguousMany')
+    expect(whyUnconfirmed(G({}))).toBe('noMatch')
+    expect(whyUnconfirmed(G({ name: 'ABC MCHJ' }))).toBe('short')
+    expect(whyUnconfirmed(G({ kind: 'other', name: 'Soliq inspeksiyasi' }))).toBe('other')
+    expect(whyUnconfirmed(G({ conf: '' }))).toBe('unknown')
+  })
+  test('the summary adds up, leaves out empty reasons, counts names the next run asks again, and lists the most frequent names first', () => {
+    const now = 100 * 86_400_000
+    const groups = [
+      G({ fold: 'a', name: 'ALFA STROY MCHJ', parties: 40, cases: 30, askedAt: now - 15 * 86_400_000 }), // asked 15 days ago: asked again
+      G({ fold: 'b', name: 'BETA GRUPP MCHJ', parties: 3, cases: 3, conf: 'ambiguous', candidates: '1 A\n2 B\n3 C\n4 D', askedAt: now - 86_400_000 }),
+      G({ fold: 'c', name: 'GAMMA PLYUS MCHJ', parties: 7, cases: 5, elsewhere: 1, askedAt: now - 20 * 86_400_000 }),
+    ]
+    const s = summarizeWhy(groups, now, 2)
+    expect(s.unconfirmed).toEqual({ parties: 50, names: 3 })
+    expect(s.reasons).toEqual([
+      { key: 'elsewhere', parties: 7, names: 1 },
+      { key: 'ambiguousMany', parties: 3, names: 1 },
+      { key: 'noMatch', parties: 40, names: 1 },
+    ])
+    expect(s.reasons.reduce((t, r) => t + r.parties, 0)).toBe(s.unconfirmed.parties)
+    expect(s.reask).toEqual({ parties: 47, names: 2 })
+    expect(s.top.map((t) => t.name)).toEqual(['ALFA STROY MCHJ', 'GAMMA PLYUS MCHJ'])
+    expect(summarizeWhy(groups, now, 3).top[2]!.candidates).toEqual(['1 A', '2 B', '3 C'])
+    expect(summarizeWhy([], now)).toEqual({ unconfirmed: { parties: 0, names: 0 }, reasons: [], reask: { parties: 0, names: 0 }, top: [] })
+  })
+})

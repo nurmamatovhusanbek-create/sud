@@ -301,6 +301,98 @@ export interface PartiesGap {
   companies: PartiesGapRow[]
 }
 
+// ---- why a party has no confirmed STIR (a local read: counts only) -----------------------------------------------------------------------------------------
+
+/**
+ * The reasons a COMPANY party has no confirmed STIR, the first that fits (a pure rule over what the database already holds, no site is asked):
+ * `elsewhere` the very same name has ONE confirmed STIR in another case (the court gave it, one of our companies, or the exact name on orginfo): the easiest to settle ·
+ * `ambiguous2` / `ambiguousMany` orginfo found two / several companies that fit and none was chosen · `noMatch` a name with a legal form that orginfo does not know (renamed,
+ * liquidated long ago, spelled differently) · `short` a name too short or generic for a search to be trusted · `other` a state body, a branch or the like, which the register
+ * may not list under that name · `unknown` none of these.
+ */
+export type WhyKey = 'elsewhere' | 'ambiguous2' | 'ambiguousMany' | 'noMatch' | 'short' | 'other' | 'unknown'
+export const WHY_KEYS: readonly WhyKey[] = ['elsewhere', 'ambiguous2', 'ambiguousMany', 'noMatch', 'short', 'other', 'unknown']
+
+/** one distinct name among the unconfirmed parties, with how often it occurs and what the cache holds for it */
+export interface PartyGroup {
+  fold: string
+  name: string
+  kind: PartyKind
+  conf: PartyConf
+  parties: number
+  cases: number
+  /** the candidates orginfo returned (one per line: «STIR name»), '' when none */
+  candidates: string
+  /** when the name was asked on orginfo (epoch ms), 0 = never */
+  askedAt: number
+  /** how many DIFFERENT confirmed STIRs the same name has in other rows */
+  elsewhere: number
+}
+
+export function whyUnconfirmed(g: PartyGroup): WhyKey {
+  if (g.elsewhere === 1) return 'elsewhere'
+  if (g.conf === 'ambiguous') return g.candidates.split('\n').filter((l) => l.trim()).length <= 2 ? 'ambiguous2' : 'ambiguousMany'
+  if (g.conf === 'none') {
+    if (g.kind === 'other') return 'other'
+    if (distinctiveName(g.name).replace(/\s/g, '').length < 6) return 'short'
+    return 'noMatch'
+  }
+  return 'unknown'
+}
+
+export interface PartiesWhyTop {
+  name: string
+  kind: PartyKind
+  conf: PartyConf
+  why: WhyKey
+  parties: number
+  cases: number
+  candidates: string[]
+}
+
+export interface PartiesWhy {
+  /** every party in the database, and how they divide */
+  parties: number
+  /** a STIR the court gave, one of our companies, or the exact name on orginfo */
+  strong: number
+  /** a STIR that rests on a weak claim (shown with ≈): part of the name, the brand word, a liquidated registration */
+  weak: { partial: number; brand: number; liquidated: number }
+  /** a person (no STIR exists to look for) or a party that was never sent to orginfo */
+  notLooked: { person: number; other: number }
+  /** companies with no confirmed STIR (the figure the card calls «tasdiqlanmagan») and how many DISTINCT names they are */
+  unconfirmed: { parties: number; names: number }
+  reasons: Array<{ key: WhyKey; parties: number; names: number }>
+  /** names that the next run asks again (their last answer is older than the retry time) */
+  reask: { parties: number; names: number }
+  /** the most frequent unconfirmed names: settling one of them settles many parties */
+  top: PartiesWhyTop[]
+}
+
+/** group → reasons, the names the next run asks again, and the most frequent ones (pure; the SQL that builds the groups is `lib/public-orders/party-why`) */
+export function summarizeWhy(groups: readonly PartyGroup[], now: number, topN = 15): Pick<PartiesWhy, 'unconfirmed' | 'reasons' | 'reask' | 'top'> {
+  const by = new Map<WhyKey, { parties: number; names: number }>(WHY_KEYS.map((k) => [k, { parties: 0, names: 0 }]))
+  const reask = { parties: 0, names: 0 }
+  const unconfirmed = { parties: 0, names: 0 }
+  const tagged = groups.map((g) => ({ g, why: whyUnconfirmed(g) }))
+  for (const { g, why } of tagged) {
+    const r = by.get(why)!
+    r.parties += g.parties
+    r.names++
+    unconfirmed.parties += g.parties
+    unconfirmed.names++
+    if (g.askedAt > 0 && now - g.askedAt >= PARTY_NAME_RETRY_MS) {
+      reask.parties += g.parties
+      reask.names++
+    }
+  }
+  const top = tagged
+    .slice()
+    .sort((a, b) => b.g.parties - a.g.parties || b.g.cases - a.g.cases || a.g.name.localeCompare(b.g.name))
+    .slice(0, topN)
+    .map(({ g, why }) => ({ name: g.name, kind: g.kind, conf: g.conf, why, parties: g.parties, cases: g.cases, candidates: g.candidates.split('\n').filter((l) => l.trim()).slice(0, 3) }))
+  return { unconfirmed, reasons: WHY_KEYS.map((key) => ({ key, ...by.get(key)! })).filter((r) => r.parties > 0), reask, top }
+}
+
 // ---- the plan: what a run would cost, and which cases go first ----------------------------------------------------------------------------------------------
 
 /** a case the job has still to do: its parties when the app already holds the court's page (free), else null (the page must be fetched first) */

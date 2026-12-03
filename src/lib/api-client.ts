@@ -8,7 +8,7 @@
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
-import type { PartiesGap, PartiesPlan, PartiesView } from '@/core/order-parties'
+import type { PartiesGap, PartiesPlan, PartiesView, PartiesWhy } from '@/core/order-parties'
 import type { PartyHistory } from '@/core/party-history'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
@@ -690,6 +690,17 @@ export async function getPartiesGap(): Promise<ApiResult<PartiesGap>> {
     const res = await fetch('/api/public-orders/parties-gap', { cache: 'no-store', headers: authHeaders() })
     const json = await res.json().catch(() => null)
     if (json?.ok === true && json.data && Array.isArray(json.data.companies) && typeof json.data.looked === 'number') return { ok: true, data: json.data as PartiesGap }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export async function getPartiesWhy(): Promise<ApiResult<PartiesWhy>> {
+  try {
+    const res = await fetch('/api/public-orders/parties-why', { cache: 'no-store', headers: authHeaders() })
+    const json = await res.json().catch(() => null)
+    const d = json?.data
+    if (json?.ok === true && d && typeof d.parties === 'number' && Array.isArray(d.reasons) && Array.isArray(d.top) && d.unconfirmed && typeof d.unconfirmed.parties === 'number') return { ok: true, data: d as PartiesWhy }
     return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
   } catch {
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }

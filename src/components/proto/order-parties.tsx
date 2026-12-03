@@ -11,10 +11,20 @@ import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { usePartiesJob } from '@/hooks/use-parties-job'
-import { PARTY_LANES, SECONDS_PER_CASE_PAGE } from '@/core/order-parties'
+import { PARTY_LANES, SECONDS_PER_CASE_PAGE, type WhyKey } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
 const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqarolik', administrative: 'maʼmuriy', criminal: 'jinoyat' }
+/** why a company has no confirmed STIR, in the words the card shows (the rules are `whyUnconfirmed` in core/order-parties) */
+const WHY_UZ: Record<WhyKey, string> = {
+  elsewhere: 'Shu nom boshqa ishda STIR bilan tasdiqlangan (eng oson hal boʻladi)',
+  ambiguous2: 'Orginfo 2 ta mos kompaniya topdi, hech biri tanlanmadi',
+  ambiguousMany: 'Orginfo 3 va undan koʻp mos kompaniya topdi',
+  noMatch: 'Orginfo bunday nomni bilmaydi (nomi oʻzgargan, tugatilgan yoki boshqacha yozilgan boʻlishi mumkin)',
+  short: 'Nomi juda qisqa yoki umumiy: qidiruvga ishonib boʻlmaydi',
+  other: 'Davlat organi, filial va shu kabilar: roʻyxatda shu nom bilan boʻlmasligi mumkin',
+  unknown: 'Boshqa sabab',
+}
 const n = (v: number): string => v.toLocaleString('fr-FR').replace(/ | /g, ' ')
 const span = (sec: number): string => (sec < 90 * 60 ? `${Math.max(1, Math.round(sec / 60))} daqiqa` : `${Math.round(sec / 360) / 10} soat`)
 
@@ -22,7 +32,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<'downloaded' | 'all'>('downloaded')
   const job = usePartiesJob(open, () => onChanged())
-  const { gap, gapBusy, gapError, countGap, plan, planBusy, planError, countPlan } = job
+  const { gap, gapBusy, gapError, countGap, why, whyBusy, whyError, countWhy, plan, planBusy, planError, countPlan } = job
   const st = job.view?.state
   const stats = job.view?.stats
   const busy = !!job.running
@@ -148,6 +158,44 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
             <span>{gapBusy ? 'Sanalmoqda…' : 'Kompaniyalar boʻyicha: qarorlar koʻrsatgan yangi ishlar'}</span>
           </button>
         </div>
+        <div className="ofs-actions">
+          <button className="btn btn-outline" disabled={whyBusy} onClick={() => void countWhy()} title="Faqat sanaydi: bazadagi maʼlumotdan, hech qaysi saytga soʻrov yubormaydi">
+            <span>{whyBusy ? 'Sanalmoqda…' : 'Nega aniqlanmadi: STIRsiz tomonlar sababi'}</span>
+          </button>
+        </div>
+        {whyError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{whyError}</div> : null}
+        {why && (
+          <div className="ofs-note" role="status">
+            <div>
+              Jami {n(why.parties)} ta tomon: STIR tasdiqlangan {n(why.strong)} · STIR bor, lekin kuchsiz (≈) {n(why.weak.partial + why.weak.brand + why.weak.liquidated)}
+              {why.weak.partial + why.weak.brand + why.weak.liquidated > 0 ? ` (qisman ${n(why.weak.partial)}, brend ${n(why.weak.brand)}, tugatilgan ${n(why.weak.liquidated)})` : ''} · jismoniy shaxs {n(why.notLooked.person)}
+              {why.notLooked.other > 0 ? ` · orginfoga yuborilmagan ${n(why.notLooked.other)}` : ''} · <b>STIRsiz kompaniya {n(why.unconfirmed.parties)}</b> ({n(why.unconfirmed.names)} ta nom)
+            </div>
+            {why.reasons.length === 0 ? (
+              <div style={{ marginTop: 6 }}>STIRsiz kompaniya yoʻq.</div>
+            ) : (
+              <div style={{ marginTop: 6 }}>
+                {why.reasons.map((r) => (
+                  <div key={r.key}>
+                    <b>{n(r.parties)}</b> ta tomon ({n(r.names)} ta nom): {WHY_UZ[r.key]}
+                  </div>
+                ))}
+              </div>
+            )}
+            {why.reask.names > 0 ? <div className="faint" style={{ marginTop: 6 }}>Keyingi yurishda qayta soʻraladigan nomlar (oxirgi javob 14 kundan eski): {n(why.reask.names)} ta nom, {n(why.reask.parties)} ta tomon.</div> : null}
+            {why.top.length > 0 ? (
+              <div style={{ marginTop: 6 }}>
+                <div className="faint">Eng koʻp uchraydigan STIRsiz nomlar (bittasi hal boʻlsa, koʻp tomon hal boʻladi):</div>
+                {why.top.map((t) => (
+                  <div key={`${t.name}|${t.conf}`}>
+                    {n(t.parties)} ta tomon, {n(t.cases)} ta ish · <b>{t.name}</b> · <span className="faint">{WHY_UZ[t.why]}</span>
+                    {t.candidates.length > 0 ? <div className="faint">{t.candidates.join(' · ')}</div> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        )}
         {gapError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{gapError}</div> : null}
         {gap && (
           <div className="ofs-note" role="status">
