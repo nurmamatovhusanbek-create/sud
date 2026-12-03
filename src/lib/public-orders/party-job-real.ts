@@ -103,10 +103,11 @@ async function lookupName(name: string, direct: boolean): Promise<LookupResult> 
       if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
       const hits = (await searchOrganizations(term, { direct })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchOrginfo(name, hits)
-      // another spelling of the query is tried only when orginfo found NOTHING at all: it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
+      // another query is tried only when orginfo found NOTHING at all (or a full page without the company): it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
+      // …except a FULL page (ten: cut off) with no match: the right company may be past the cut, and the next, more specific query (the form kept) lists it
       if (hits.length > 0) {
         found = true
-        break
+        if (!(hits.length >= 10 && match.kind === 'none')) break
       }
     }
     // nothing at all for the full name (and for its other spelling): the brand word alone, decided only by `matchBrand` (one working company, never a branch)

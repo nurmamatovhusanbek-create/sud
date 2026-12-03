@@ -28,7 +28,7 @@ describe('open and migrate', () => {
     expect(fs.existsSync(FILE)).toBe(true)
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((r) => r.name)
     expect(tables).toEqual(expect.arrayContaining(['bills', 'bill_loads', 'found_cases', 'tried', 'case_details', 'meta']))
-    expect(Number(db.prepare('PRAGMA user_version').get()?.user_version)).toBe(12)
+    expect(Number(db.prepare('PRAGMA user_version').get()?.user_version)).toBe(13)
     expect(String(db.prepare('PRAGMA journal_mode').get()?.journal_mode)).toBe('wal')
   })
 
@@ -48,6 +48,25 @@ describe('open and migrate', () => {
     const again = dbm.getDb()
     expect(again.prepare('SELECT case_number FROM order_party_cases ORDER BY case_number').all().map((r) => r.case_number)).toEqual(['2-1-25/1'])
     expect(again.prepare('SELECT case_number FROM order_parties ORDER BY case_number').all().map((r) => r.case_number)).toEqual(['2-1-25/1'])
+    expect(again.prepare('SELECT fold FROM party_names ORDER BY fold').all().map((r) => r.fold)).toEqual(['a'])
+  })
+
+  test('migration 13 marks the cases that hold a name nobody could settle as «to look at again», forgets those names, and leaves settled ones alone', () => {
+    const db = dbm.getDb()
+    const addCase = (n: string, conf: string, tin: string, kind = 'company') => {
+      db.prepare("INSERT INTO order_party_cases (case_number, court, state, at) VALUES (?, 'economic', 'done', 5)").run(n)
+      db.prepare("INSERT INTO order_parties (case_number, role, idx, name, fold, kind, tin, conf) VALUES (?, 'defendant', 0, 'X MCHJ', 'x', ?, ?, ?)").run(n, kind, tin, conf)
+    }
+    addCase('2-1-26/1', 'exact', '111111111')
+    addCase('2-1-26/2', 'none', '')
+    addCase('2-1-26/3', 'ambiguous', '')
+    addCase('2-1-26/4', '', '', 'person')
+    db.prepare("INSERT INTO party_names (fold, name, tin, conf, at) VALUES ('a', 'A', '111111111', 'exact', 1), ('b', 'B', '', 'none', 1), ('c', 'C', '', 'ambiguous', 1)").run()
+    db.exec('PRAGMA user_version = 12')
+    dbm.closeDb()
+    const again = dbm.getDb()
+    expect(again.prepare('SELECT case_number, state, at FROM order_party_cases ORDER BY case_number').all().map((r) => `${r.case_number} ${r.state} ${r.at}`)).toEqual(['2-1-26/1 done 5', '2-1-26/2 error 0', '2-1-26/3 error 0', '2-1-26/4 done 5'])
+    expect(again.prepare('SELECT COUNT(*) n FROM order_parties').get()?.n).toBe(4) // the parties stay until the new look replaces them
     expect(again.prepare('SELECT fold FROM party_names ORDER BY fold').all().map((r) => r.fold)).toEqual(['a'])
   })
 

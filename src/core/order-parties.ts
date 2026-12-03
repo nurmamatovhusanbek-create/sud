@@ -98,23 +98,48 @@ export function partiesOfDetail(data: FullCaseData | null): PartyInput[] {
 }
 
 /**
- * What to type into orginfo's search for a name: the name without quotes and legal-form words in the court's own spelling first (a Cyrillic query works), then the
- * Latin skeleton (spelling differences between the courts and the register: «prokab» / «процаб») as the second try. Short ones (under 3 letters) are not searched.
+ * Words that say what KIND of body a name is, not WHICH one: «xorijiy korxona» (foreign enterprise), «davlat muassasasi» / «DM» (state institution), «unitar», the Russian «учреждение».
+ * They are in the court's text but orginfo's AND-search for the full name finds nothing with them (a search that keeps «XORIJIY KORXONA» or «DAVLAT MUASSASASI» answers «nothing found», the
+ * same name without them answers with the company), and the register writes some of them elsewhere («Toshkent shahar DAVLAT soliq boshqarmasi» for the court's «… SOLIQ BOSHQARMASI» DAVLAT MUASSASASI).
+ * So they are left out of the search and ignored when two names are compared (`coreName`); they never decide which company it is.
+ */
+const NOISE = new Set(['xorijiy', 'xorij', 'davlat', 'muassasasi', 'muassasa', 'dm', 'duk', 'unitar', 'uchrejdeniye', 'uchrejdenie', 'uchrezhdenie'])
+const NOISE_PHRASES =
+  /(?<![\p{L}\p{N}])(?:(?:xorijiy|xorij|хорижий|хориж)\s+(?:korxona\w*|корхона\w*)|(?:davlat|давлат)\s+(?:unitar\s+|унитар\s+)?(?:korxona\w*|muassasa\w*|корхона\w*|муассаса\w*)|(?:unitar|унитар)\s+(?:korxona\w*|корхона\w*)|dm|дм|duk|дук|учреждение)(?![\p{L}\p{N}])/giu
+
+/**
+ * The name's distinctive words without the kind-of-body words above, for comparing two names. A name that is nothing but such words, or is left with fewer than six letters, keeps its
+ * plain distinctive form (so «DAVLAT BANK» never becomes «bank»).
+ */
+export function coreName(s: string): string {
+  const d = distinctiveName(s)
+  const core = d.split(' ').filter((w) => w && !NOISE.has(w)).join(' ')
+  return core.replace(/\s/g, '').length >= 6 ? core : d
+}
+
+/**
+ * What to type into orginfo's search for a name, in order (the next is tried only when the one before found NOTHING at all):
+ *  1. the name in the court's own spelling (a Cyrillic query works) without quotes, the legal-form words AND the kind-of-body words («XORIJIY KORXONA», «DAVLAT MUASSASASI», «DM»);
+ *  2. the Latin skeleton (spelling differences between the courts and the register: «prokab» / «процаб»), the same words;
+ *  3. the name WITH its main legal form («ASKLEPIY MAS`ULIYATI CHEKLANGAN JAMIYAT»: a name that is only a brand finds many companies, and the register lists the right one when the form is kept).
+ * Short ones (under 3 letters) are not searched.
  */
 export function searchTerms(name: string): string[] {
-  const own = name
-    .replace(/["«»“”„]/g, ' ')
-    .replace(/(?<![\p{L}\p{N}])(mchj|aj|ooo|oao|xk|uk|fx|yatt|мчж|аж|ооо|оао|хк|ук)(?![\p{L}\p{N}])/giu, ' ')
-    .replace(/(mas'?uliyati cheklangan jamiyat\w*|aksiyadorlik jamiyat\w*|aktsiyadorlik jamiyat\w*|масъулияти чекланган жамият\w*|акциядорлик жамият\w*)/gi, ' ')
+  const plain = name.replace(/["«»“”„]/g, ' ').replace(NOISE_PHRASES, ' ')
+  const noAbbr = plain.replace(/(?<![\p{L}\p{N}])(mchj|aj|ooo|oao|xk|uk|fx|yatt|мчж|аж|ооо|оао|хк|ук)(?![\p{L}\p{N}])/giu, ' ')
+  const own = noAbbr
+    .replace(/(mas['’‘ʻʼ`´]?uliyati cheklangan jamiyat\w*|aksiyadorlik jamiyat\w*|aktsiyadorlik jamiyat\w*|масъулияти чекланган жамият\w*|акциядорлик жамият\w*)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  const fold = distinctiveName(name)
-  // a second search only when it says something new: for a Latin name the skeleton is the same words (case and punctuation only), and asking orginfo twice for the same thing is a wasted request
+  const fold = coreName(name)
+  const withForm = noAbbr.replace(/\s+/g, ' ').trim() // only differs from `own` when the court wrote the long form out («… MAS`ULIYATI CHEKLANGAN JAMIYAT»)
+  // a further search only when it says something new: for a Latin name the skeleton is the same words (case and punctuation only), and asking orginfo twice for the same thing is a wasted request
   const canon = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   const out: string[] = []
-  for (const t of [own, fold]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
+  for (const t of [own, fold, withForm]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
   return out
 }
+
 
 export type NameMatch =
   | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'brand' | 'liquidated'; orgName: string }
@@ -135,14 +160,14 @@ export interface OrgHit {
  */
 export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const valid = hits.filter((h) => isTin(h.tin))
-  const want = distinctiveName(name)
+  const want = coreName(name)
   // the same distinctive name is the same company even when it is short (samePartyName refuses a one-syllable skeleton on purpose: «os» would match anything)
-  const exact = want.length >= 3 ? valid.filter((h) => distinctiveName(h.name) === want) : []
+  const exact = want.length >= 3 ? valid.filter((h) => coreName(h.name) === want) : []
   // PARTIAL = the court's name is INSIDE the registered one (the register adds a legal form or a longer style: «Ipoteka bank» → «IPOTEKA-BANK aksiyadorlik tijorat ipoteka banki»). The REVERSE
   // (a registered name inside a longer court name) is NOT accepted: the court's extra words («… Toshkent viloyati hududiy boshqarmasi») name a MORE SPECIFIC body, and the registered
   // one would be its parent: another company's STIR taken as this one's.
-  const courtTokens = partyTokens(name)
-  const same = valid.filter((h) => samePartyName(name, h.name) && (() => { const t = partyTokens(h.name); return t.length >= courtTokens.length && courtTokens.every((w) => t.includes(w)) })())
+  const courtTokens = partyTokens(coreName(name))
+  const same = valid.filter((h) => samePartyName(coreName(name), coreName(h.name)) && (() => { const t = partyTokens(coreName(h.name)); return t.length >= courtTokens.length && courtTokens.every((w) => t.includes(w)) })())
   const label = (h: OrgHit) => `${h.tin} ${h.name}${h.active === false ? ' (tugatilgan)' : ''}`.slice(0, 90)
   // the tiers, best first: an ACTIVE company with exactly this name, an ACTIVE one that has the name inside its registered (longer) one, then the same two among the LIQUIDATED.
   // A working company is preferred even to a liquidated namesake with the court's exact words: the court's «Ипотека банк» is the working bank, registered as «IPOTEKA-BANK aksiyadorlik

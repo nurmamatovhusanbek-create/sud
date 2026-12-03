@@ -169,4 +169,14 @@ DELETE FROM order_parties WHERE case_number NOT IN (SELECT case_number FROM orde
 DELETE FROM party_names WHERE conf IN ('partial', 'brand', 'liquidated');
 `,
   },
+  {
+    // the search now leaves out «XORIJIY KORXONA», «DAVLAT MUASSASASI», «DM» (orginfo answers «nothing» with them) and the comparison ignores such words: the names that found NOTHING or could not be
+    // chosen are forgotten, and the cases that hold one are marked «to look at again» (their parties stay as they are until the new look replaces them; the pages are stored: orginfo searches only)
+    v: 13,
+    sql: `
+UPDATE order_party_cases SET state = 'error', at = 0, note = 'qoidalar yangilandi: qayta koʻriladi'
+  WHERE state = 'done' AND case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none') AND kind <> 'person');
+DELETE FROM party_names WHERE tin = '' AND conf IN ('ambiguous', 'none');
+`,
+  },
 ]

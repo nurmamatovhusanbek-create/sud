@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, summarizeWhy, whyUnconfirmed, type PartyGroup, type PartyInput } from '../order-parties'
+import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, coreName, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, summarizeWhy, whyUnconfirmed, type PartyGroup, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -272,5 +272,56 @@ describe('why a company has no confirmed STIR', () => {
     expect(s.top.map((t) => t.name)).toEqual(['ALFA STROY MCHJ', 'GAMMA PLYUS MCHJ'])
     expect(summarizeWhy(groups, now, 3).top[2]!.candidates).toEqual(['1 A', '2 B', '3 C'])
     expect(summarizeWhy([], now)).toEqual({ unconfirmed: { parties: 0, names: 0 }, reasons: [], reask: { parties: 0, names: 0 }, top: [] })
+  })
+})
+
+describe('the names the owner tried by hand on orginfo (Dec 2026)', () => {
+  const ASK = '"ASKLEPIY" MAS`ULIYATI CHEKLANGAN JAMIYAT XORIJIY KORXONA'
+  const STATE = '"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DAVLAT MUASSASASI'
+  const LONG = '"DAVLAT AKTIVLARINI BOSHQARISH AGENLIGI HUZURIDAGI DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZINING TOSHKENT SHAHAR HUDUDIY BOSHQARMASI" DAVLAT MUASSASASI'
+
+  test('the search leaves out «XORIJIY KORXONA», «DAVLAT MUASSASASI» and «DM»; the form is kept only in a LATER search, for a name that found nothing', () => {
+    // «all words» and the full court name found nothing; without the kind-of-body words, with the main legal form kept, orginfo answered
+    expect(searchTerms(ASK)).toEqual(['ASKLEPIY', 'ASKLEPIY MAS`ULIYATI CHEKLANGAN JAMIYAT'])
+    expect(searchTerms(STATE)).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
+    expect(searchTerms('"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DM')).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
+    expect(searchTerms('"MIROBOD TUMAN SOLIQ INSPEKSIYASI" ДМ')[0]).toBe('MIROBOD TUMAN SOLIQ INSPEKSIYASI')
+    expect(searchTerms('УЧРЕЖДЕНИЕ "O`ZBEKISTON MILLIY GVARDIYASI QO`RIQLASH BOSH BOSHQARMASI"')[0]).toBe('O`ZBEKISTON MILLIY GVARDIYASI QO`RIQLASH BOSH BOSHQARMASI')
+    // a plain MChJ is searched as before
+    expect(searchTerms('ALIBAZAR GLOBAL MCHJ')).toEqual(['ALIBAZAR GLOBAL'])
+  })
+
+  test('the court\'s «ASKLEPIY … XORIJIY KORXONA» is the one registered «ASKLEPIY», not its namesakes', () => {
+    const hits = [
+      { name: '"ASKLEPIY" mas`uliyati cheklangan jamiyati', tin: '200712872' },
+      { name: '"ASKLEPIY-PHARM" mas‘uliyati cheklangan jamiyati', tin: '307601006', active: false },
+      { name: '"ASKLEPIY-SVIFT" mas‘uliyati cheklangan jamiyati', tin: '202717334' },
+    ]
+    expect(matchOrginfo(ASK, hits)).toEqual({ kind: 'found', tin: '200712872', conf: 'exact', orgName: '"ASKLEPIY" mas`uliyati cheklangan jamiyati' })
+  })
+
+  test('«… SOLIQ BOSHQARMASI» DAVLAT MUASSASASI is the register\'s «Toshkent shahar DAVLAT soliq boshqarmasi» (the word in another place), and no other body', () => {
+    const hits = [
+      { name: 'Toshkent shahar Davlat soliq boshqarmasi', tin: '201249885' },
+      { name: 'Toshkent viloyati Davlat soliq boshqarmasi', tin: '300000011' },
+      { name: 'Yunusobod tumani Davlat soliq inspeksiyasi', tin: '300000010' },
+    ]
+    for (const name of [STATE, '"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DM', 'TOSHKENT SHAHAR SOLIQ BOSHQARMASI']) {
+      expect(matchOrginfo(name, hits)).toMatchObject({ kind: 'found', tin: '201249885', conf: 'exact' })
+    }
+    // the same words but a MORE specific court body is not the parent: the court's extra words are not inside the registered name
+    expect(matchOrginfo('"TOSHKENT SHAHAR SOLIQ BOSHQARMASI MIROBOD BOLIMI" DM', hits)).toEqual({ kind: 'none' })
+  })
+
+  test('a very long state body written out in full matches its own registration', () => {
+    const reg = 'DAVLAT AKTIVLARINI BOSHQARISH AGENLIGI HUZURIDAGI DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZINING TOSHKENT SHAHAR HUDUDIY BOSHQARMASI'
+    expect(searchTerms(LONG)[0]).toBe(reg) // the name as the owner searched it by hand (its own «DAVLAT» words stay in this first search)
+    expect(matchOrginfo(LONG, [{ name: reg, tin: '201502223' }])).toMatchObject({ kind: 'found', tin: '201502223', conf: 'exact' })
+  })
+
+  test('kind-of-body words never make two different companies the same, and a name left with almost nothing keeps its words', () => {
+    expect(coreName(ASK)).toBe('asklepiy')
+    expect(coreName('DAVLAT BANK')).toBe('davlat bank') // «bank» alone (4 letters) would match every bank
+    expect(matchOrginfo('"BETA GRUPP" XORIJIY KORXONA', [{ name: '"BETA SERVIS" MCHJ', tin: '300000001' }])).toEqual({ kind: 'none' })
   })
 })
