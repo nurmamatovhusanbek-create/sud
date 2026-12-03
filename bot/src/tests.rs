@@ -2098,6 +2098,59 @@ mod access_control {
         assert_eq!(n["unread"], 5);
     }
 
+    fn keys_of(m: &crate::telegram::Sent) -> String {
+        m.markup.as_ref().map(|k| k.to_string()).unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn the_chat_has_the_watch_buttons_on_a_company_card_and_a_watch_list_with_a_remove_button_each() {
+        let (sh, _b) = bot_with_admin().await;
+        sh.link.lock().unwrap().pull(crate::state::now()); // the app is on
+        // the card of a company that is not watched: «Kuzatuvga olish»
+        handle_update(sh.clone(), message(ADMIN, &format!("/company {TIN}"))).await;
+        let card = to(&sh, ADMIN).into_iter().last().unwrap();
+        assert!(keys_of(&card).contains(&format!("wt:on:{TIN}")) && !keys_of(&card).contains("wt:off:"), "{}", keys_of(&card));
+        assert!(keys_of(&card).contains("web_app"), "the Mini App button stays");
+        // the admin presses it: his own request needs no approval, the app is asked to put it on the list
+        handle_update(sh.clone(), press(ADMIN, &format!("wt:on:{TIN}"))).await;
+        let jobs = sh.link.lock().unwrap().pull(crate::state::now());
+        assert_eq!(jobs.len(), 1, "{:?}", to(&sh, ADMIN).last());
+        sh.link.lock().unwrap().finish(jobs[0].0, true, "", crate::state::now());
+        // the card now says «Kuzatuvdan olish», «/watch» lists it with a remove button, and /stats STIR carries the same button
+        handle_update(sh.clone(), message(ADMIN, &format!("/company {TIN}"))).await;
+        assert!(keys_of(&to(&sh, ADMIN).into_iter().last().unwrap()).contains(&format!("wt:off:{TIN}")));
+        handle_update(sh.clone(), message(ADMIN, &format!("/stats {TIN}"))).await;
+        assert!(keys_of(&to(&sh, ADMIN).into_iter().last().unwrap()).contains(&format!("wt:off:{TIN}")));
+        handle_update(sh.clone(), message(ADMIN, "/watch")).await;
+        let list = to(&sh, ADMIN).into_iter().last().unwrap();
+        assert!(list.text.contains(TIN) && keys_of(&list).contains(&format!("wt:off:{TIN}")), "{} {}", list.text, keys_of(&list));
+        // a person who did NOT ask sees the company on the list but gets no remove button
+        handle_update(sh.clone(), message(4242, "/watch")).await;
+        let other = to(&sh, 4242).into_iter().last().unwrap();
+        assert!(other.text.contains(TIN) && !keys_of(&other).contains("wt:off:"), "{} {}", other.text, keys_of(&other));
+        handle_update(sh.clone(), press(4242, &format!("wt:off:{TIN}"))).await;
+        assert!(to(&sh, 4242).into_iter().last().unwrap().text.contains("soʻragan odam yoki admin"), "{:?}", to(&sh, 4242).last());
+        assert!(!sh.link.lock().unwrap().jobs.iter().any(|j| matches!(&j.what, crate::link::What::Watch { on: false, .. })), "no removal was asked of the app");
+        // the admin removes it from the list: the app is asked to take it off
+        handle_update(sh.clone(), press(ADMIN, &format!("wt:off:{TIN}"))).await;
+        let off = sh.link.lock().unwrap().pull(crate::state::now());
+        assert_eq!(crate::link::pull_json(&off)["jobs"][0]["on"], false);
+        sh.link.lock().unwrap().finish(off[0].0, true, "", crate::state::now());
+        handle_update(sh.clone(), message(ADMIN, "/watch")).await;
+        let empty = to(&sh, ADMIN).into_iter().last().unwrap().text;
+        assert!(!empty.contains(TIN) && empty.contains("Kompaniya kartasidagi «Kuzatuvga olish»"), "{empty}"); // (the app never said its list here, so it adds that it is not connected)
+        // an ordinary person's «Kuzatuvga olish» in the chat goes to the admin, like in the Mini App
+        handle_update(sh.clone(), press(4242, &format!("wt:on:{TIN}"))).await;
+        assert!(to(&sh, 4242).into_iter().last().unwrap().text.contains("adminga yuborildi"));
+        handle_update(sh.clone(), message(4242, &format!("/company {TIN}"))).await;
+        assert!(!keys_of(&to(&sh, 4242).into_iter().last().unwrap()).contains("wt:"), "waiting for the admin: no button");
+        // bad data is ignored
+        let before = sh.outbox.captured().len();
+        handle_update(sh.clone(), press(ADMIN, "wt:on:12")).await;
+        handle_update(sh.clone(), press(ADMIN, "wt:zap:207275139")).await;
+        assert_eq!(sh.outbox.captured().len(), before);
+    }
+
     #[tokio::test]
     async fn a_stranger_is_told_how_to_ask_and_the_admin_decides_with_buttons() {
         let (sh, _b) = bot_with_admin().await;

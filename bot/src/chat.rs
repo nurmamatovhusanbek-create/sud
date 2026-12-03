@@ -19,7 +19,8 @@ Shunchaki yozing: ish raqami (<code>2-1004-2603/8020</code>), kvitansiya raqami,
 /start: bosh menyu (sizga ochiq boʻlimlar)\n\
 /hearings [kun] [STIR]: yaqin majlislar (14 kun); STIRsiz yozsangiz kompaniyani tanlaysiz\n\
 /stats [STIR]: sonlar, kompaniyalar va ishlar\n\
-/company STIR: kompaniya\n\
+/company STIR: kompaniya (kartasida «Kuzatuvga olish» / «Kuzatuvdan olish»)\n\
+/watch: Telegram orqali kuzatilayotgan kompaniyalar (har biriga «Kuzatuvdan olish» tugmasi)\n\
 /refresh STIR: kompaniyani sud saytlaridan qayta yigʻdirish (ilova yoqilgan boʻlsa)\n\
 /orders: sud qarorlari roʻyxati (filtr tugmalari bilan); /orders ish raqami yoki STIR: shu ish yoki kompaniya qarorlari (PDF)\n\
 /case raqam: ish maʼlumoti\n\
@@ -320,6 +321,68 @@ fn app_button(sh: &Shared, param: &str, key: &str) -> Option<Value> {
     Some(json!({ "inline_keyboard": [[{ "text": "Mini Appʼda ochish", "web_app": { "url": format!("{base}/app?{q}") } }]] }))
 }
 
+/// the watch button under a company card, for THIS person: «Kuzatuvga olish» when it is not on the app's Telegram list, «Kuzatuvdan olish» when it is and they may take it off (who asked, or the
+/// admin); none while their request waits for the admin, when somebody else's company is on the list, or when the person may not ask the app
+async fn watch_row(sh: &Arc<Shared>, tin: &str, uid: i64) -> Option<Value> {
+    let a = sh.access(uid).await;
+    if !a.can(Feat::Ask) {
+        return None;
+    }
+    match sh.watch_info(tin, uid, a.is_admin()) {
+        ("on", true) => Some(json!([{ "text": "✖ Kuzatuvdan olish", "callback_data": format!("wt:off:{tin}") }])),
+        ("off", _) => Some(json!([{ "text": "👁 Kuzatuvga olish", "callback_data": format!("wt:on:{tin}") }])),
+        _ => None,
+    }
+}
+
+/// `markup` (the «Mini Appʼda ochish» row, or none) with the watch row added under it
+fn with_row(markup: Option<Value>, row: Option<Value>) -> Option<Value> {
+    let Some(row) = row else { return markup };
+    let mut rows = markup.as_ref().and_then(|m| m["inline_keyboard"].as_array().cloned()).unwrap_or_default();
+    rows.push(row);
+    Some(json!({ "inline_keyboard": rows }))
+}
+
+/// «/watch»: the companies on the app's «Telegram orqali kuzatilayotgan» list, each with its «Kuzatuvdan olish» button for who may take it off
+async fn watch_reply(sh: &Arc<Shared>, chat: i64, me: &Access) {
+    const MAX: usize = 25;
+    let (tins, heard) = sh.watched_tins();
+    if tins.is_empty() {
+        let first = if heard { "Telegram orqali kuzatilayotgan kompaniya yoʻq." } else { "Ilova hali ulanmagan: roʻyxat ilova yoqilgach yangilanadi." };
+        sh.outbox.send(chat, &format!("{first}\nKompaniya kartasidagi «Kuzatuvga olish» tugmasi uni qoʻshadi (admin tasdiqlagach)."), None).await;
+        return;
+    }
+    let mut lines = Vec::new();
+    let mut keys = Vec::new();
+    for tin in tins.iter().take(MAX) {
+        let name = sh.display_name(tin).await;
+        let short: String = lat(&name).chars().take(22).collect();
+        lines.push(if name.is_empty() { format!("• <code>{tin}</code>") } else { format!("• <b>{}</b> · <code>{tin}</code>", esc(&lat(&name))) });
+        let (_, can) = sh.watch_info(tin, chat, me.is_admin());
+        if can && me.can(Feat::Ask) {
+            keys.push(json!([{ "text": format!("✖ Kuzatuvdan olish · {}", if short.is_empty() { tin.clone() } else { short }), "callback_data": format!("wt:off:{tin}") }]));
+        }
+    }
+    let more = if tins.len() > MAX { format!("\n…va yana {} ta (hammasi Mini Appʼda)", tins.len() - MAX) } else { String::new() };
+    let note = if keys.is_empty() { "\n<i>Uni faqat soʻragan odam yoki admin kuzatuvdan olishi mumkin.</i>" } else { "" };
+    let text = format!("👁 <b>Telegram orqali kuzatilayotgan</b> · {}\n{}{more}{note}", tins.len(), lines.join("\n"));
+    sh.outbox.send_html(chat, &clip_html(&text, CHAT_MAX), if keys.is_empty() { None } else { Some(json!({ "inline_keyboard": keys })) }).await;
+}
+
+/// «wt:on:<STIR>» / «wt:off:<STIR>»: the watch button of a company card or of «/watch»; the same decision as the Mini App's button (`admin::watch_toggle`)
+async fn watch_press(sh: &Arc<Shared>, me: &Access, chat: i64, data: &str) {
+    let mut it = data.split(':');
+    let (verb, tin) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) || !(verb == "on" || verb == "off") {
+        return;
+    }
+    let text = match crate::admin::watch_toggle(sh, tin, verb == "on", chat, me.is_admin()).await {
+        Ok(o) => o.message,
+        Err(e) => e.message(),
+    };
+    sh.outbox.send(chat, &text, None).await;
+}
+
 /// at most this many hearings in one message (Telegram refuses a text over 4096 characters: a hundred rows do not fit)
 const CHAT_PAGE: usize = 10;
 
@@ -420,6 +483,10 @@ async fn show(sh: &Arc<Shared>, chat: i64, what: &str, key: &str) {
     match reply {
         Ok(t) => {
             let mut markup = app_button(sh, param, key);
+            // a company card also carries the watch button for this person
+            if what == "k" {
+                markup = with_row(markup, watch_row(sh, key, chat).await);
+            }
             // a case with downloaded court orders gets a button for them (all its instances)
             if what == "c" {
                 let n = sh.orders_of_case(key).await.map(|o| o.len()).unwrap_or(0);
@@ -755,6 +822,14 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
             }
             return;
         }
+        // «wt:on|off:<STIR>»: «Kuzatuvga olish» / «Kuzatuvdan olish» under a company card or in «/watch»
+        if let Some(rest) = data.strip_prefix("wt:") {
+            if !me.can(Feat::Ask) {
+                return deny(&sh, chat, Feat::Ask).await;
+            }
+            watch_press(&sh, &me, chat, rest).await;
+            return;
+        }
         // «m:…»: the main menu
         if let Some(rest) = data.strip_prefix("m:") {
             menu_press(&sh, &me, chat, msg_id, rest).await;
@@ -900,7 +975,7 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
     // the feature a command needs; a person without it is told so (a plain message is a search)
     let need: Option<Feat> = match cmd {
         "/hearings" => Some(Feat::Hearings),
-        "/stats" | "/company" => Some(Feat::Companies),
+        "/stats" | "/company" | "/watch" => Some(Feat::Companies),
         "/case" => Some(Feat::Cases),
         "/bill" => Some(Feat::Bills),
         "/orders" | "/qarorlar" => Some(Feat::Orders),
@@ -920,11 +995,15 @@ pub async fn handle_update(sh: Arc<Shared>, u: Value) {
         }
         "/settings" | "/reminders" => settings_reply(&sh, chat, uid).await,
         "/refresh" => refresh_reply(&sh, chat, arg).await,
+        "/watch" => watch_reply(&sh, chat, &me).await,
         "/stats" => {
             let tin: String = arg.chars().filter(|c| c.is_ascii_digit()).collect();
             if tin.len() == 9 {
                 match sh.overview(&tin).await {
-                    Ok(o) => sh.outbox.send_html(chat, &clip_html(&overview_text(&o), CHAT_MAX), app_button(&sh, "company", &tin)).await,
+                    Ok(o) => {
+                        let markup = with_row(app_button(&sh, "company", &tin), watch_row(&sh, &tin, chat).await);
+                        sh.outbox.send_html(chat, &clip_html(&overview_text(&o), CHAT_MAX), markup).await
+                    }
                     Err(e) => sh.outbox.send(chat, &e.message(), None).await,
                 }
             } else {

@@ -626,6 +626,47 @@ pub async fn ask_watch(sh: &Arc<Shared>, tin: &str, who_id: i64, is_admin: bool)
     }
 }
 
+/// what pressing «Kuzatuvga olish» / «Kuzatuvdan olish» came to: a short status word (`queued`, `joined`, `not_linked`, `full`, `too_many`, `recent`, `pending`, `already`, `not_watched`) and a plain sentence for the person
+pub struct WatchOutcome {
+    pub status: &'static str,
+    pub message: String,
+}
+
+/// The ONE place a person's «Kuzatuvga olish» (`on`) / «Kuzatuvdan olish» (off) is decided, for the Mini App and the chat alike. ON: an ordinary person's request goes to the ADMIN (nothing happens until
+/// he approves; his own request is approved at once). OFF: only the person who asked, or the admin, and straight to the app (it only removes). A refusal is an error with its sentence.
+pub async fn watch_toggle(sh: &Arc<Shared>, tin: &str, on: bool, uid: i64, admin: bool) -> crate::error::AppResult<WatchOutcome> {
+    use crate::link::Queued;
+    let queued = |asked: Queued, done: &str| {
+        let status = match &asked {
+            Queued::New => "queued",
+            Queued::Joined => "joined",
+            Queued::NotLinked => "not_linked",
+            Queued::Full => "full",
+            Queued::TooMany => "too_many",
+            Queued::Recent(_) => "recent",
+        };
+        WatchOutcome { status, message: crate::format::plain(&crate::chat::queued_text(asked, &format!("STIR {tin}"), done)) }
+    };
+    if !on {
+        let (state, can_remove) = sh.watch_info(tin, uid, admin);
+        if state != "on" {
+            return Ok(WatchOutcome { status: "not_watched", message: "Bu kompaniya Telegram orqali kuzatilmayapti.".into() });
+        }
+        if !can_remove {
+            return Err(crate::error::AppError::Denied("Kompaniyani faqat uni soʻragan odam yoki admin kuzatuvdan olishi mumkin.".into()));
+        }
+        let name = sh.display_name(tin).await;
+        return Ok(queued(sh.queue_watch(tin, false, vec![(uid, sh.person_name(uid))], name), "kuzatuvdan olingan"));
+    }
+    Ok(match ask_watch(sh, tin, uid, admin).await {
+        WatchAsk::Queued(q) => queued(q, "kuzatuvga olingan"),
+        WatchAsk::Sent => WatchOutcome { status: "pending", message: "Soʻrov adminga yuborildi. Admin tasdiqlasa, kompaniya ilovada «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshiladi va sizga xabar beraman.".into() },
+        WatchAsk::Waiting => WatchOutcome { status: "pending", message: "Soʻrovingiz admin javobini kutmoqda.".into() },
+        WatchAsk::Already => WatchOutcome { status: "already", message: "Bu kompaniya allaqachon Telegram orqali kuzatilmoqda.".into() },
+        WatchAsk::Full => WatchOutcome { status: "full", message: "Kutilayotgan soʻrovlar juda koʻp: admin avvalgilarini hal qilsin.".into() },
+    })
+}
+
 /// The admin's button under a watch request (`data` is what follows «wa:»): `y:<STIR>` approves (the app is asked), `n:<STIR>` rejects (the people who asked are told).
 pub async fn watch_press(sh: &Arc<Shared>, chat: i64, data: &str) {
     let mut it = data.split(':');
