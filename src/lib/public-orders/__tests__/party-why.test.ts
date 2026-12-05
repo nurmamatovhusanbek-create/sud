@@ -53,7 +53,7 @@ describe('why parties have no confirmed STIR', () => {
     // beta was asked 20 days ago: the next run asks it again; the others have no answer recorded (never asked there)
     expect(w.reask).toEqual({ parties: 1, names: 1 })
     expect(w.top[0]).toMatchObject({ name: alfa, parties: 2, cases: 2, why: 'elsewhere' })
-    expect(w.top.find((t) => t.name === beta)?.candidates).toEqual(['300000001 BETA GRUPP MCHJ', '300000002 BETA GRUPP MCHJ'])
+    expect(w.top.find((t) => t.name === beta)?.candidates).toEqual(['300000001 BETA GRUPP MCHJ', '300000002 BETA GRUPP PLUS MCHJ'])
     // the whole breakdown accounts for every party
     expect(w.strong + w.weak.partial + w.weak.brand + w.weak.liquidated + w.notLooked.person + w.notLooked.other + w.unconfirmed.parties).toBe(w.parties)
   })
