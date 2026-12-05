@@ -17,7 +17,7 @@ import { retireCaseSnapshots } from './snapshot-store'
 import { jobsBrief, parseCommand, realDeps as realRemoteDeps, runRemoteCommand, type JobsBrief, type RemoteCommand } from './remote-control'
 import { readTelegram } from './telegram-config'
 import { watchRunning } from './watch'
-import { addTelegramWatch, removeTelegramWatch, telegramBrief } from './telegram-watch'
+import { addTelegramWatch, removeTelegramWatch, seedTelegramWatchOnce, telegramBrief } from './telegram-watch'
 import { logger } from '@/infra/logger'
 
 /**
@@ -372,7 +372,7 @@ const REAL: LinkDeps = {
     return { busy: backupBusy(), doneStartedAt: ok ? b.startedAt : 0, doneId: ok ? b.result!.id : '' }
   },
   backupNow: () => backupNow(),
-  appStatus: async () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), telegram: telegramBrief(), jobs: await jobsBrief(readLink().remote) }),
+  appStatus: async () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), telegram: (seedTelegramWatchOnce(), telegramBrief()), jobs: await jobsBrief(readLink().remote) }),
   command: async (c) => runRemoteCommand(c, await realRemoteDeps()),
 }
 

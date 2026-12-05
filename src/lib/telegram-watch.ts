@@ -1,5 +1,6 @@
 import 'server-only'
 import { getDb } from './db'
+import { companyNameOf } from './db-buckets'
 
 /**
  * «Telegram orqali kuzatilayotgan»: the companies a person asked the BOT to watch and the bot's ADMIN approved. The list is only a list: approving starts nothing (no court list, no
@@ -55,6 +56,29 @@ export function addTelegramWatch(e: { tin: string; name?: string; by?: Array<{ i
 export function removeTelegramWatch(tin: string): boolean {
   if (!TIN.test(tin)) return false
   return getDb().prepare('DELETE FROM meta WHERE k = ?').run(PREFIX + tin).changes > 0
+}
+
+const SEEDED = 'tg_watch_seeded'
+
+/**
+ * The companies the app already HELD before the Telegram list existed are put on it, ONCE (the owner's decision: the bot's «Kuzatuvda» was empty and its «Kuzatuvdan olish» had nothing to
+ * remove). They are on the list with nobody who asked (the admin can take them off), and a company taken off later never comes back by this: the marker is written the first time, whatever
+ * the list is by then. Returns how many were put on. It only writes the list (like approving a request): nothing is scraped, nothing starts.
+ */
+export function seedTelegramWatchOnce(now: number = Date.now()): number {
+  try {
+    const db = getDb()
+    if (db.prepare('SELECT 1 FROM meta WHERE k = ?').get(SEEDED)) return 0
+    let n = 0
+    for (const r of db.prepare('SELECT tin FROM companies').all()) {
+      const tin = String(r.tin)
+      if (addTelegramWatch({ tin, name: companyNameOf(tin, db) ?? '' }, now)) n++
+    }
+    db.prepare('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)').run(SEEDED, String(now))
+    return n
+  } catch {
+    return 0 // no database yet: tried again at the next pull
+  }
 }
 
 /** what the app tells the bot in every pull: each company and the ids of the people who asked for it */
