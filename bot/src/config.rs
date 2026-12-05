@@ -25,6 +25,10 @@ pub struct Config {
     pub alerts: bool,
     /// the app is called silent after this many hours without asking for work (`ALERT_APP_SILENT_HOURS`, default 6)
     pub app_silent_hours: i64,
+    /// the admin's password for remote control (`ADMIN_PASSWORD`; at least eight characters, else ignored). Without it only the phone's fingerprint / face works, and a phone enrols with fresh launch data alone.
+    pub admin_password: Option<String>,
+    /// change it (`ADMIN_EPOCH`) to revoke every phone that was enrolled for remote control at once
+    pub admin_epoch: String,
 }
 
 fn env(k: &str) -> Option<String> {
@@ -55,6 +59,8 @@ impl Config {
             alert_users,
             alerts: env("ALERTS").map(|v| v != "0").unwrap_or(true),
             app_silent_hours: env("ALERT_APP_SILENT_HOURS").and_then(|p| p.parse().ok()).filter(|h| *h >= 1).unwrap_or(6),
+            admin_password: env("ADMIN_PASSWORD").filter(|p| p.chars().count() >= 8),
+            admin_epoch: env("ADMIN_EPOCH").unwrap_or_else(|| "1".to_string()),
         })
     }
 }
@@ -80,6 +86,8 @@ impl Config {
             alert_users: vec![4242],
             alerts: false,
             app_silent_hours: 6,
+            admin_password: None,
+            admin_epoch: "1".into(),
         }
     }
 }

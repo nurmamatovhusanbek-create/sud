@@ -14,6 +14,7 @@ import { scheduleBrief, type ScheduleBrief } from '@/core/orders-schedule'
 import { schedule, scheduleConfig } from './public-orders/download-schedule-real'
 import type { CourtType } from './court-case-types'
 import { retireCaseSnapshots } from './snapshot-store'
+import { jobsBrief, parseCommand, realDeps as realRemoteDeps, runRemoteCommand, type JobsBrief, type RemoteCommand } from './remote-control'
 import { readTelegram } from './telegram-config'
 import { watchRunning } from './watch'
 import { addTelegramWatch, removeTelegramWatch, telegramBrief } from './telegram-watch'
@@ -92,12 +93,16 @@ export interface LinkDeps {
   backup: () => BackupView
   backupNow: () => BackupNow
   /** what the app tells the bot about itself in every «anything for me?» (the download schedule); absent = nothing */
-  appStatus?: () => { schedule: ScheduleBrief; telegram?: Array<{ tin: string; by: number[] }> } | null
+  appStatus?: () => Promise<{ schedule: ScheduleBrief; telegram?: Array<{ tin: string; by: number[] }>; jobs?: JobsBrief } | null> | { schedule: ScheduleBrief; telegram?: Array<{ tin: string; by: number[] }>; jobs?: JobsBrief } | null
+  /** run one remote command from the bot's admin (only when the owner switched «Masofaviy boshqaruv» on) */
+  command?: (c: RemoteCommand) => Promise<{ ok: boolean; note: string }>
 }
 
 export interface LinkStatus {
   enabled: boolean
   url: string
+  /** the owner allows the bot's admin to control the long jobs from his phone */
+  remote: boolean
   hasBot: boolean
   /** epoch ms of the last answer from the bot to «anything for me?» (0 = none yet since the start) */
   lastPullAt: number
@@ -108,6 +113,8 @@ export interface LinkStatus {
 }
 
 interface Slot {
+  /** ids of the commands already run (the bot hands each out once; this is a second guard) */
+  seenCommands: Set<number>
   todo: LinkJob[]
   running: string | null
   awaiting: Finished[]
@@ -119,7 +126,7 @@ interface Slot {
   timer?: ReturnType<typeof setInterval>
 }
 const g = globalThis as unknown as { __sudBotLink?: Slot }
-const slot = (): Slot => (g.__sudBotLink ??= { todo: [], running: null, awaiting: [], ticking: false, lastPingedId: '', lastPullAt: 0, lastPingAt: 0, lastError: null })
+const slot = (): Slot => (g.__sudBotLink ??= { seenCommands: new Set(), todo: [], running: null, awaiting: [], ticking: false, lastPingedId: '', lastPullAt: 0, lastPingAt: 0, lastError: null })
 /** tests start from nothing */
 export const forgetLink = (): void => {
   const s = g.__sudBotLink
@@ -133,18 +140,21 @@ const TIN = /^\d{9}$/
 export type Asker = { id: number; name: string }
 
 /** a job the bot asks for: refresh a company (`tin`), download one order's PDF (`pdfId`), or put a company on (`watch: true`) or take it off (`watch: false`) the «Telegram orqali kuzatilayotgan» list */
-export type LinkJob = { id: number; tin: string } | { id: number; pdfId: string } | { id: number; tin: string; watch: boolean; name: string; by: Asker[] }
+export type LinkJob = { id: number; tin: string } | { id: number; pdfId: string } | { id: number; tin: string; watch: boolean; name: string; by: Asker[] } | { id: number; command: RemoteCommand }
 
-const labelOf = (j: LinkJob): string => ('pdfId' in j ? j.pdfId : 'watch' in j ? `w:${j.tin}` : j.tin)
+const labelOf = (j: LinkJob): string => ('command' in j ? `cmd:${j.command.kind}` : 'pdfId' in j ? j.pdfId : 'watch' in j ? `w:${j.tin}` : j.tin)
 
 /** the jobs in the bot's answer, checked: a whole number id and a STIR of nine digits, or an order file id of the shapes the app writes; anything else is dropped */
 export function parseJobs(v: unknown): LinkJob[] {
   if (!Array.isArray(v)) return []
   const out: LinkJob[] = []
   for (const j of v.slice(0, 50)) {
-    const o = j as { id?: unknown; tin?: unknown; kind?: unknown; pdfId?: unknown; on?: unknown; name?: unknown; by?: unknown }
+    const o = j as { id?: unknown; tin?: unknown; kind?: unknown; pdfId?: unknown; on?: unknown; name?: unknown; by?: unknown; command?: unknown; scope?: unknown }
     if (typeof o?.id !== 'number' || !Number.isSafeInteger(o.id) || o.id <= 0) continue
-    if (o.kind === 'watch') {
+    if (o.kind === 'command') {
+      const c = parseCommand(o.command, o.scope)
+      if (c) out.push({ id: o.id, command: c })
+    } else if (o.kind === 'watch') {
       if (typeof o.tin === 'string' && TIN.test(o.tin) && typeof o.on === 'boolean') {
         const by = (Array.isArray(o.by) ? o.by : []).filter((b): b is Asker => !!b && Number.isSafeInteger((b as Asker).id) && (b as Asker).id > 0).slice(0, 50).map((b) => ({ id: b.id, name: String(b.name ?? '').slice(0, 40) }))
         out.push({ id: o.id, tin: o.tin, watch: o.on, name: typeof o.name === 'string' ? o.name.slice(0, 200) : '', by })
@@ -177,19 +187,39 @@ export async function linkTick(d: LinkDeps): Promise<void> {
   s.ticking = true
   try {
     // 1. anything for me? (this is also how the bot knows the app is on)
-    const r = await d.post('/link/pull', { app: d.appStatus?.() ?? undefined })
+    const commands: Array<Promise<void>> = []
+    const r = await d.post('/link/pull', { app: (await d.appStatus?.()) ?? undefined })
     if (r.ok) {
       s.lastPullAt = d.now()
       s.lastError = null
-      for (const j of parseJobs(r.jobs)) if (!s.todo.some((t) => t.id === j.id) && s.running !== labelOf(j)) s.todo.push(j)
+      for (const j of parseJobs(r.jobs)) {
+        if ('command' in j) {
+          // a control command is quick and is NOT queued behind a long refresh: it runs now, only when the owner allowed remote control, and is answered at once (no backup to wait for)
+          if (s.seenCommands.has(j.id)) continue
+          s.seenCommands.add(j.id)
+          if (s.seenCommands.size > 200) s.seenCommands.delete(s.seenCommands.values().next().value as number)
+          const run = cfg.remote && d.command ? d.command(j.command) : Promise.resolve({ ok: false, note: 'Masofaviy boshqaruv ilovada oʻchirilgan (Sozlamalar › Telegram › Bot bilan ulanish › Masofaviy boshqaruv)' })
+          commands.push(
+            run
+              .catch((e) => ({ ok: false, note: e instanceof Error ? e.message.slice(0, 200) : 'xato' }))
+              .then((res) => void s.awaiting.push({ id: j.id, ok: res.ok, note: res.note, at: d.now(), instant: true })),
+          )
+          continue
+        }
+        if (!s.todo.some((t) => t.id === j.id) && s.running !== labelOf(j)) s.todo.push(j)
+      }
     } else {
       s.lastError = r.error ?? 'Bot javob bermadi'
     }
+
+    // the commands finish in moments (they start or stop a job): their answers go back in THIS look, so the phone sees the result at once (a slow one is not waited for past 20 s)
+    if (commands.length) await Promise.race([Promise.all(commands), new Promise<void>((res) => setTimeout(res, 20_000).unref?.())])
 
     // 2. one company at a time, and not while the bills job or Kuzatuv is using the sites
     if (!s.running && s.todo.length && !d.working()) {
       const job = s.todo.shift()!
       s.running = labelOf(job)
+      if ('command' in job) return // (commands never reach the queue)
       void ('watch' in job ? d.watchCompany(job.tin, job.watch, job.name, job.by) : 'tin' in job ? d.refresh(job.tin) : d.downloadOrder(job.pdfId))
         .catch((e) => ({ ok: false, note: e instanceof Error ? e.message.slice(0, 200) : 'xato' }))
         .then((res) => {
@@ -342,16 +372,22 @@ const REAL: LinkDeps = {
     return { busy: backupBusy(), doneStartedAt: ok ? b.startedAt : 0, doneId: ok ? b.result!.id : '' }
   },
   backupNow: () => backupNow(),
-  appStatus: () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), telegram: telegramBrief() }),
+  appStatus: async () => ({ schedule: scheduleBrief(scheduleConfig(), schedule().state()), telegram: telegramBrief(), jobs: await jobsBrief(readLink().remote) }),
+  command: async (c) => runRemoteCommand(c, await realRemoteDeps()),
 }
 
 export function linkStatus(): LinkStatus {
   const s = slot()
   const cfg = readLink()
-  return { enabled: cfg.enabled, url: cfg.url, hasBot: readTelegram() !== null, lastPullAt: s.lastPullAt, lastPingAt: s.lastPingAt, lastError: s.lastError, queued: s.todo.length + s.awaiting.length, running: s.running }
+  return { enabled: cfg.enabled, url: cfg.url, remote: cfg.remote, hasBot: readTelegram() !== null, lastPullAt: s.lastPullAt, lastPingAt: s.lastPingAt, lastError: s.lastError, queued: s.todo.length + s.awaiting.length, running: s.running }
 }
 
 /** switch on (with the bot's address) or off */
+/** «Masofaviy boshqaruv» on or off (the owner's switch; independent of the link itself) */
+export function setRemote(on: boolean): void {
+  saveLink({ ...readLink(), remote: on })
+}
+
 export function setLink(enabled: boolean, url?: string): { ok: true } | { ok: false; error: string } {
   if (!enabled) {
     saveLink({ ...readLink(), enabled: false })
@@ -361,7 +397,7 @@ export function setLink(enabled: boolean, url?: string): { ok: true } | { ok: fa
   if (!u) return { ok: false, error: 'Bot manzili https://… koʻrinishida boʻlishi kerak' }
   const s = slot()
   s.lastError = null
-  saveLink({ enabled: true, url: u })
+  saveLink({ ...readLink(), enabled: true, url: u })
   return { ok: true }
 }
 

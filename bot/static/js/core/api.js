@@ -87,6 +87,10 @@ export const api = {
   /** the «Kuzatuvga olish» requests waiting for the admin; one decision (`approve` / `reject` with a `tin`) or `approve_all` */
   adminWatchRequests: (o) => get('/api/admin/watch-requests', o),
   adminWatchRequest: (body, o) => post('/api/admin/watch-request', body, o),
+  /** remote control (admin): the screen's state; this phone's fingerprint secret (needs the password); one command with a proof */
+  adminRemote: (o) => get('/api/admin/remote', o),
+  adminRemoteEnroll: (proof, o) => post('/api/admin/remote/enroll', { proof }, o),
+  adminRemoteCommand: (body, o) => post('/api/admin/remote/command', body, o),
   companies: (o) => get('/api/companies', o),
   /** the person's notification inbox (at most five, newest first): { notices: [{ id, at, kind, text, tin, read }], unread }; `readNotices(upto)` = the page showed them (two ticks) */
   notices: (o) => get('/api/notices', o),

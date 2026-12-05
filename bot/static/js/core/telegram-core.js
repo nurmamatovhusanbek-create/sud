@@ -127,11 +127,61 @@ export function createTelegram({ win, hash, storage, doc }) {
     if (ground) { post('web_app_set_background_color', { color: ground }); post('web_app_set_bottom_bar_color', { color: ground }) }
   }
 
+  // ---- fingerprint / face (Bot API 7.2 BiometricManager) ---------------------------------------------------------------------------------------------
+  // Telegram keeps one secret per bot on the phone, behind the phone's own biometric check, and hands it back only after that check. Every call is one message and one answer.
+  const bioCan = version >= 7.2
+  /** send `type`, resolve with the first `answer` event (or null after `ms`: the client did not reply) */
+  function ask(type, data, answer, ms = 8000) {
+    return new Promise((resolve) => {
+      let off = () => {}
+      const timer = typeof win.setTimeout === 'function' ? win.setTimeout(() => { off(); resolve(null) }, ms) : 0
+      off = (() => {
+        const set = subscribers.get(answer) || new Set()
+        const fn = (d) => { off(); if (timer) win.clearTimeout(timer); resolve(d) }
+        set.add(fn)
+        subscribers.set(answer, set)
+        return () => set.delete(fn)
+      })()
+      post(type, data)
+    })
+  }
+  const biometry = {
+    supported: bioCan,
+    /** `{ available, access_granted, token_saved }` or null (no biometric manager in this client) */
+    async info() {
+      if (!bioCan) return null
+      const d = await ask('web_app_biometry_init', '', 'biometry_info_received', 5000)
+      return d && typeof d === 'object' ? d : null
+    },
+    /** the phone's own check; resolves the saved secret, or '' when the person said no / nothing is saved / it is not available */
+    async secret(reason) {
+      let i = await this.info()
+      if (!i || !i.available) return ''
+      if (!i.access_granted) {
+        i = await ask('web_app_biometry_request_access', { reason }, 'biometry_info_received', 60000)
+        if (!i || !i.access_granted) return ''
+      }
+      const r = await ask('web_app_biometry_request_auth', { reason }, 'biometry_auth_requested', 60000)
+      return r && r.status === 'authorized' && typeof r.token === 'string' ? r.token : ''
+    },
+    /** keep `token` behind the phone's check (asks for permission the first time); true when it was saved */
+    async save(token, reason) {
+      let i = await this.info()
+      if (!i || !i.available) return false
+      if (!i.access_granted) {
+        i = await ask('web_app_biometry_request_access', { reason }, 'biometry_info_received', 60000)
+        if (!i || !i.access_granted) return false
+      }
+      const r = await ask('web_app_biometry_update_token', { token }, 'biometry_token_updated', 60000)
+      return !!r && r.status === 'updated'
+    },
+  }
+
   /** does this client's person want fullscreen now: their own earlier choice, else yes on a phone */
   const wanted = () => (read() === '1' ? true : read() === '0' ? false : phone)
 
   return {
-    version, platform, can,
+    version, platform, can, biometry,
     isFullscreen: () => fullscreen,
     /** called with true/false whenever the fullscreen state changes */
     onFullscreen: (fn) => { watchers.add(fn); return () => watchers.delete(fn) },

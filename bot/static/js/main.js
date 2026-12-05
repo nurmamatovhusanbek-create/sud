@@ -18,6 +18,7 @@ import { company } from './screens/company.js'
 import { orderScreen } from './screens/order.js'
 import { adminScreen } from './screens/admin.js'
 import { adminUserScreen } from './screens/admin-user.js'
+import { remoteScreen } from './screens/remote.js'
 import { lockedScreen } from './screens/locked.js'
 import { loadMe } from './core/me.js'
 import { watchNotices } from './core/notices.js'
@@ -62,6 +63,7 @@ async function boot() {
   watchNotices(who.unread)
   register('admin', adminScreen)
   register('adminUser', adminUserScreen)
+  register('adminRemote', remoteScreen)
   register('home', home)
   register('search', search)
   register('case', caseScreen)

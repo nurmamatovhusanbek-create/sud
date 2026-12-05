@@ -18,6 +18,7 @@ const core = (await import(path)) as {
     start: () => void
     receive: (type: string, data: unknown) => void
     guess: () => void
+    biometry: { supported: boolean; info: () => Promise<Record<string, unknown> | null>; secret: (reason: string) => Promise<string>; save: (token: string, reason: string) => Promise<boolean> }
     diagnostics: () => { version: number; platform: string; fullscreen: boolean; requested: boolean; gotSafe: boolean; gotContent: boolean; events: Array<{ type: string; data: string }> }
   }
 }
@@ -35,6 +36,7 @@ function setup(opts: { hash: string; stored?: string | null; proxy?: boolean; fr
   const timers: Array<() => void> = []
   const win: Record<string, unknown> = {
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length },
+    clearTimeout: () => {},
     innerHeight: opts.inner ?? 800,
     screen: { height: opts.screenH ?? 800 },
     parent: opts.framed === false ? undefined : parent,
@@ -282,6 +284,68 @@ describe('when the client does not answer: a guess keeps the page out of the sta
     t.tg.receive('fullscreen_changed', { is_fullscreen: true })
     t.timers[0]!()
     expect(t.dataset.safe).toBe('guess')
+  })
+  describe('the phone\'s fingerprint / face (BiometricManager)', () => {
+    const answers = (t: ReturnType<typeof setup>, map: Record<string, [string, unknown]>) => {
+      // the client answers each request the way Telegram does: a separate event, a moment later
+      const post = t.sent.push.bind(t.sent)
+      t.sent.push = (...items: Sent[]) => {
+        for (const m of items) {
+          const a = map[m.type]
+          if (a) queueMicrotask(() => t.tg.receive(a[0], a[1]))
+        }
+        return post(...items)
+      }
+    }
+
+    test('an old client has no biometry and says so without sending anything', async () => {
+      const t = setup({ hash: H('7.0', 'android'), proxy: true })
+      expect(t.tg.biometry.supported).toBe(false)
+      expect(await t.tg.biometry.info()).toBeNull()
+      expect(await t.tg.biometry.secret('x')).toBe('')
+      expect(t.sent.length).toBe(0)
+    })
+
+    test('the secret is handed back only after access is granted and the check passed', async () => {
+      const t = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(t, {
+        web_app_biometry_init: ['biometry_info_received', { available: true, access_granted: false, token_saved: true }],
+        web_app_biometry_request_access: ['biometry_info_received', { available: true, access_granted: true, token_saved: true }],
+        web_app_biometry_request_auth: ['biometry_auth_requested', { status: 'authorized', token: 'abc123' }],
+      })
+      expect(await t.tg.biometry.secret('Tasdiqlash')).toBe('abc123')
+      expect(t.sent.map((m) => m.type)).toEqual(['web_app_biometry_init', 'web_app_biometry_request_access', 'web_app_biometry_request_auth'])
+    })
+
+    test('a refused access, a failed check or a missing sensor gives no secret (and never throws)', async () => {
+      const denied = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(denied, { web_app_biometry_init: ['biometry_info_received', { available: true, access_granted: false }], web_app_biometry_request_access: ['biometry_info_received', { available: true, access_granted: false }] })
+      expect(await denied.tg.biometry.secret('x')).toBe('')
+      const failed = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(failed, { web_app_biometry_init: ['biometry_info_received', { available: true, access_granted: true }], web_app_biometry_request_auth: ['biometry_auth_requested', { status: 'failed' }] })
+      expect(await failed.tg.biometry.secret('x')).toBe('')
+      const none = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(none, { web_app_biometry_init: ['biometry_info_received', { available: false }] })
+      expect(await none.tg.biometry.secret('x')).toBe('')
+      expect(await none.tg.biometry.save('t', 'x')).toBe(false)
+    })
+
+    test('a client that never answers does not hang the page (the wait ends)', async () => {
+      const t = setup({ hash: H('8.0', 'android'), proxy: true })
+      const p = t.tg.biometry.info()
+      t.timers[0]!() // the wait runs out
+      expect(await p).toBeNull()
+    })
+
+    test('saving keeps the token behind the phone\'s check', async () => {
+      const t = setup({ hash: H('8.0', 'ios'), proxy: true })
+      answers(t, {
+        web_app_biometry_init: ['biometry_info_received', { available: true, access_granted: true }],
+        web_app_biometry_update_token: ['biometry_token_updated', { status: 'updated' }],
+      })
+      expect(await t.tg.biometry.save('tok', 'Ulash')).toBe(true)
+      expect(t.sent.at(-1)).toEqual({ type: 'web_app_biometry_update_token', data: { token: 'tok' } })
+    })
   })
 })
 

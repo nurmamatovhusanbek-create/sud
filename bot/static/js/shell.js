@@ -11,7 +11,7 @@ import { openableTab, tabsFor } from './screens/common.js'
 import { onUnread, unreadCount } from './core/notices.js'
 
 /** what the bar says on a screen that is not a tab */
-const TITLES = { search: 'Qidiruv', case: 'Ish', bill: 'Kvitansiya', company: 'Kompaniya', order: 'Qaror', admin: 'Admin panel', adminUser: 'Foydalanuvchi' }
+const TITLES = { search: 'Qidiruv', case: 'Ish', bill: 'Kvitansiya', company: 'Kompaniya', order: 'Qaror', admin: 'Admin panel', adminUser: 'Foydalanuvchi', adminRemote: 'Boshqaruv' }
 
 let info = null
 /** the backup's state line, kept for the home screen and «Boshqaruv» (the bar no longer shows it) */

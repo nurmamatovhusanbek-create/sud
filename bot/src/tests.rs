@@ -2012,6 +2012,147 @@ mod access_control {
         assert_eq!(crate::http::router(sh.clone()).oneshot(r).await.unwrap().status(), StatusCode::OK);
     }
 
+    async fn bot_with_password(pw: Option<&str>) -> Arc<Shared> {
+        let b = backup();
+        let cfg = Config { admin: ADMIN, allowed: vec![4242], admin_password: pw.map(String::from), ..Config::for_tests() };
+        let sh = Shared::with(cfg, crate::telegram::Source::Memory(b.channel.clone()), Outbox::Capture(Default::default()));
+        sh.sync().await.expect("sync");
+        sh
+    }
+    fn pw(v: &str) -> Value {
+        json!({ "kind": "password", "value": v })
+    }
+
+    #[tokio::test]
+    async fn remote_control_is_for_the_admin_alone_with_fresh_launch_data_and_a_proof() {
+        let sh = bot_with_password(Some("correct horse")).await;
+        let (who, adm) = (signed(4242), signed(ADMIN));
+        sh.link.lock().unwrap().pull(crate::state::now()); // the app is on
+        let cmd = |c: &str, proof: Value| json!({ "command": c, "proof": proof });
+        // nobody but the admin: status, enrol and command are all refused for an ordinary person
+        assert_eq!(get(&sh, "/api/admin/remote", Some(&who)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&sh, "/api/admin/remote/command", cmd("downloads_run", pw("correct horse")), &who).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&sh, "/api/admin/remote/enroll", json!({ "proof": pw("correct horse") }), &who).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&sh, "/api/admin/remote", None).await.0, StatusCode::UNAUTHORIZED);
+        // the admin's own page, but old (a copied link): refused, and nothing was queued
+        let old = init_data(&Config::for_tests().token, ADMIN, now() - 3_000);
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", cmd("downloads_run", pw("correct horse")), &old).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{r}");
+        assert!(sh.link.lock().unwrap().jobs.is_empty());
+        // a wrong command and a wrong scope are refused before the proof is even looked at (no try is used up)
+        assert_eq!(post_json(&sh, "/api/admin/remote/command", cmd("rm_rf", pw("x")), &adm).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/remote/command", json!({ "command": "parties_start", "scope": "everything", "proof": pw("x") }), &adm).await.0, StatusCode::BAD_REQUEST);
+        // a wrong password counts down; nothing is queued
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", cmd("downloads_run", pw("nope")), &adm).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("4 ta urinish"), "{r}");
+        assert!(sh.link.lock().unwrap().jobs.is_empty());
+        // the right one queues the command for the app, answers with a ten-minute grant and the audit shows both
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", cmd("downloads_run", pw("correct horse")), &adm).await;
+        assert_eq!((st, r["queued"].as_str(), r["how"].as_str()), (StatusCode::OK, Some("queued"), Some("parol")), "{r}");
+        let grant = r["grant"].as_str().unwrap().to_string();
+        assert!(sh.link.lock().unwrap().jobs.iter().any(|j| matches!(&j.what, crate::link::What::Command { kind, .. } if kind == "downloads_run")));
+        // the grant stands in for the proof for ten minutes; the same command twice is one job
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", cmd("downloads_run", json!({ "kind": "grant", "value": grant })), &adm).await;
+        assert_eq!((st, r["queued"].as_str(), r["how"].as_str()), (StatusCode::OK, Some("waiting"), Some("10 daqiqalik ruxsat")), "{r}");
+        assert_eq!(sh.link.lock().unwrap().jobs.iter().filter(|j| matches!(j.what, crate::link::What::Command { .. })).count(), 1);
+        let (_, s) = get(&sh, "/api/admin/remote", Some(&adm)).await;
+        assert_eq!((s["password"].as_bool(), s["linked"].as_bool(), s["waiting"].as_u64(), s["audit"][0]["ok"].as_bool(), s["audit"][2]["ok"].as_bool()), (Some(true), Some(true), Some(1), Some(true), Some(false)), "{s}");
+        assert!(!s.to_string().contains("correct horse") && !s.to_string().contains(&grant), "the screen never carries a secret");
+    }
+
+    #[tokio::test]
+    async fn a_finished_remote_command_tells_the_admin_in_the_chat_and_in_the_inbox_and_failed_ones_say_why() {
+        let sh = bot_with_password(Some("correct horse")).await;
+        let adm = signed(ADMIN);
+        sh.link.lock().unwrap().pull(crate::state::now());
+        post_json(&sh, "/api/admin/remote/command", json!({ "command": "parties_start", "scope": "recheck", "proof": pw("correct horse") }), &adm).await;
+        post_json(&sh, "/api/admin/remote/command", json!({ "command": "downloads_stop", "proof": pw("correct horse") }), &adm).await;
+        let ids: Vec<u64> = sh.link.lock().unwrap().jobs.iter().map(|j| j.id).collect();
+        assert_eq!(ids.len(), 2, "different commands are different jobs");
+        {
+            let mut l = sh.link.lock().unwrap();
+            l.finish(ids[0], true, "Boshlandi: 12 ta ish", crate::state::now());
+            l.finish(ids[1], false, "Ilovada Masofaviy boshqaruv oʻchiq", crate::state::now());
+        }
+        crate::link::deliver(&sh).await;
+        let msgs = to(&sh, ADMIN);
+        assert!(msgs.iter().any(|m| m.text.contains("bajarildi") && m.text.contains("Boshlandi: 12 ta ish") && m.text.contains("recheck")), "{msgs:?}");
+        assert!(msgs.iter().any(|m| m.text.contains("bajarilmadi") && m.text.contains("oʻchiq")), "{msgs:?}");
+        let (_, n) = get(&sh, "/api/notices", Some(&adm)).await;
+        assert_eq!(n["unread"].as_u64(), Some(2), "{n}");
+        // the same command can go again at once: no cooldown
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", json!({ "command": "downloads_stop", "proof": pw("correct horse") }), &adm).await;
+        assert_eq!((st, r["queued"].as_str()), (StatusCode::OK, Some("queued")), "{r}");
+    }
+
+    #[tokio::test]
+    async fn five_wrong_proofs_lock_the_door_and_the_admin_is_told_and_even_the_right_one_waits() {
+        let sh = bot_with_password(Some("correct horse")).await;
+        let adm = signed(ADMIN);
+        sh.link.lock().unwrap().pull(crate::state::now());
+        let body = |p: &str| json!({ "command": "downloads_run", "proof": pw(p) });
+        for _ in 0..5 {
+            post_json(&sh, "/api/admin/remote/command", body("bad"), &adm).await;
+        }
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", body("correct horse"), &adm).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("yopil"), "{r}");
+        assert!(sh.link.lock().unwrap().jobs.is_empty(), "nothing queued while locked");
+        assert!(to(&sh, ADMIN).iter().any(|m| m.text.contains("eshik 15 daqiqaga yopildi")), "{:?}", to(&sh, ADMIN));
+        assert!(get(&sh, "/api/admin/remote", Some(&adm)).await.1["lockedFor"].as_i64().unwrap() > 800);
+    }
+
+    #[tokio::test]
+    async fn a_phone_is_enrolled_only_with_the_password_and_then_the_fingerprint_secret_works_and_a_new_epoch_revokes_it() {
+        let sh = bot_with_password(Some("correct horse")).await;
+        let adm = signed(ADMIN);
+        sh.link.lock().unwrap().pull(crate::state::now());
+        // no proof, or the fingerprint itself, cannot enrol
+        assert_eq!(post_json(&sh, "/api/admin/remote/enroll", json!({}), &adm).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/remote/enroll", json!({ "proof": { "kind": "biometric", "value": "00" } }), &adm).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/remote/enroll", json!({ "proof": pw("wrong") }), &adm).await.0, StatusCode::FORBIDDEN);
+        let (st, r) = post_json(&sh, "/api/admin/remote/enroll", json!({ "proof": pw("correct horse") }), &adm).await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+        let token = r["token"].as_str().unwrap().to_string();
+        assert_eq!(token, crate::remote::bio_token(&sh.cfg));
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", json!({ "command": "parties_stop", "proof": { "kind": "biometric", "value": token } }), &adm).await;
+        assert_eq!((st, r["how"].as_str()), (StatusCode::OK, Some("barmoq izi / yuz")), "{r}");
+        // another epoch (set in Render) makes the phone's old secret worthless
+        let b = backup();
+        let cfg = Config { admin: ADMIN, allowed: vec![4242], admin_password: Some("correct horse".into()), admin_epoch: "2".into(), ..Config::for_tests() };
+        let sh2 = Shared::with(cfg, crate::telegram::Source::Memory(b.channel.clone()), Outbox::Capture(Default::default()));
+        sh2.sync().await.expect("sync");
+        sh2.link.lock().unwrap().pull(crate::state::now());
+        let (st, _) = post_json(&sh2, "/api/admin/remote/command", json!({ "command": "parties_stop", "proof": { "kind": "biometric", "value": token } }), &adm).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn without_a_password_set_up_nothing_can_be_enrolled_and_a_dead_link_or_a_switched_off_app_is_said_plainly() {
+        let sh = bot_with_password(None).await;
+        let adm = signed(ADMIN);
+        let (st, r) = post_json(&sh, "/api/admin/remote/enroll", json!({ "proof": pw("anything") }), &adm).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("ADMIN_PASSWORD"), "{r}");
+        // with a password but the computer's app not linked
+        let sh = bot_with_password(Some("correct horse")).await;
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", json!({ "command": "downloads_run", "proof": pw("correct horse") }), &adm).await;
+        assert_eq!(st, StatusCode::BAD_GATEWAY, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("aloqa"), "{r}");
+        // linked, and the app said its «Masofaviy boshqaruv» is off: told at once, nothing queued
+        link_pull(&sh, r#"{"app":{"jobs":{"remote":false}}}"#).await;
+        let (st, r) = post_json(&sh, "/api/admin/remote/command", json!({ "command": "downloads_run", "proof": pw("correct horse") }), &adm).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{r}");
+        assert!(r["error"].as_str().unwrap().contains("Masofaviy boshqaruv"), "{r}");
+        assert!(sh.link.lock().unwrap().jobs.is_empty());
+        // and once the app says it is on, the same command goes through; its job report is on the screen
+        link_pull(&sh, r#"{"app":{"jobs":{"remote":true,"download":{"phase":"running","done":3,"total":10,"ok":3,"note":"x"},"parties":{"phase":"idle"}}}}"#).await;
+        assert_eq!(post_json(&sh, "/api/admin/remote/command", json!({ "command": "downloads_run", "proof": pw("correct horse") }), &adm).await.0, StatusCode::OK);
+        let (_, s) = get(&sh, "/api/admin/remote", Some(&adm)).await;
+        assert_eq!((s["app"]["download"]["done"].as_u64(), s["app"]["download"]["phase"].as_str(), s["app"]["remote"].as_bool()), (Some(3), Some("running"), Some(true)), "{s}");
+    }
+
     #[tokio::test]
     async fn watch_notices_go_to_the_right_people_and_a_removal_works_both_ways() {
         let (sh, _b) = bot_with_admin().await;

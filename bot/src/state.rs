@@ -49,6 +49,8 @@ pub struct Shared {
     pub link: Mutex<crate::link::Link>,
     /// each person's notification inbox (at most five each, in memory: see `notices.rs`)
     pub notices: Mutex<crate::notices::Notices>,
+    /// remote control: wrong proofs, the lock and the audit (`remote.rs`)
+    pub remote: Mutex<crate::remote::Remote>,
     /// what the screens are answered from, built once per backup (`derived.rs`); one build at a time
     pub derived: tokio::sync::Mutex<Option<Arc<crate::derived::Derived>>>,
     /// «read the backup now»: the app has just made one (the sync loop waits on this instead of only sleeping)
@@ -97,7 +99,7 @@ impl Shared {
 
     pub fn with(cfg: Config, source: Source, outbox: Outbox) -> Arc<Shared> {
         let limiter = RateLimiter::new(cfg.rate_per_minute);
-        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), acl: Mutex::new(AclSlot::default()), acl_write: tokio::sync::Mutex::new(()), link: Mutex::new(Default::default()), notices: Mutex::new(Default::default()), derived: tokio::sync::Mutex::new(None), wake: tokio::sync::Notify::new() })
+        Arc::new(Shared { cfg, source, outbox, st: RwLock::new(State::default()), cache: Mutex::new(BucketCache::default()), inflight: Mutex::new(HashMap::new()), limiter, prefs: Mutex::new(HashMap::new()), acl: Mutex::new(AclSlot::default()), acl_write: tokio::sync::Mutex::new(()), link: Mutex::new(Default::default()), notices: Mutex::new(Default::default()), remote: Mutex::new(Default::default()), derived: tokio::sync::Mutex::new(None), wake: tokio::sync::Notify::new() })
     }
 
     /// A person's reminder settings: from the cache, else read back from the message pinned in their chat (once; the defaults when there is none, and

@@ -63,6 +63,8 @@ pub enum What {
     Company(String),
     /// put a company on (`on`) or take it off the app's «Telegram orqali kuzatilayotgan» list: `by` = who asked (id, short name), `name` = the company's name for the card. Starts NOTHING in the app.
     Watch { tin: String, on: bool, by: Vec<(i64, String)>, name: String },
+    /// a remote-control command from the admin (`remote.rs`): `kind` is one of `remote::COMMANDS`, `scope` one of `remote::SCOPES` or ""
+    Command { kind: String, scope: String },
     /// an order that was found but whose PDF was never downloaded (`pdf_id` = the file id in the backup's record)
     Order { pdf_id: String, case: String, instance: String },
 }
@@ -74,6 +76,7 @@ impl What {
             What::Company(t) => t.clone(),
             What::Watch { tin, on, .. } => format!("w{}:{tin}", u8::from(*on)),
             What::Order { pdf_id, .. } => format!("o:{pdf_id}"),
+            What::Command { kind, scope } => format!("cmd:{kind}:{scope}"),
         }
     }
 }
@@ -143,6 +146,20 @@ pub fn parse_app_telegram(body: &[u8]) -> Option<std::collections::HashMap<Strin
     )
 }
 
+/// The jobs block of a `/link/pull` body (`{"app":{"jobs":{…}}}`), read leniently into a small fixed shape (numbers and short text only); None when absent or odd.
+pub fn parse_app_jobs(body: &[u8]) -> Option<Value> {
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let j = &v["app"]["jobs"];
+    j.as_object()?;
+    let num = |x: &Value, k: &str| x[k].as_u64().unwrap_or(0).min(100_000_000);
+    let text = |x: &Value, k: &str, n: usize| x[k].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(n).collect::<String>();
+    Some(json!({
+        "remote": j["remote"].as_bool().unwrap_or(false),
+        "download": { "phase": text(&j["download"], "phase", 20), "done": num(&j["download"], "done"), "total": num(&j["download"], "total"), "ok": num(&j["download"], "ok"), "note": text(&j["download"], "note", 160) },
+        "parties": { "phase": text(&j["parties"], "phase", 20), "scope": text(&j["parties"], "scope", 20), "done": num(&j["parties"], "done"), "total": num(&j["parties"], "total"), "parties": num(&j["parties"], "parties"), "unconfirmed": num(&j["parties"], "unconfirmed"), "etaSec": num(&j["parties"], "etaSec"), "note": text(&j["parties"], "note", 160) },
+    }))
+}
+
 /// a «Kuzatuvga olish» an ordinary person pressed: it waits here (in memory, like the access requests) for the admin's «Tasdiqlash» / «Rad etish»
 #[derive(Debug, Clone, PartialEq)]
 pub struct WatchRequest {
@@ -177,6 +194,9 @@ pub struct Link {
     pub telegram: std::collections::HashMap<String, Vec<i64>>,
     /// when the app last SAID its Telegram list (epoch seconds); 0 = not since this start, so the list above is empty because the bot does not know, not because it is empty
     pub telegram_heard: i64,
+    /// what the app says about its long jobs in a pull (`app.jobs`): the admin's remote-control screen shows it; with the time the bot heard it (in memory)
+    pub app_jobs: Option<Value>,
+    pub app_jobs_heard: i64,
     /// «Kuzatuvga olish» requests of ordinary people that wait for the admin
     pub pending: Vec<WatchRequest>,
 }
@@ -212,6 +232,24 @@ impl Link {
     pub fn take_pending(&mut self, tin: &str) -> Option<WatchRequest> {
         let i = self.pending.iter().position(|r| r.tin == tin)?;
         Some(self.pending.remove(i))
+    }
+
+    /// A control command for the app: the same queue and the same door, but no cooldown (the admin may stop and start again at once) and no per-person limit (one person, one admin);
+    /// an identical command already waiting is the same command.
+    pub fn ask_command(&mut self, what: What, chat: i64, now: i64) -> Queued {
+        if !self.alive(now) {
+            return Queued::NotLinked;
+        }
+        let key = what.key();
+        if self.jobs.iter().any(|j| j.what.key() == key && j.result.is_none()) {
+            return Queued::Joined;
+        }
+        if self.jobs.len() >= QUEUE_MAX {
+            return Queued::Full;
+        }
+        self.next_id += 1;
+        self.jobs.push(Job { id: self.next_id, what, chats: vec![chat], at: now, taken_at: None, result: None, also: Vec::new() });
+        Queued::New
     }
 
     pub fn alive(&self, now: i64) -> bool {
@@ -386,6 +424,17 @@ pub async fn deliver(sh: &Arc<Shared>) {
                     sh.outbox.send_html(chat, &text, None).await;
                 }
             }
+            What::Command { kind, scope } => {
+                let word = crate::remote::command_word(kind);
+                let line = format!("{word}{}", if scope.is_empty() { String::new() } else { format!(" ({scope})") });
+                let (text, notice) = if ok { (format!("✅ <b>Masofaviy buyruq bajarildi:</b> {}\n{}", crate::format::esc(&line), crate::format::esc(&note)), format!("{line}: {note}")) } else { (format!("⚠️ <b>Masofaviy buyruq bajarilmadi:</b> {}\n{}", crate::format::esc(&line), crate::format::esc(&note)), format!("{line} bajarilmadi: {note}")) };
+                for chat in &job.chats {
+                    sh.notify(*chat, if ok { "remote_done" } else { "remote_failed" }, &notice, "");
+                }
+                for chat in job.chats {
+                    sh.outbox.send_html(chat, &text, None).await;
+                }
+            }
             What::Order { pdf_id, case, instance } => {
                 let label = format!("<code>{}</code> · {}", crate::format::esc(case), crate::format::esc(crate::orders::instance_word(instance)));
                 for chat in &job.chats {
@@ -433,6 +482,7 @@ pub fn pull_json(jobs: &[(u64, What)]) -> Value {
     json!({ "ok": true, "jobs": jobs.iter().map(|(id, w)| match w {
         What::Company(tin) => json!({ "id": id, "tin": tin }),
         What::Order { pdf_id, .. } => json!({ "id": id, "kind": "order", "pdfId": pdf_id }),
+        What::Command { kind, scope } => json!({ "id": id, "kind": "command", "command": kind, "scope": scope }),
         What::Watch { tin, on, by, name } => json!({ "id": id, "kind": "watch", "tin": tin, "on": on, "name": name, "by": by.iter().map(|(i, n)| json!({ "id": i, "name": n })).collect::<Vec<_>>() }),
     }).collect::<Vec<_>>() })
 }

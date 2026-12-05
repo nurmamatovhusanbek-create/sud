@@ -29,6 +29,7 @@ mod party;
 mod access;
 mod admin;
 mod prefs;
+mod remote;
 mod translit;
 mod date;
 mod digest;

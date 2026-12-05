@@ -360,6 +360,13 @@ function BotLinkCard({ configured }: { configured: boolean }) {
           </button>
         )}
       </div>
+      <label className="faint" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', marginTop: 14, fontSize: 12.5, lineHeight: 1.5 }}>
+        <input type="checkbox" checked={!!st?.remote} disabled={link.busy || !st} onChange={(e) => void link.setRemote(e.target.checked)} style={{ marginTop: 3 }} />
+        <span>
+          <b style={{ color: 'var(--text-1)' }}>Masofaviy boshqaruv</b>: botning admini (Telegram ID si va barmoq izi yoki paroli bilan tasdiqlangach) telefondan yuklashni va tomonlarni aniqlashni boshlashi, toʻxtatishi va aniqlanmaganlarni qayta tekshirishi mumkin: ilova
+          toʻxtab qolganda uzoqdan davom ettirish uchun. Ilova faqat shu tugmalarning oʻzini bajaradi; yangi hech narsa qilolmaydi. Oʻchiq tursa, buyruqlar rad etiladi. Ulanish yoqilgan boʻlishi kerak.
+        </span>
+      </label>
       {st?.enabled && (
         <div className="list" style={{ marginTop: 14 }}>
           <div className="kv"><span className="k">Botdan soʻnggi javob</span><span className="faint" style={{ fontSize: 12.5 }}>{st.lastPullAt > 0 ? at(st.lastPullAt) : 'hali yoʻq'}</span></div>

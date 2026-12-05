@@ -53,6 +53,10 @@ pub async fn pull(sh: Sh, headers: HeaderMap, body: Bytes) -> Response {
         if let Some(sch) = crate::link::parse_app_schedule(&body, now()) {
             l.schedule = Some(sch);
         }
+        if let Some(j) = crate::link::parse_app_jobs(&body) {
+            l.app_jobs = Some(j);
+            l.app_jobs_heard = now();
+        }
         // and which companies are on its «Telegram orqali kuzatilayotgan» list, and who asked for each (an app that does not say leaves what the bot knew)
         // a company that is no longer on it was taken off IN THE APP: its requesters hear about it below
         let gone = match crate::link::parse_app_telegram(&body) {

@@ -74,12 +74,12 @@ describe('the bot address and its answer', () => {
       .toEqual([{ id: 1, tin: '207275139', watch: true, name: 'X MCHJ', by: [{ id: 7, name: 'ali' }] }])
   })
   test('the setting is kept, and off keeps the address', () => {
-    expect(bl.readLink()).toEqual({ enabled: false, url: '' })
+    expect(bl.readLink()).toEqual({ enabled: false, url: '', remote: false })
     expect(bl.setLink(true, 'http://evil.example').ok).toBe(false)
     expect(bl.setLink(true, 'https://sud-bot.onrender.com/')).toEqual({ ok: true })
-    expect(bl.readLink()).toEqual({ enabled: true, url: 'https://sud-bot.onrender.com' })
+    expect(bl.readLink()).toEqual({ enabled: true, url: 'https://sud-bot.onrender.com', remote: false })
     bl.setLink(false)
-    expect(bl.readLink()).toEqual({ enabled: false, url: 'https://sud-bot.onrender.com' })
+    expect(bl.readLink()).toEqual({ enabled: false, url: 'https://sud-bot.onrender.com', remote: false })
   })
 })
 
@@ -101,7 +101,7 @@ describe('the poll loop', () => {
 
   const deps: LinkDeps = {
     now: () => t,
-    config: () => ({ enabled, url: 'https://sud-bot.onrender.com' }),
+    config: () => ({ enabled, url: 'https://sud-bot.onrender.com', remote: false }),
     hasToken: () => true,
     post: async (p, body): Promise<Reply> => {
       posts.push({ path: p, body })
@@ -366,7 +366,7 @@ describe('the «Telegram orqali kuzatilayotgan» list (a company the bot\'s admi
     let first = true
     const d = {
       now: () => 1_700_000_000_000,
-      config: () => ({ enabled: true, url: 'https://sud-bot.onrender.com' }),
+      config: () => ({ enabled: true, url: 'https://sud-bot.onrender.com', remote: false }),
       hasToken: () => true,
       post: async (_p: string, body: unknown): Promise<Reply> => { bodies.push(body as never); if (first) { first = false; await gate } return { ok: true, jobs: [] } },
       refresh: async () => ({ ok: true, note: '' }),
@@ -378,6 +378,7 @@ describe('the «Telegram orqali kuzatilayotgan» list (a company the bot\'s admi
       appStatus: () => ({ schedule: {} as never, telegram: tw.telegramBrief() }),
     } as unknown as LinkDeps
     const slow = bl.linkTick(d) // already posting the list as it was
+    await new Promise((r) => setTimeout(r, 5)) // (the status is read first, then the post goes out)
     expect(bodies[0]?.app?.telegram?.map((e) => e.tin)).toEqual(['207275139'])
     tw.removeTelegramWatch('207275139') // the owner's ✕
     const soon = bl.linkSoon(d)
@@ -388,8 +389,91 @@ describe('the «Telegram orqali kuzatilayotgan» list (a company the bot\'s admi
   })
   test('with the link off, the look right after a removal sends nothing', async () => {
     const posts: unknown[] = []
-    const d = { now: () => 1, config: () => ({ enabled: false, url: '' }), hasToken: () => true, post: async (_p: string, b: unknown) => { posts.push(b); return { ok: true } }, working: () => false, backup: () => ({ busy: false, doneStartedAt: 0, doneId: '' }) } as unknown as LinkDeps
+    const d = { now: () => 1, config: () => ({ enabled: false, url: '', remote: false }), hasToken: () => true, post: async (_p: string, b: unknown) => { posts.push(b); return { ok: true } }, working: () => false, backup: () => ({ busy: false, doneStartedAt: 0, doneId: '' }) } as unknown as LinkDeps
     await bl.linkSoon(d)
     expect(posts).toEqual([])
+  })
+})
+
+describe('remote control from the bot\'s admin (Masofaviy boshqaruv)', () => {
+  const U = 'https://sud-bot.onrender.com'
+  const mk = (remote: boolean) => {
+    const posts: Array<{ path: string; body: unknown }> = []
+    const ran: unknown[] = []
+    let jobs: unknown[] = []
+    const deps = {
+      now: () => 1_700_000_000_000,
+      config: () => ({ enabled: true, url: U, remote }),
+      hasToken: () => true,
+      post: async (p: string, body: unknown): Promise<Reply> => {
+        posts.push({ path: p, body })
+        if (p === '/link/pull') {
+          const out = jobs
+          jobs = []
+          return { ok: true, jobs: out }
+        }
+        return { ok: true }
+      },
+      refresh: async () => ({ ok: true, note: '' }),
+      downloadOrder: async () => ({ ok: true, note: '' }),
+      watchCompany: async () => ({ ok: true, note: '' }),
+      working: () => false,
+      backup: () => ({ busy: false, doneStartedAt: 0, doneId: '' }),
+      backupNow: () => 'started' as never,
+      command: async (c: unknown) => { ran.push(c); return { ok: true, note: 'bajarildi' } },
+      appStatus: () => ({ schedule: {} as never, jobs: { remote, download: { phase: 'idle', done: 0, total: 0, ok: 0, note: '' }, parties: { phase: 'idle', scope: 'downloaded', done: 0, total: 0, parties: 0, unconfirmed: 0, etaSec: 0, note: '' } } }),
+    } as unknown as LinkDeps
+    return { deps, posts, ran, give: (j: unknown[]) => { jobs = j } }
+  }
+  const tick = async (d: LinkDeps) => { await bl.linkTick(d); await new Promise((r) => setTimeout(r, 0)) }
+
+  test('only known commands and scopes are taken from the bot\'s answer', () => {
+    expect(bl.parseJobs([{ id: 1, kind: 'command', command: 'parties_start', scope: 'recheck' }, { id: 2, kind: 'command', command: 'rm_rf' }, { id: 3, kind: 'command', command: 'downloads_run', scope: 'weird' }, { id: 4, kind: 'command' }])).toEqual([
+      { id: 1, command: { kind: 'parties_start', scope: 'recheck' } },
+      { id: 3, command: { kind: 'downloads_run', scope: undefined } },
+    ])
+  })
+
+  test('with the owner\'s switch on, a command runs at once (not queued behind a refresh) and is answered without waiting for a backup; each id only once', async () => {
+    const m = mk(true)
+    m.give([{ id: 7, kind: 'command', command: 'downloads_stop' }])
+    await tick(m.deps)
+    expect(m.ran).toEqual([{ kind: 'downloads_stop', scope: undefined }])
+    const done = m.posts.filter((p) => p.path === '/link/synced')
+    expect(done).toHaveLength(1)
+    expect(done[0]!.body).toEqual({ done: [{ id: 7, ok: true, note: 'bajarildi' }] })
+    // the same id again (a bot that hands it out twice) is not run twice
+    m.give([{ id: 7, kind: 'command', command: 'downloads_stop' }])
+    await tick(m.deps)
+    expect(m.ran).toHaveLength(1)
+  })
+
+  test('with the switch OFF nothing is run: the bot is told why', async () => {
+    const m = mk(false)
+    m.give([{ id: 8, kind: 'command', command: 'parties_recheck' }])
+    await tick(m.deps)
+    expect(m.ran).toEqual([])
+    const done = m.posts.find((p) => p.path === '/link/synced')!.body as { done: Array<{ ok: boolean; note: string }> }
+    expect(done.done[0]).toMatchObject({ ok: false })
+    expect(done.done[0]!.note).toContain('oʻchirilgan')
+  })
+
+  test('the pull carries the jobs\' state for the phone', async () => {
+    const m = mk(true)
+    await tick(m.deps)
+    const pull = m.posts.find((p) => p.path === '/link/pull')!.body as { app: { jobs: { remote: boolean; parties: { phase: string } } } }
+    expect(pull.app.jobs.remote).toBe(true)
+    expect(pull.app.jobs.parties.phase).toBe('idle')
+  })
+
+  test('the owner\'s switch is kept apart from the link and survives switching the link off and on', () => {
+    bl.setLink(true, U)
+    bl.setRemote(true)
+    expect(bl.readLink()).toEqual({ enabled: true, url: U, remote: true })
+    bl.setLink(false)
+    bl.setLink(true, U)
+    expect(bl.readLink().remote).toBe(true)
+    bl.setRemote(false)
+    expect(bl.linkStatus().remote).toBe(false)
   })
 })

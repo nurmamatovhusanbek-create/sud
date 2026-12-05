@@ -9,6 +9,8 @@ import { authHeaders, privilegedHeaders } from '@/lib/api-client'
 export interface BotLinkStatus {
   enabled: boolean
   url: string
+  /** «Masofaviy boshqaruv» is on: the bot's admin may start / pause the long jobs from his phone */
+  remote: boolean
   hasBot: boolean
   lastPullAt: number
   lastPingAt: number
@@ -58,5 +60,25 @@ export function useBotLink() {
     }
   }
 
-  return { status, busy, enable: (url: string) => set(true, url), disable: () => set(false) }
+  /** the owner's switch for remote control (kept apart from the link itself) */
+  const setRemote = async (remote: boolean): Promise<boolean> => {
+    setBusy(true)
+    try {
+      const res = await fetch('/api/settings/bot-link', { method: 'POST', headers: privilegedHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ remote }) })
+      const j = (await res.json().catch(() => null)) as { ok?: boolean; data?: unknown; error?: string } | null
+      if (!j?.ok || !isStatus(j.data)) {
+        toast.error(j?.error || 'Saqlab boʻlmadi')
+        return false
+      }
+      setStatus(j.data)
+      return true
+    } catch {
+      toast.error('Serverga ulanib boʻlmadi')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return { status, busy, enable: (url: string) => set(true, url), disable: () => set(false), setRemote }
 }

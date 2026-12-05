@@ -323,6 +323,118 @@ pub async fn admin_watch_request(_a: AdminUser, sh: Sh, Json(body): Json<Value>)
     Ok(Json(json!({ "ok": true, "done": done, "left": stayed.len(), "note": stayed.first(), "requests": crate::admin::watch_requests_json(&sh) })))
 }
 
+// ---- remote control (`remote.rs`) --------------------------------------------------------------------------------------------------
+
+/// the admin's launch data must be this fresh for a command (an old page or a copied link does nothing)
+fn fresh_admin(headers: &axum::http::HeaderMap, sh: &Sh, secs: i64) -> AppResult<()> {
+    let init = headers.get("x-init-data").and_then(|v| v.to_str().ok()).unwrap_or("");
+    match crate::auth::init_user(init, &sh.cfg.token, crate::state::now(), secs) {
+        Some(u) if u.id == sh.cfg.admin => Ok(()),
+        _ => Err(AppError::BadRequest("Sahifa eskirgan: Mini Appni yopib, qayta oching".into())),
+    }
+}
+
+/// a wrong proof's message (and, when it just locked the door, a warning to the admin's chat)
+async fn refused(sh: &Sh, why: crate::remote::Refused, what: &str, how: &str) -> AppError {
+    use crate::remote::Refused;
+    let now = crate::state::now();
+    sh.remote.lock().unwrap().note(now, what, how, false);
+    match why {
+        Refused::Locked(secs) => AppError::Denied(format!("Juda koʻp xato urinish: eshik {} daqiqaga yopildi", (secs + 59) / 60)),
+        Refused::Wrong(left) => AppError::Denied(format!("Notoʻgʻri tasdiq. Yana {left} ta urinish qoldi")),
+        Refused::NotSetUp => AppError::Denied("Parol oʻrnatilmagan: Render › Environment › ADMIN_PASSWORD (kamida 8 belgi)".into()),
+    }
+}
+
+/// the remote-control screen's state: whether a password is set, whether the app is linked and has the switch on, what its long jobs do, the lock, the last attempts. Nothing secret.
+pub async fn admin_remote(_a: AdminUser, sh: Sh) -> Json<Value> {
+    let now = crate::state::now();
+    let (alive, jobs, heard, waiting) = {
+        let l = sh.link.lock().unwrap();
+        (l.alive(now), l.app_jobs.clone(), l.app_jobs_heard, l.jobs.iter().filter(|j| matches!(j.what, crate::link::What::Command { .. }) && j.result.is_none()).count())
+    };
+    let r = sh.remote.lock().unwrap();
+    Json(json!({
+        "ok": true,
+        "password": sh.cfg.admin_password.is_some(),
+        "linked": alive,
+        "app": jobs,
+        "appAgo": if heard > 0 { now - heard } else { -1 },
+        "waiting": waiting,
+        "lockedFor": r.locked_for(now),
+        "audit": r.recent(15),
+        "commands": crate::remote::COMMANDS.iter().map(|c| json!({ "key": c, "label": crate::remote::command_word(c) })).collect::<Vec<_>>(),
+    }))
+}
+
+/// `{ password | grant, … }` → this phone's secret, to keep behind its fingerprint / face. Only with the PASSWORD (or a still valid grant that came from it) and a very fresh page:
+/// otherwise anyone holding the admin's Telegram session could enrol their own phone.
+pub async fn admin_remote_enroll(_a: AdminUser, sh: Sh, headers: axum::http::HeaderMap, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    fresh_admin(&headers, &sh, crate::remote::FRESH_ENROLL_SECS)?;
+    let now = crate::state::now();
+    let proof = crate::remote::Proof::parse(&body["proof"]).filter(|p| !matches!(p, crate::remote::Proof::Biometric(_))).ok_or_else(|| AppError::BadRequest("Parol kerak".into()))?;
+    let checked = sh.remote.lock().unwrap().check(&sh.cfg, &proof, now);
+    match checked {
+        Ok(how) => {
+            sh.remote.lock().unwrap().note(now, "Telefon ulandi", how, true);
+            Ok(Json(json!({ "ok": true, "token": crate::remote::bio_token(&sh.cfg) })))
+        }
+        Err(why) => Err(refused(&sh, why, "Telefonni ulash", "parol").await),
+    }
+}
+
+/// `{ command, scope?, proof: { kind, value } }`: checks who (fresh admin launch data), the proof, then queues the command for the app. Answers `{ how, grant, grantExp, queued }`.
+pub async fn admin_remote_command(_a: AdminUser, sh: Sh, headers: axum::http::HeaderMap, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    use crate::link::{Queued, What};
+    fresh_admin(&headers, &sh, crate::remote::FRESH_COMMAND_SECS)?;
+    let now = crate::state::now();
+    let kind = body["command"].as_str().unwrap_or("");
+    if !crate::remote::COMMANDS.contains(&kind) {
+        return Err(AppError::BadRequest("Nomaʼlum buyruq".into()));
+    }
+    let scope = if kind == "parties_start" { body["scope"].as_str().unwrap_or("downloaded") } else { "" };
+    if !scope.is_empty() && !crate::remote::SCOPES.contains(&scope) {
+        return Err(AppError::BadRequest("Nomaʼlum doira".into()));
+    }
+    let proof = crate::remote::Proof::parse(&body["proof"]).ok_or_else(|| AppError::BadRequest("Tasdiq kerak".into()))?;
+    let word = crate::remote::command_word(kind);
+    let checked = sh.remote.lock().unwrap().check(&sh.cfg, &proof, now);
+    let how = match checked {
+        Ok(h) => h,
+        Err(why) => {
+            let locked = matches!(why, crate::remote::Refused::Locked(_));
+            let err = refused(&sh, why, word, "rad etildi").await;
+            if locked {
+                sh.outbox.send_html(sh.cfg.admin, "🔒 <b>Masofaviy boshqaruv:</b> koʻp marta notoʻgʻri tasdiq kiritildi, eshik 15 daqiqaga yopildi. Bu siz boʻlmasangiz, Render › ADMIN_EPOCH ni oʻzgartiring.", None).await;
+            }
+            return Err(err);
+        }
+    };
+    // the app said it has the switch off: say so now instead of queueing a command it will refuse
+    {
+        let l = sh.link.lock().unwrap();
+        if l.app_jobs_heard > 0 && now - l.app_jobs_heard < 300 && l.app_jobs.as_ref().map(|j| j["remote"] == json!(false)).unwrap_or(false) {
+            drop(l);
+            sh.remote.lock().unwrap().note(now, word, "ilovada oʻchiq", false);
+            return Err(AppError::Denied("Ilovada «Masofaviy boshqaruv» oʻchiq: kompyuterdagi Sozlamalar › Telegram da yoqing".into()));
+        }
+    }
+    let queued = sh.link.lock().unwrap().ask_command(What::Command { kind: kind.to_string(), scope: scope.to_string() }, sh.cfg.admin, now);
+    let (ok, label) = match queued {
+        Queued::New => (true, "queued"),
+        Queued::Joined => (true, "waiting"),
+        Queued::NotLinked => (false, "not_linked"),
+        Queued::Full => (false, "full"),
+        Queued::TooMany | Queued::Recent(_) => (false, "busy"),
+    };
+    sh.remote.lock().unwrap().note(now, word, how, ok);
+    if !ok {
+        return Err(AppError::Upstream(if label == "not_linked" { "Ilova bilan aloqa yoʻq: kompyuter oʻchiq yoki ilova ishlamayapti".into() } else { "Navbat band: birozdan soʻng qayta urining".to_string() }));
+    }
+    let (grant, exp) = crate::remote::make_grant(&sh.cfg, now);
+    Ok(Json(json!({ "ok": true, "how": how, "queued": label, "grant": grant, "grantExp": exp })))
+}
+
 /// the person's notification inbox, the newest first (at most five): `{ notices: [{ id, at, kind, text, tin, read }], unread }`. Anyone the bot lets in has one; nothing is read from the outside.
 pub async fn notices(i: Identity, sh: Sh) -> AppResult<Json<Value>> {
     if !i.access.member() {

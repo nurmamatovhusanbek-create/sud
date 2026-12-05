@@ -9,8 +9,10 @@ export interface LinkConfig {
   enabled: boolean
   /** the bot's public address, e.g. https://sud-bot.onrender.com (no path) */
   url: string
+  /** «Masofaviy boshqaruv»: the bot's admin (proved by Telegram id and a fingerprint or password on the bot's side) may start, pause and recheck the long jobs from his phone. OFF until the owner switches it on here. */
+  remote: boolean
 }
-const OFF: LinkConfig = { enabled: false, url: '' }
+const OFF: LinkConfig = { enabled: false, url: '', remote: false }
 
 /** `https://host` only (plain http only for localhost, for a bot run on this computer); no path, no credentials. null = not an address */
 export function normalizeBotUrl(input: unknown): string | null {
@@ -33,7 +35,7 @@ export function readLink(): LinkConfig {
     if (!r) return OFF
     const c = JSON.parse(String(r.v)) as Partial<LinkConfig>
     const url = normalizeBotUrl(c.url)
-    return { enabled: c.enabled === true && !!url, url: url ?? '' }
+    return { enabled: c.enabled === true && !!url, url: url ?? '', remote: c.remote === true }
   } catch {
     return OFF
   }
