@@ -1,6 +1,6 @@
 import 'server-only'
 import { distinctiveName } from '@/core/classify'
-import { isTin, SURE_SQL, type PartiesStats, type PartyConf, type PartyKind, type PartyRoleKey, type ResolvedParty, type TinSource } from '@/core/order-parties'
+import { isTin, sameNameGroup, SURE_SQL, type PartiesStats, type PartyConf, type PartyKind, type PartyRoleKey, type ResolvedParty, type TinSource } from '@/core/order-parties'
 import { getDb } from '../db'
 
 /**
@@ -93,13 +93,21 @@ export function casesOfParty(q: string, limit = 5000): Set<string> {
 export function recheckUnconfirmed(): { cases: number; names: number } {
   const db = getDb()
   let names = 0
+  // names with several companies of EXACTLY that name stay as they are (only the order's text tells them apart): no new rule can settle them, so they are not asked again
+  const same = JSON.stringify(
+    db
+      .prepare("SELECT fold, name, candidates FROM party_names WHERE tin = '' AND conf = 'ambiguous'")
+      .all()
+      .filter((r) => sameNameGroup(String(r.name), String(r.candidates).split('\n')))
+      .map((r) => String(r.fold)),
+  )
   db.transaction(() => {
     db.prepare(
         `UPDATE order_party_cases SET state = 'error', at = 0, note = 'qayta tekshirish' WHERE state = 'done'
-         AND case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none') AND kind <> 'person')`,
+         AND case_number IN (SELECT DISTINCT case_number FROM order_parties WHERE tin = '' AND conf IN ('ambiguous', 'none') AND kind <> 'person' AND fold NOT IN (SELECT value FROM json_each(?)))`,
       )
-      .run()
-    names = db.prepare("DELETE FROM party_names WHERE tin = '' AND conf IN ('ambiguous', 'none')").run().changes
+      .run(same)
+    names = db.prepare("DELETE FROM party_names WHERE tin = '' AND conf IN ('ambiguous', 'none') AND fold NOT IN (SELECT value FROM json_each(?))").run(same).changes
   })
   // `cases` = EVERY case now waiting to be looked at again: the ones just marked and the ones an earlier press (or the migration) marked that no run has done yet
   const cases = Number(db.prepare("SELECT COUNT(*) n FROM order_party_cases WHERE state = 'error' AND at = 0").get()?.n ?? 0)

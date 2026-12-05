@@ -1,5 +1,5 @@
 import 'server-only'
-import { searchTerms, type PartyConf, type PartyKind, type Unresolved } from '@/core/order-parties'
+import { sameNameGroup, searchTerms, type PartyConf, type PartyKind, type Unresolved } from '@/core/order-parties'
 import { getDb } from '../db'
 
 /**
@@ -36,6 +36,7 @@ export function listUnresolved(o: { q?: string; offset?: number; limit?: number 
       cases: Number(r.cases),
       candidates: String(r.candidates).split('\n').filter((l) => l.trim()).slice(0, 5),
       queries: searchTerms(String(r.name)),
+      sameName: String(r.conf) === 'ambiguous' && sameNameGroup(String(r.name), String(r.candidates).split('\n')),
     }))
   return { total, rows }
 }

@@ -97,9 +97,11 @@ export async function searchCompanies(query: string): Promise<CompanySearchResul
  * sole traders and brands and orders by relevance, so a company that is still working can sit below ten liquidated namesakes (a famous bank has a dozen old registrations).
  */
 /** `direct: false` (the parties job with several lanes): a failed worker attempt is retried through the NEXT worker, never from this machine's own address */
-export async function searchOrganizations(query: string, opts: { direct?: boolean } = {}): Promise<CompanySearchResult[]> {
-  console.log(`[orginfo] organizations named "${query}"`)
-  const url = `${ORGINFO_BASE}/uz/search/organizations/?q=${encodeURIComponent(query)}&sort=active`
+export async function searchOrganizations(query: string, opts: { direct?: boolean; page?: number } = {}): Promise<CompanySearchResult[]> {
+  const page = opts.page && opts.page > 1 ? Math.floor(opts.page) : 1
+  console.log(`[orginfo] organizations named "${query}"${page > 1 ? ` (page ${page})` : ''}`)
+  // ten a page, active ones first; `page=N` is the register's own paging
+  const url = `${ORGINFO_BASE}/uz/search/organizations/?q=${encodeURIComponent(query)}&sort=active${page > 1 ? `&page=${page}` : ''}`
   return parseSearchResults(opts.direct === false ? await fetchHtml(url, 2, false) : await fetchHtml(url))
 }
 

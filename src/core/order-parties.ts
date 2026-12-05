@@ -443,6 +443,8 @@ export interface Unresolved {
   candidates: string[]
   /** what the app types into orginfo for this name */
   queries: string[]
+  /** several companies have exactly this name: only the order's text tells them apart (`sameNameGroup`) */
+  sameName: boolean
 }
 
 /** the company orginfo returns for a STIR the person typed (what they are asked to confirm) */
@@ -465,8 +467,8 @@ export interface JudgeCompany {
  * liquidated long ago, spelled differently) · `short` a name too short or generic for a search to be trusted · `other` a state body, a branch or the like, which the register
  * may not list under that name · `unknown` none of these.
  */
-export type WhyKey = 'elsewhere' | 'ambiguous2' | 'ambiguousMany' | 'noMatch' | 'short' | 'other' | 'unknown'
-export const WHY_KEYS: readonly WhyKey[] = ['elsewhere', 'ambiguous2', 'ambiguousMany', 'noMatch', 'short', 'other', 'unknown']
+export type WhyKey = 'elsewhere' | 'sameName' | 'ambiguous2' | 'ambiguousMany' | 'noMatch' | 'short' | 'other' | 'unknown'
+export const WHY_KEYS: readonly WhyKey[] = ['elsewhere', 'sameName', 'ambiguous2', 'ambiguousMany', 'noMatch', 'short', 'other', 'unknown']
 
 /** one distinct name among the unconfirmed parties, with how often it occurs and what the cache holds for it */
 export interface PartyGroup {
@@ -484,8 +486,30 @@ export interface PartyGroup {
   elsewhere: number
 }
 
+/**
+ * SEVERAL companies registered under EXACTLY the court's name (a foreign company's thirteen regional «… DOIMIY MUASSASASI» permanent establishments; four «ROZIYA» MChJ in four districts): nothing
+ * about the NAME tells them apart, only the text of the order does. Such a name is left as it is and grouped: it is not re-asked on every run («Aniqlanmaganlarni qayta tekshirish» skips it) and
+ * it is not counted among the names a better search could still settle. `candidates` are the lines orginfo's answer was stored as («STIR name», «(tugatilgan)» for a liquidated one).
+ */
+export function sameNameGroup(name: string, candidates: readonly string[]): boolean {
+  const want = coreName(dropDescriptor(name))
+  if (want.replace(/\s/g, '').length < 3) return false
+  let n = 0
+  for (const line of candidates) {
+    const t = line.trim()
+    if (!t) continue
+    const alive = !/\(tugatilgan\)$/.test(t)
+    const nm = t.replace(/^\d{9}\s+/, '').replace(/\s*\(tugatilgan\)$/, '')
+    const core = coreName(dropDescriptor(nm))
+    // a label is cut at 90 characters: a cut name is compared by its beginning
+    if (alive && (core === want || (t.length >= 88 && want.startsWith(core) && core.length > 12))) n++
+  }
+  return n >= 2
+}
+
 export function whyUnconfirmed(g: PartyGroup): WhyKey {
   if (g.elsewhere === 1) return 'elsewhere'
+  if (g.conf === 'ambiguous' && sameNameGroup(g.name, g.candidates.split('\n'))) return 'sameName'
   if (g.conf === 'ambiguous') return g.candidates.split('\n').filter((l) => l.trim()).length <= 2 ? 'ambiguous2' : 'ambiguousMany'
   if (g.conf === 'none') {
     if (g.kind === 'other') return 'other'

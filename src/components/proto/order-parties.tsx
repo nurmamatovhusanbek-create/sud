@@ -20,6 +20,7 @@ const COURT_UZ: Record<string, string> = { economic: 'iqtisodiy', civil: 'fuqaro
 /** why a company has no confirmed STIR, in the words the card shows (the rules are `whyUnconfirmed` in core/order-parties) */
 const WHY_UZ: Record<WhyKey, string> = {
   elsewhere: 'Shu nom boshqa ishda STIR bilan tasdiqlangan (eng oson hal boʻladi)',
+  sameName: 'Bir xil nomli bir nechta kompaniya (hududlar boʻyicha): faqat qaror matnidan ajratiladi, shunday qoldiriladi',
   ambiguous2: 'Orginfo 2 ta mos kompaniya topdi, hech biri tanlanmadi',
   ambiguousMany: 'Orginfo 3 va undan koʻp mos kompaniya topdi',
   noMatch: 'Orginfo bunday nomni bilmaydi (nomi oʻzgargan, tugatilgan yoki boshqacha yozilgan boʻlishi mumkin)',

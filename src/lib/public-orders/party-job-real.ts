@@ -1,6 +1,6 @@
 import 'server-only'
 import { distinctiveName, samePartyName } from '@/core/classify'
-import { brandTerm, courtOfOrder, matchBrand, matchHead, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, planOf, searchTerms, type NameMatch, type PartiesPlan, type PartyInput, type ResolvedParty } from '@/core/order-parties'
+import { brandTerm, courtOfOrder, matchBrand, matchHead, matchOrginfo, sameNameGroup, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, planOf, searchTerms, type NameMatch, type PartiesPlan, type PartyInput, type ResolvedParty } from '@/core/order-parties'
 import { getDb } from '../db'
 import { companyNameOf } from '../db-buckets'
 import { readDetail, writeDetail } from '../case-store'
@@ -34,8 +34,14 @@ function knownCompanies(): Array<{ tin: string; name: string }> {
   return list
 }
 
-/** searches asked for one name at most */
-const MAX_SEARCHES = 3
+/** searches asked for one name at most (a page of results counts as one) */
+const MAX_SEARCHES = 5
+/** terms tried for one name at most, and result pages read for one term at most */
+const MAX_TERMS = 3
+const MAX_PAGES = 3
+const PAGE_SIZE = 10
+
+const isSameName = (name: string, a: { conf: string; candidates: string }): boolean => a.conf === 'ambiguous' && sameNameGroup(name, a.candidates.split('\n'))
 
 const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
   a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'brand' || a.conf === 'liquidated' || a.conf === 'manual') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
@@ -44,7 +50,7 @@ const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates:
 function cachedMatch(name: string): NameMatch | null {
   const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
   const cached = readName(fold)
-  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS)) return fromAnswer(cached)
+  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS || isSameName(name, cached))) return fromAnswer(cached)
   // no answer remembered, but the same name already has ONE sure STIR in another case (the court gave it there): it is the same company, no request
   const sure = sureStirOfFold(fold)
   return sure ? { kind: 'found', tin: sure.tin, conf: 'exact', orgName: sure.orgName } : null
@@ -98,23 +104,39 @@ export async function planCases(refs: CaseRef[], due: (caseNumber: string) => bo
 }
 
 /** `direct`: after a worker failed, the retry may leave from this machine (only with ONE lane: with several, a failure goes to another worker, never to the operator's own address) */
-async function lookupName(name: string, direct: boolean): Promise<LookupResult> {
+export async function lookupName(name: string, direct: boolean): Promise<LookupResult> {
   const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
   const cached = readName(fold)
-  // a company found once is found for good; a name that gave nothing is asked again after two weeks
-  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS)) return { match: fromAnswer(cached), cached: true }
+  // a company found once is found for good; a name that gave nothing is asked again after two weeks; several companies of EXACTLY this name are never asked again (nothing a search can say settles them)
+  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS || isSameName(name, cached))) return { match: fromAnswer(cached), cached: true }
   try {
     let match: NameMatch = { kind: 'none' }
     let found = false // some search returned companies (none had this name)
     // the queries run from the most exact (the name up to its legal form) to the broadest (the quoted name alone), like a person narrowing the search by hand: the next is tried while nothing matched,
     // and stops at the first answer (a company, or several that cannot be told apart). At most three searches a name, so a name orginfo does not know costs little.
-    const terms = searchTerms(name).slice(0, MAX_SEARCHES)
-    for (const [i, term] of terms.entries()) {
-      if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
-      const hits = (await searchOrganizations(term, { direct })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
+    const terms = searchTerms(name).slice(0, MAX_TERMS)
+    let asked = 0
+    const ask = async (term: string, page: number): Promise<Array<{ name: string; tin: string; active: boolean }>> => {
+      if (asked++ > 0) await new Promise((r) => setTimeout(r, 2_000))
+      return (await searchOrganizations(term, { direct, page })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
+    }
+    for (const term of terms) {
+      if (asked >= MAX_SEARCHES) break
+      let hits = await ask(term, 1)
       match = matchOrginfo(name, hits)
       // a BRANCH is its head office's company: the search for the quoted name lists the head among the branches
       if (match.kind === 'none') match = matchHead(name, hits)
+      // a FULL page with no match: a short name lists dozens of companies («GRAND MIR» → 90: «GRAND MIR AIR», «GRAND MIR BIZNES»…), ten a page, working ones first. The company with EXACTLY the name may be on
+      // the next pages: they are read (three pages at most) before the next, different search
+      // (also when the page gave only a PARTIAL match or several liquidated namesakes: the exact, working company is what is looked for)
+      const exactFound = (m: NameMatch): boolean => m.kind === 'found' && m.conf === 'exact'
+      for (let page = 2; !exactFound(match) && hits.length >= (page - 1) * PAGE_SIZE && hits.length > 0 && page <= MAX_PAGES && asked < MAX_SEARCHES; page++) {
+        const more = await ask(term, page)
+        if (more.length === 0) break
+        hits = hits.concat(more)
+        const next = matchOrginfo(name, hits)
+        match = next.kind === 'none' ? matchHead(name, hits) : next
+      }
       if (hits.length > 0) found = true
       if (match.kind !== 'none') break
     }

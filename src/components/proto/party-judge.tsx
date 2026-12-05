@@ -39,7 +39,7 @@ function JudgeRow({ row, check, apply }: { row: Unresolved; check: (tin: string)
     <div className="ofs-judge-row">
       <div className="ofs-judge-name">
         <b>{row.name}</b>
-        <span className="faint">{n(row.parties)} ta tomon · {n(row.cases)} ta ish · {row.conf === 'ambiguous' ? 'bir nechta mos kompaniya' : 'orginfo bilmaydi'}</span>
+        <span className="faint">{n(row.parties)} ta tomon · {n(row.cases)} ta ish · {row.sameName ? 'bir xil nomli bir nechta kompaniya: qaror matnidan ajratiladi' : row.conf === 'ambiguous' ? 'bir nechta mos kompaniya' : 'orginfo bilmaydi'}</span>
       </div>
       {row.candidates.length > 0 ? (
         <div className="ofs-chips">
