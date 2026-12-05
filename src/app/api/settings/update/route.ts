@@ -35,7 +35,7 @@
  *   { ok: false, error: 'dirty_tree' | 'wrong_branch' | 'git_unavailable' | 'pull_failed' | 'not_supervised', detail?: string }
  */
 
-import { NextResponse } from 'next/server'
+import { NextResponse, type NextRequest } from 'next/server'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { writeFileSync } from 'fs'
@@ -71,19 +71,39 @@ function requestRestart(newSha: string) {
   }
 }
 
-async function POST_impl() {
+/**
+ * The long jobs that live in this server's memory (a restart ends them and the page just shows «Boshlash» again, with no trace of why): an update while one runs must be asked for.
+ * Read lazily and never allowed to fail the update (a module that cannot load counts as «nothing running»).
+ */
+async function runningJobs(): Promise<string[]> {
+  const out: string[] = []
+  const probe = async (label: string, f: () => Promise<boolean>): Promise<void> => {
+    try {
+      if (await f()) out.push(label)
+    } catch {
+      /* cannot tell: not counted */
+    }
+  }
+  await probe('qarorlarni yuklash', async () => (await import('@/lib/public-orders/download-job-real')).downloadJobRunning())
+  await probe('tomonlarni aniqlash', async () => (await import('@/lib/public-orders/party-job-real')).partyJobRunning())
+  await probe('saytdan filtr boʻyicha olish', async () => (await import('@/lib/public-orders/filter-job-real')).filterSearchRunning())
+  await probe('toʻlovlarni olish', async () => (await import('@/lib/bill-cases')).billJobRunning())
+  return out
+}
+
+async function POST_impl(req: NextRequest) {
   if (g.__sudUpdating) {
     return NextResponse.json({ ok: false, error: 'busy', detail: 'Yangilash allaqachon davom etmoqda' }, { status: 409 })
   }
   g.__sudUpdating = true
   try {
-    return await runUpdate()
+    return await runUpdate(req)
   } finally {
     g.__sudUpdating = false
   }
 }
 
-async function runUpdate() {
+async function runUpdate(req: NextRequest) {
   // Exiting only works if something is actually watching this process to
   // bring a new one back up — without it this would just kill the app.
   if (!process.env.SUD_SUPERVISED) {
@@ -95,6 +115,17 @@ async function runUpdate() {
       },
       { status: 409 },
     )
+  }
+
+  // a job that runs in memory would be cut off by the restart without a word: ask first (the page asks the person and repeats the call with ?force=1)
+  if (new URL(req.url).searchParams.get('force') !== '1') {
+    const jobs = await runningJobs()
+    if (jobs.length) {
+      return NextResponse.json(
+        { ok: false, error: 'job_running', jobs, detail: `Hozir ishlayapti: ${jobs.join(', ')}. Yangilash ilovani qayta ishga tushiradi va bu ishni toʻxtatadi (qilingani saqlanadi, qayta bosish kerak).` },
+        { status: 409 },
+      )
+    }
   }
 
   // Check git is available

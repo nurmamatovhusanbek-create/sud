@@ -167,6 +167,7 @@ const UPDATE_ERROR_LABELS: Record<string, string> = {
   pull_failed: "git pull amalga oshmadi (faqat oldinga siljitish mumkin: mahalliy commitlar boʻlsa toʻxtaydi)",
   busy: 'Yangilash allaqachon davom etmoqda',
   not_supervised: "Server nazoratchisiz ishga tushirilgan — avtomatik qayta ishga tushirib boʻlmaydi",
+  job_running: 'Hozir uzoq ish ketmoqda',
 }
 
 /** One look at the running server: its commit and when this process started. null = it did not answer (expected mid-restart). */
@@ -261,6 +262,17 @@ function UpdatesTab() {
     let res: Response
     try {
       res = await fetch('/api/settings/update', { method: 'POST', headers: privilegedHeaders() })
+      // a long job (the download, the parties, the filter search) would be cut off by the restart: the person decides
+      if (res.status === 409) {
+        const b = (await res.clone().json().catch(() => null)) as { error?: string; detail?: string } | null
+        if (b?.error === 'job_running') {
+          if (!window.confirm(`${b.detail ?? 'Ish ketmoqda.'}\n\nBaribir yangilansinmi?`)) {
+            setUpdateState('idle')
+            return
+          }
+          res = await fetch('/api/settings/update?force=1', { method: 'POST', headers: privilegedHeaders() })
+        }
+      }
     } catch {
       // The connection was cut. During an update that is usually the restart itself (the pull changed a file Next watches and
       // it restarted the server under this very request), not a failure: look at the server instead of assuming.

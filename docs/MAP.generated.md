@@ -163,7 +163,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
 | `backup-pending.ts` | api/settings/backup/pending/route, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `backup.ts` | api/presence/route, api/settings/backup/auto/route, api/settings/backup/catalog/route, api/settings/backup/channels/route, api/settings/backup/load/route, api/settings/backup/restore/route, api/settings/backup/route, +4 | lib/__tests__/backup.test.ts |
-| `bill-cases.ts` | api/bill-cases/route, api/bills/query/route, api/presence/route, lib/api-types.ts, lib/auto-backup.ts, lib/backup.ts, lib/bot-link.ts | lib/__tests__/bill-cases.test.ts |
+| `bill-cases.ts` | api/bill-cases/route, api/bills/query/route, api/presence/route, api/settings/update/route, lib/api-types.ts, lib/auto-backup.ts, lib/backup.ts, +1 | lib/__tests__/bill-cases.test.ts |
 | `billing.ts` | api/bills/route, lib/bill-cases.ts, lib/public-orders/download-job-real.ts, lib/public-orders/source.ts | lib/__tests__/billing-search.test.ts, lib/__tests__/captcha-memory.test.ts |
 | `bills-cache.ts` | components/sections/bills.tsx, components/sections/overview.tsx |  |
 | `bills-store.ts` | api/bills/export/route, api/bills/query/route, lib/api-types.ts, lib/backup.ts, lib/bill-cases.ts | lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts |
@@ -233,13 +233,13 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `print.ts` | components/sections/bills.tsx, components/sections/cases.tsx, components/views/doc-editor.tsx, lib/report/doc.ts, lib/report/generate.ts, lib/report/render-ink.ts, lib/report/render.ts | lib/__tests__/print-look.test.ts, lib/report/__tests__/xss.test.ts |
 | `public-orders/company-job.ts` | api/presence/route, api/public-orders/fetch/route, api/public-orders/orders/route, api/public-orders/status/route | lib/public-orders/__tests__/company-job.test.ts |
 | `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/filter-cache.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/party-settings.ts, +3 | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
-| `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route, lib/auto-backup.ts, lib/public-orders/download-schedule-real.ts, lib/remote-control.ts, lib/watch.ts |  |
+| `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route, api/settings/update/route, lib/auto-backup.ts, lib/public-orders/download-schedule-real.ts, lib/remote-control.ts, lib/watch.ts |  |
 | `public-orders/download-job.ts` | api/public-orders/download-job/route, lib/public-orders/download-job-real.ts, lib/public-orders/download-schedule.ts | lib/public-orders/__tests__/download-job.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `public-orders/download-schedule-real.ts` | api/presence/route, api/public-orders/download-schedule/route, instrumentation.ts, lib/bot-link.ts, lib/remote-control.ts |  |
 | `public-orders/download-schedule.ts` | lib/public-orders/download-schedule-real.ts | lib/public-orders/__tests__/download-schedule.test.ts |
 | `public-orders/engine.ts` | api/public-orders/fetch/route, lib/public-orders/company-job.ts | lib/public-orders/__tests__/engine.test.ts |
 | `public-orders/filter-cache.ts` | api/public-orders/filters/route | lib/public-orders/__tests__/filter-cache.test.ts |
-| `public-orders/filter-job-real.ts` | api/presence/route, api/public-orders/filter-search/route, lib/auto-backup.ts, lib/watch.ts |  |
+| `public-orders/filter-job-real.ts` | api/presence/route, api/public-orders/filter-search/route, api/settings/update/route, lib/auto-backup.ts, lib/watch.ts |  |
 | `public-orders/filter-job.ts` | lib/public-orders/filter-job-real.ts | lib/public-orders/__tests__/filter-job.test.ts |
 | `public-orders/har-import.ts` | api/public-orders/import-har/route | lib/public-orders/__tests__/har-import.test.ts |
 | `public-orders/hidden-store.ts` | api/public-orders/hidden/route, api/public-orders/import-har/route, api/public-orders/library/route, lib/data-map.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/purge-hidden.ts | lib/public-orders/__tests__/har-import.test.ts, lib/public-orders/__tests__/hidden-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts |
@@ -249,7 +249,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `public-orders/order-pdf.ts` | api/public-orders/file/route, api/public-orders/import/route, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/har-import.ts, lib/public-orders/pdf-load.ts | lib/__tests__/bot-link.test.ts, lib/public-orders/__tests__/download-job.test.ts, lib/public-orders/__tests__/order-pdf.test.ts, lib/public-orders/__tests__/save-and-cache.test.ts, lib/public-orders/__tests__/sniff.test.ts |
 | `public-orders/pace.ts` | lib/public-orders/source.ts | lib/public-orders/__tests__/pace.test.ts |
 | `public-orders/party-gap.ts` | api/public-orders/parties-gap/route | lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts |
-| `public-orders/party-job-real.ts` | api/presence/route, api/public-orders/parties-job/route, api/public-orders/parties-plan/route, lib/public-orders/download-job-real.ts, lib/remote-control.ts | lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-lookup.test.ts, lib/public-orders/__tests__/party-recheck.test.ts |
+| `public-orders/party-job-real.ts` | api/presence/route, api/public-orders/parties-job/route, api/public-orders/parties-plan/route, api/settings/update/route, lib/public-orders/download-job-real.ts, lib/remote-control.ts | lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-lookup.test.ts, lib/public-orders/__tests__/party-recheck.test.ts |
 | `public-orders/party-job.ts` | lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-job.test.ts |
 | `public-orders/party-judge.ts` | api/public-orders/party-judge/route | lib/public-orders/__tests__/party-judge.test.ts |
 | `public-orders/party-settings.ts` | api/public-orders/parties-job/route, lib/public-orders/download-job-real.ts, lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-free.test.ts |

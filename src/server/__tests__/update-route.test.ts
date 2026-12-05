@@ -2,13 +2,14 @@
  * POST /api/settings/update against real throw-away git repositories (a bare «remote» and a clone it pulls from).
  * The route runs git in process.cwd(), so each test chdir()s into its clone.
  */
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { NextRequest } from 'next/server'
 
+mock.module('server-only', () => ({}))
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'sud-update-'))
 const ORIG_CWD = process.cwd()
 process.env.SUD_SUPERVISED = '1'
@@ -42,8 +43,8 @@ const pushUpstream = (file: string, text: string) => {
   git(other, 'commit', '-m', `change ${file}`)
   git(other, 'push', 'origin', 'HEAD:main')
 }
-const call = async () => {
-  const res = await POST(new NextRequest('http://localhost:3000/api/settings/update', { method: 'POST', headers: { host: 'localhost:3000', 'x-sud-action': '1' } }))
+const call = async (query = '') => {
+  const res = await POST(new NextRequest(`http://localhost:3000/api/settings/update${query}`, { method: 'POST', headers: { host: 'localhost:3000', 'x-sud-action': '1' } }))
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
 }
 
@@ -117,5 +118,23 @@ describe('update route', () => {
     const { status, body } = await call()
     expect(status).toBe(409)
     expect(body).toMatchObject({ error: 'wrong_branch' })
+  })
+})
+
+describe('an update while a long job runs', () => {
+  test('is refused with the job named, and goes ahead only when the person confirms (?force=1)', async () => {
+    const g = globalThis as unknown as { __sudOrderDownloadJob?: { isRunning: () => boolean } }
+    g.__sudOrderDownloadJob = { isRunning: () => true }
+    try {
+      const r = await call()
+      expect(r.status).toBe(409)
+      expect(r.body).toMatchObject({ ok: false, error: 'job_running', jobs: ['qarorlarni yuklash'] })
+      expect(String(r.body.detail)).toContain('toʻxtatadi')
+      // confirmed: it is not stopped by the job (here: nothing new upstream, so it just says so)
+      const forced = await call('?force=1')
+      expect(forced.body.error).not.toBe('job_running')
+    } finally {
+      delete g.__sudOrderDownloadJob
+    }
   })
 })
