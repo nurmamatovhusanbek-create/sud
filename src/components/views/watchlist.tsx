@@ -8,6 +8,7 @@
  */
 
 import { SharedOpponentsCard } from '@/components/sections/shared-opponents'
+import { DataGapsCard } from '@/components/sections/data-gaps'
 import { winRate } from '@/core/rates'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, ChevronDown, Eye, Plus, RefreshCw, X } from 'lucide-react'
@@ -447,6 +448,7 @@ export function WatchlistView() {
       </div>
       )}
       {items.length > 0 ? <SharedOpponentsCard /> : null}
+      {items.length > 0 ? <DataGapsCard /> : null}
     </div>
   )
 }

@@ -9,6 +9,7 @@ import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { BillsAnalysis } from './bills-analysis-type'
 import type { SharedOpponent } from './shared-opponents-type'
+import type { CompanyGaps } from './data-gaps-type'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
 import type { JudgeCompany, PartiesGap, PartiesPlan, PartiesView, PartiesWhy, Unresolved } from '@/core/order-parties'
 import type { PartyHistory } from '@/core/party-history'
@@ -209,6 +210,11 @@ export function getBillsAnalysis(stir: string, signal?: AbortSignal) {
 /** Companies that stand against several of our companies (database only). */
 export function getSharedOpponents(signal?: AbortSignal) {
   return request<{ opponents: SharedOpponent[] }>('/api/shared-opponents', signal)
+}
+
+/** What is missing per company, from what the database already holds (no site is asked). */
+export function getDataGaps(signal?: AbortSignal) {
+  return request<{ gaps: CompanyGaps[] }>('/api/data-gaps', signal)
 }
 
 /** One page of the cases found by number from the company's bills (the cases its TIN lists do not show). Database only. */

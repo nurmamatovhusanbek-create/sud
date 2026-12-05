@@ -18,6 +18,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/company` | GET | GET /api/company?tin=302678824 | `company/route.ts` |
 | `/api/court-cases/export` | GET | GET /api/court-cases/export?tin=302678824&courtTypes=economic,civil | `court-cases/export/route.ts` |
 | `/api/court-cases` | GET | GET /api/court-cases?courtType=economic&mode=tin&value=302678824 | `court-cases/route.ts` |
+| `/api/data-gaps` | GET | GET /api/data-gaps | `data-gaps/route.ts` |
 | `/api/documents/custom` | GET (no-rate-limit), POST, DELETE | GET → the saved templates (id, title, fields) | `documents/custom/route.ts` |
 | `/api/documents/generate-bulk` | POST | POST /api/documents/generate-bulk body: { docId, rows: Record<string,string>[], letterhead?, blankLetterhead?, | `documents/generate-bulk/route.ts` |
 | `/api/documents/generate` | POST | POST /api/documents/generate body: { docId: string, values: Record<string,string> } | `documents/generate/route.ts` |
@@ -101,7 +102,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bill-link.ts` | core/bill-cases.ts, core/bill-rows.ts, lib/bill-cases.ts | core/__tests__/bill-link.test.ts |
 | `bill-passes.ts` | lib/bill-cases.ts | core/__tests__/bill-passes.test.ts |
 | `bill-rows.ts` | api/bills/export/route, api/bills/query/route, components/sections/bills.tsx, lib/api-types.ts, lib/bill-cases.ts, lib/bills-store.ts, lib/db-import.ts | core/__tests__/bill-rows.test.ts, lib/__tests__/bills-store.test.ts |
-| `billing-format.ts` | api/bills/export/route, api/court-cases/route, components/sections/bills-analysis.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/overview.tsx, +6 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts, server/__tests__/case-by-number.test.ts |
+| `billing-format.ts` | api/bills/export/route, api/court-cases/route, components/sections/bills-analysis.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/data-gaps.tsx, components/sections/found-cases.tsx, +7 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts, server/__tests__/case-by-number.test.ts |
 | `brand-mark.ts` | components/proto/brand-mark.tsx, lib/print.ts, lib/report/render-ink.ts, lib/report/render.ts | core/__tests__/brand-mark.test.ts |
 | `captcha-notes.ts` | lib/billing.ts, lib/captcha-policy.ts, lib/public-orders/download-job.ts | core/__tests__/captcha-notes.test.ts |
 | `captcha-ocr.ts` | lib/captcha-ocr.ts, lib/captcha-png.ts, lib/captcha-reader.ts | core/__tests__/captcha-ocr.test.ts |
@@ -146,8 +147,8 @@ Read this BEFORE changing a file: the right column is everything that can break.
 |---|---|---|
 | `audit.ts` | api/settings/security/route, server/middleware.ts | server/__tests__/guard.test.ts |
 | `config.ts` | api/settings/health/route, api/settings/security/route, api/stats/route, infra/logger.ts, lib/billing.ts, lib/snapshot-store.ts, lib/vlm-config.ts, +3 |  |
-| `envelope.ts` | api/bill-cases/route, api/bills/analysis/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/found-cases/route, +53 |  |
-| `middleware.ts` | api/bill-cases/route, api/bills/analysis/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, +70 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
+| `envelope.ts` | api/bill-cases/route, api/bills/analysis/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/data-gaps/route, +54 |  |
+| `middleware.ts` | api/bill-cases/route, api/bills/analysis/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, +71 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
 | `presence.ts` | api/presence/route | server/__tests__/presence.test.ts |
 | `security.ts` | proxy.ts, server/middleware.ts | server/__tests__/security.test.ts |
 
@@ -162,7 +163,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 
 | File | Imported by | Tests |
 |---|---|---|
-| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +40 | lib/__tests__/ui-boundary.test.ts |
+| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +41 | lib/__tests__/ui-boundary.test.ts |
 | `api-types.ts` | components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, components/shell/app-shell.tsx, hooks/use-bill-cases.ts, hooks/use-found-cases.ts, hooks/use-resource.ts, +6 |  |
 | `auto-backup.ts` | api/settings/backup/auto/route, instrumentation.ts, lib/bot-link.ts, lib/data-map.ts | lib/__tests__/auto-backup.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
 | `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/bucket-read.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
@@ -192,12 +193,14 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `court-case-types.ts` | api/court-cases/export/route, api/found-cases/route, components/sections/cases.tsx, core/bill-cases.ts, core/order-parties.ts, core/party-text.ts, core/watch.ts, +9 | core/__tests__/bill-cases.test.ts, core/__tests__/order-parties.test.ts, core/__tests__/party-text.test.ts, core/__tests__/watch.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts |
 | `court-case.ts` | api/court-cases/export/route, api/court-cases/route, lib/bill-cases.ts, lib/bot-link.ts, lib/public-orders/party-job-real.ts, lib/stats.ts, lib/watch.ts, +1 | lib/__tests__/bill-cases.test.ts, lib/__tests__/case-instances.test.ts, lib/__tests__/case-lean.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/court-conflict-404.test.ts, lib/__tests__/snapshot-routes.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/upcoming-appeal.test.ts, lib/__tests__/watch.test.ts |
 | `data-age.ts` | components/company/context-bar.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/overview.tsx, components/sections/profile.tsx, lib/hard-refresh.ts |  |
+| `data-gaps-type.ts` | hooks/use-data-gaps.ts, lib/api-client.ts, lib/data-gaps.ts |  |
+| `data-gaps.ts` | api/data-gaps/route | lib/__tests__/data-gaps.test.ts |
 | `data-map.ts` | api/settings/data-map/route, hooks/use-db-admin.ts | lib/__tests__/data-map.test.ts |
 | `db-admin.ts` | api/settings/db/compact/route, api/settings/db/download/route, api/settings/db/forget/route, api/settings/db/route, hooks/use-db-admin.ts, lib/backup.ts | lib/__tests__/backup.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/db-admin.test.ts |
-| `db-buckets.ts` | lib/backup-pending.ts, lib/backup.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/telegram-catalog.ts, lib/telegram-index.ts, +2 | lib/__tests__/backup.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/public-orders/__tests__/party-store.test.ts |
+| `db-buckets.ts` | lib/backup-pending.ts, lib/backup.ts, lib/data-gaps.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/telegram-catalog.ts, +3 | lib/__tests__/backup.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `db-import.ts` | lib/db.ts |  |
 | `db-schema.ts` | lib/db.ts | lib/public-orders/__tests__/party-store.test.ts |
-| `db.ts` | api/public-orders/party-history/route, lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts, lib/bills-analysis.ts, lib/bills-store.ts, lib/bot-link-config.ts, +21 | lib/__tests__/auto-backup.test.ts, lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-analysis.test.ts, lib/__tests__/bills-store.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/court-conflict-404.test.ts, lib/__tests__/data-map.test.ts, lib/__tests__/db-admin.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/db-import.test.ts, lib/__tests__/db.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/shared-opponents.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/__tests__/telegram-watch-seed.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-lookup.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
+| `db.ts` | api/public-orders/party-history/route, lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts, lib/bills-analysis.ts, lib/bills-store.ts, lib/bot-link-config.ts, +22 | lib/__tests__/auto-backup.test.ts, lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-analysis.test.ts, lib/__tests__/bills-store.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/court-conflict-404.test.ts, lib/__tests__/data-gaps.test.ts, lib/__tests__/data-map.test.ts, lib/__tests__/db-admin.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/db-import.test.ts, lib/__tests__/db.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/shared-opponents.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/__tests__/telegram-watch-seed.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-lookup.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
 | `documents/banner.ts` | components/proto/doc-preview.tsx, lib/documents/fill.server.ts, lib/documents/print-render.ts, lib/pretenzia/fill.server.ts | lib/documents/__tests__/banner.test.ts |
 | `documents/bulk.server.ts` | api/documents/generate-bulk/route | lib/documents/__tests__/bulk-server.test.ts, lib/documents/__tests__/script.test.ts |
 | `documents/bulk.ts` | api/documents/generate-bulk/route, components/views/doc-bulk.tsx, lib/documents/bulk.server.ts | lib/documents/__tests__/bulk-server.test.ts, lib/documents/__tests__/bulk.test.ts |
@@ -337,6 +340,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `use-bot-link.ts` | components/views/telegram-settings.tsx |  |
 | `use-channels.ts` | components/views/telegram-settings.tsx |  |
 | `use-company-orders.ts` | components/sections/company-orders.tsx |  |
+| `use-data-gaps.ts` | components/sections/data-gaps.tsx |  |
 | `use-db-admin.ts` | components/views/db-settings.tsx |  |
 | `use-dismiss.ts` | components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, components/shell/app-shell.tsx, components/ui-custom/search-select.tsx |  |
 | `use-download-job.ts` | components/views/orders-view.tsx |  |
@@ -408,6 +412,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bills.tsx` | app/page.tsx, components/sections/overview.tsx |  |
 | `cases.tsx` | app/page.tsx |  |
 | `company-orders.tsx` | components/sections/cases.tsx |  |
+| `data-gaps.tsx` | components/views/watchlist.tsx |  |
 | `found-cases.tsx` | components/sections/cases.tsx |  |
 | `hearings.tsx` | app/page.tsx |  |
 | `overview.tsx` | app/page.tsx |  |
