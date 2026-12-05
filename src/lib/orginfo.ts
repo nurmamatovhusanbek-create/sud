@@ -134,9 +134,23 @@ export async function getCompanyByTin(tin: string): Promise<CompanyInfo | null> 
 
   console.log(`[orginfo] found ${orgIds.length} candidates: ${orgIds.join(', ')}`)
 
+  // The search page lists each candidate WITH its STIR (the green badge of its card): the card that carries the STIR we asked for is the company, whatever its own page looks like
+  // (a liquidated branch or an unusual page has no «STIR» field to read: «STIR 200898340 orginfoda topilmadi» although the right company was the one candidate). Those come first.
+  const cardIds = new Set(parseSearchResults(searchHtml).filter((c) => c.tin === tin).map((c) => c.orgId))
+  const ordered = [...orgIds.filter((id) => cardIds.has(id)), ...orgIds.filter((id) => !cardIds.has(id))]
+  /** the page's own STIR field (spaces and dashes ignored), or the listing's word for it */
+  const isThis = (orgId: string, html: string): boolean => extractField(html, 'STIR').replace(/\D/g, '') === tin || cardIds.has(orgId)
+  const accept = (orgId: string, orgUrl: string, orgHtml: string): CompanyInfo => {
+    console.log(`[orginfo] found matching org: ${orgId}`)
+    const info = parseCompanyPage(orgHtml, tin, orgUrl)
+    // Cache the successful result for 24h.
+    if (info && (info.shortName || info.officialName)) tinCache.set(tin, { info, ts: Date.now() })
+    return info
+  }
+
   // Fetch the first 2 candidate org pages IN PARALLEL
-  const firstBatch = orgIds.slice(0, 2)
-  const rest = orgIds.slice(2)
+  const firstBatch = ordered.slice(0, 2)
+  const rest = ordered.slice(2)
 
   const firstResults = await Promise.all(
     firstBatch.map(async orgId => {
@@ -146,34 +160,16 @@ export async function getCompanyByTin(tin: string): Promise<CompanyInfo | null> 
     }),
   )
 
-  // Check the first-batch results in original order — return the first match
+  // Check the first-batch results in order — return the first match
   for (const { orgId, orgUrl, orgHtml } of firstResults) {
-    const stir = extractField(orgHtml, 'STIR')
-    if (stir === tin) {
-      console.log(`[orginfo] found matching org: ${orgId}`)
-      const info = parseCompanyPage(orgHtml, tin, orgUrl)
-      // Cache the successful result for 24h.
-      if (info && (info.shortName || info.officialName)) {
-        tinCache.set(tin, { info, ts: Date.now() })
-      }
-      return info
-    }
+    if (isThis(orgId, orgHtml)) return accept(orgId, orgUrl, orgHtml)
   }
 
   // First batch didn't match — fall through to remaining candidates sequentially
   for (const orgId of rest) {
     const orgUrl = `${ORGINFO_BASE}/uz/organization/${orgId}/`
     const orgHtml = await fetchHtml(orgUrl)
-    const stir = extractField(orgHtml, 'STIR')
-
-    if (stir === tin) {
-      console.log(`[orginfo] found matching org: ${orgId}`)
-      const info = parseCompanyPage(orgHtml, tin, orgUrl)
-      if (info && (info.shortName || info.officialName)) {
-        tinCache.set(tin, { info, ts: Date.now() })
-      }
-      return info
-    }
+    if (isThis(orgId, orgHtml)) return accept(orgId, orgUrl, orgHtml)
   }
 
   console.log(`[orginfo] no match in search results`)

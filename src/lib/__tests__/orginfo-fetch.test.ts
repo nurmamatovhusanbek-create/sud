@@ -65,6 +65,22 @@ describe('orginfo fetching — a failed fetch is an error, never «company not f
     expect(c).toMatchObject({ tin: '666666666', officialName: 'KAPITALBANK FILIALI', shortName: 'KAPITALBANK FILIALI', status: 'Tugatilgan', registeredDate: '', registeringAuthority: '', thsht: '', dbibt: '', ifut: '', charterCapital: '' })
   })
 
+  test('a company whose own page has no readable STIR field is still found when the search card carries that STIR', async () => {
+    // search page: one card with the green STIR badge; the company page: no «STIR» label at all (as with an unusual or liquidated page)
+    const search = big(`<html><body><a class="card" href="/uz/organization/ed5e2a278cf3/"><span class="badge bg-success"> 777777777 </span><h6 class="card-title">TEST YOPIQ MCHJ</h6><span>01.02.2020</span></a></body></html>`)
+    const page = big(`<html><body><div>Tashkilotni rasmiy nomi</div><div>TEST YOPIQ MCHJ</div><div>Faollik holati</div><div>Faoliyatda</div></body></html>`)
+    stub(async (u) => new Response(u.includes('/search/') ? search : page, { status: 200 }))
+    const c = await getCompanyByTin('777777777')
+    expect(c).toMatchObject({ tin: '777777777', officialName: 'TEST YOPIQ MCHJ', status: 'Faoliyatda' })
+  })
+
+  test('a candidate whose card shows ANOTHER STIR and whose page has none is not taken for it', async () => {
+    const search = big(`<html><body><a class="card" href="/uz/organization/ed5e2a278cf3/"><span class="badge bg-success"> 888888888 </span><h6 class="card-title">BOSHQA MCHJ</h6></a></body></html>`)
+    const page = big(`<html><body><div>Tashkilotni rasmiy nomi</div><div>BOSHQA MCHJ</div></body></html>`)
+    stub(async (u) => new Response(u.includes('/search/') ? search : page, { status: 200 }))
+    expect(await getCompanyByTin('999999999')).toBeNull()
+  })
+
   test('the worker answers HTTP 500 → the retry goes direct and the profile still loads', async () => {
     const page = big(`<html><body><a href="/uz/organization/abc123def456/">X</a><div>STIR</div><div>333333333</div><div>Faollik holati</div><div>Faoliyatda</div></body></html>`)
     let calls = 0
