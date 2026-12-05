@@ -2154,6 +2154,33 @@ mod access_control {
     }
 
     #[tokio::test]
+    async fn a_company_on_the_list_that_nobody_asked_for_is_taken_off_by_the_admin_and_stays_off() {
+        let (sh, _b) = bot_with_admin().await;
+        let adm = signed(ADMIN);
+        // the app says its list: the company is on it, nobody asked for it (seeded)
+        link_pull(&sh, &format!(r#"{{"app":{{"telegram":[{{"tin":"{TIN}","by":[]}}]}}}}"#)).await;
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&adm)).await;
+        assert_eq!(o["watch"], json!({ "state": "on", "canRemove": true }), "{o}");
+        let (st, r) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), &adm).await;
+        assert_eq!(st, StatusCode::OK, "{r}");
+        assert_eq!(r["status"], "queued", "{r}");
+        // the app runs it and says so at once
+        let id = sh.link.lock().unwrap().jobs[0].id;
+        sh.link.lock().unwrap().pull(crate::state::now());
+        sh.link.lock().unwrap().finish(id, true, "", crate::state::now());
+        crate::link::deliver(&sh).await;
+        let (_, o) = get(&sh, &format!("/api/overview?tin={TIN}"), Some(&adm)).await;
+        assert_eq!(o["watch"]["state"], "off", "{o}");
+        // the app's next list (without it) keeps it off
+        link_pull(&sh, r#"{"app":{"telegram":[]}}"#).await;
+        assert_eq!(get(&sh, &format!("/api/overview?tin={TIN}"), Some(&adm)).await.1["watch"]["state"], "off");
+        // an ordinary person could not have taken it off
+        link_pull(&sh, &format!(r#"{{"app":{{"telegram":[{{"tin":"{TIN}","by":[]}}]}}}}"#)).await;
+        let (st, _) = post_json(&sh, "/api/watch", json!({ "tin": TIN, "on": false }), &signed(4242)).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
     async fn watch_notices_go_to_the_right_people_and_a_removal_works_both_ways() {
         let (sh, _b) = bot_with_admin().await;
         let (who, adm) = (signed(4242), signed(ADMIN));

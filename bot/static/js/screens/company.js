@@ -3,6 +3,7 @@ import { can } from '../core/me.js'
 import { Bars, Button, Card, Columns, Empty, ErrorBox, Field, Hero, Kv, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
 import { billWord } from '../ui/status.js'
 import { api } from '../core/api.js'
+import { toast } from '../ui/toast.js'
 import { go, remember } from '../core/router.js'
 import { pageSize, setPageSize } from '../core/page-size.js'
 import { compact, dmy, has, money, num } from '../core/format.js'
@@ -115,8 +116,24 @@ function watchControl(tin, watch, signal) {
   if (state === 'on' && !watch.canRemove) return waiting('Kuzatuvda', 'Bu kompaniya Telegram orqali kuzatilmoqda. Uni faqat soʻragan odam yoki admin olib tashlay oladi.')
   const on = state === 'on'
   const host = h('div', {})
+  // the app carries a request out at its next look (up to a minute): the control follows what the bot then knows, instead of staying as it was
+  const follow = (want) => {
+    let n = 0
+    const t = setInterval(async () => {
+      if (!host.isConnected || ++n > 24) return clearInterval(t)
+      try {
+        const { watch: w } = await api.overview(tin)
+        if ((w?.state || 'off') === want) {
+          clearInterval(t)
+          host.replaceChildren(watchControl(tin, w, signal))
+          toast(want === 'off' ? 'Kuzatuvdan olindi' : 'Kuzatuvga olindi')
+        }
+      } catch { /* the next look tries again */ }
+    }, 8000)
+  }
   const draw = () => host.replaceChildren(Action({ label: on ? 'Kuzatuvdan olish' : 'Kuzatuvga olish', busy: 'Soʻralmoqda…', variant: on ? 'tonal' : 'primary', run: async () => {
     const r = await api.watch(tin, !on, { signal })
+    if (r.status === 'queued' || r.status === 'joined') follow(on ? 'off' : 'on')
     // sent to the admin: the button turns into the grey waiting one at once (it must not vanish, and must not be pressed again)
     if (r.status === 'pending') { host.replaceChildren(waiting('Admin tasdiqlashini kutmoqda', r.message)); return { message: r.message, keep: true } }
     return { message: r.message, again: ['full', 'too_many', 'not_linked', 'not_watched'].includes(r.status) }
