@@ -30,7 +30,7 @@ describe('why parties have no confirmed STIR', () => {
     saveCase('4-1001-2600/4', 'economic', [P('defendant', alfa, { tin: '207275139', tinSrc: 'case', conf: 'given' })], 'done')
     // two candidates, never settled; asked 20 days ago
     const beta = 'BETA GRUPP MCHJ'
-    writeName(beta.toLowerCase(), { name: beta, tin: '', conf: 'ambiguous', orgName: '', candidates: '300000001 BETA GRUPP MCHJ\n300000002 BETA GRUPP MCHJ', at: now - 20 * DAY })
+    writeName(beta.toLowerCase(), { name: beta, tin: '', conf: 'ambiguous', orgName: '', candidates: '300000001 BETA GRUPP MCHJ\n300000002 BETA GRUPP PLUS MCHJ', at: now - 20 * DAY })
     saveCase('2-1002-2600/5', 'civil', [P('defendant', beta, { conf: 'ambiguous' }), P('third', 'Karimov Anvar Olimovich', { kind: 'person', idx: 1 })], 'done')
     // an unknown name with a legal form; a state body orginfo does not know; weak matches; a company never sent to orginfo
     saveCase('4-1001-2600/6', 'economic', [P('plaintiff', 'GAMMA PLYUS MCHJ', { conf: 'none' }), P('defendant', 'Soliq inspeksiyasi', { kind: 'other', conf: 'none', idx: 1 })], 'done')
