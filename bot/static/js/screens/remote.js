@@ -12,6 +12,12 @@ const PHASES = { running: 'ishlayapti', idle: 'toʻxtagan', paused: 'pauza', sto
 const phase = (p) => PHASES[p] || p || 'maʼlum emas'
 const tone = (p) => (p === 'running' || p === 'starting' ? 'ok' : p === 'error' ? 'bad' : 'info')
 const SCOPES = [{ value: 'downloaded', label: 'Yuklangan qarorlar' }, { value: 'all', label: 'Hamma qarorlar' }, { value: 'recheck', label: 'Aniqlanmaganlarni qayta tekshirish' }]
+const BIO_WHY = {
+  unsupported: 'Bu Telegram versiyasi barmoq izini qoʻllamaydi (7.2 dan yuqori kerak). Telegramni yangilang yoki parol bilan ishlating.',
+  silent: 'Telegram javob bermadi: Telegram Desktop va Web barmoq izini qoʻllamaydi. Telefondagi Telegramdan oching yoki parol bilan ishlating.',
+  unavailable: 'Telefoningizda barmoq izi / yuz ochilishi sozlanmagan (yoki qurilma qoʻllamaydi). Telefon sozlamalarida yoqing, keyin «Telefonni ulash» ni qayta bosing. Hozircha parol ishlaydi.',
+  denied: 'Telegram bu bot uchun biometriyaga ruxsat bermagan. «Telegram biometriya sozlamasini ochish» ni bosing va botga ruxsat bering (yoqing), keyin «Telefonni ulash» ni qayta bosing. Hozircha parol ishlaydi.',
+}
 const eta = (s) => (s > 0 ? `${s >= 3600 ? `${Math.floor(s / 3600)} soat ` : ''}${Math.round((s % 3600) / 60)} daqiqa` : '')
 
 export async function remoteScreen(route, ctx) {
@@ -20,6 +26,7 @@ export async function remoteScreen(route, ctx) {
   let busy = false
   let mode = 'pw'
   let savedOnPhone = false
+  let bioProblem = '' // why the fingerprint could not be used: shown with the way to fix it
   const pass = h('input', { type: 'password', class: 'plain-input', placeholder: 'Admin paroli', autocomplete: 'off', autocapitalize: 'off', spellcheck: false })
   let scope = 'downloaded'
   const root = h('div', { class: 'stack' })
@@ -54,13 +61,18 @@ export async function remoteScreen(route, ctx) {
   }
 
   async function enroll() {
-    if (!telegram.biometry.supported) return toast('Bu Telegram versiyasi barmoq izini qoʻllamaydi (7.2 dan yuqori kerak). Parol bilan ishlating')
     if (!pass.value) { toast('Avval admin parolini kiriting: telefon shu bilan ulanadi'); pass.focus(); return }
     try {
+      // the password is checked by the bot first (it is right or the bot says so); only then is the phone asked
       const r = await api.adminRemoteEnroll({ kind: 'password', value: pass.value })
-      const ok = await telegram.biometry.save(r.token, 'Masofaviy boshqaruvni barmoq izi bilan tasdiqlash')
+      const why = await telegram.biometry.status()
+      const ok = why === 'ready' && (await telegram.biometry.save(r.token, 'Masofaviy boshqaruvni barmoq izi bilan tasdiqlash'))
       pass.value = ''
-      if (ok) { savedOnPhone = true; mode = 'bio'; toast('Telefon ulandi: endi barmoq izi / yuz bilan tasdiqlaysiz') } else toast('Telefon ulanmadi: Telegram sozlamalarida biometriyaga ruxsat bering')
+      if (ok) { savedOnPhone = true; bioProblem = ''; mode = 'bio'; toast('Telefon ulandi: endi barmoq izi / yuz bilan tasdiqlaysiz') } else {
+        bioProblem = why === 'ready' ? 'denied' : why
+        mode = 'pw'
+        toast('Parol toʻgʻri. Barmoq izi ulanmadi: sababi pastda yozilgan; parol bilan ishlayverasiz')
+      }
     } catch (e) { toast(e.message) }
     draw()
   }
@@ -97,6 +109,9 @@ export async function remoteScreen(route, ctx) {
           telegram.biometry.supported && Segmented([{ value: 'bio', label: 'Barmoq izi / yuz' }, { value: 'pw', label: 'Parol' }], mode, (v) => { mode = v; draw() }),
           mode === 'bio' && !savedOnPhone && h('p', { class: 'muted small' }, 'Bu telefon hali ulanmagan: parolni yozib, «Telefonni ulash» ni bosing. Keyin parol kerak boʻlmaydi.'),
           mode === 'pw' || !savedOnPhone ? pass : null,
+          bioProblem && h('div', { class: 'stack' },
+            h('p', { class: 'muted small' }, BIO_WHY[bioProblem] || BIO_WHY.denied),
+            bioProblem === 'denied' && Button({ label: 'Telegram biometriya sozlamasini ochish', variant: 'tonal', block: true, onClick: () => telegram.biometry.openSettings() })),
           telegram.biometry.supported && !savedOnPhone && Button({ label: 'Telefonni ulash', variant: 'tonal', block: true, onClick: enroll }),
           grantLive() && h('p', { class: 'muted small' }, 'Tasdiqlandi: 10 daqiqa davomida qayta soʻralmaydi.'))),
       Card({ title: 'Yuklash' },

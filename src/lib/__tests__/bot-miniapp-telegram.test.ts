@@ -18,7 +18,7 @@ const core = (await import(path)) as {
     start: () => void
     receive: (type: string, data: unknown) => void
     guess: () => void
-    biometry: { supported: boolean; info: () => Promise<Record<string, unknown> | null>; secret: (reason: string) => Promise<string>; save: (token: string, reason: string) => Promise<boolean> }
+    biometry: { status: () => Promise<string>; openSettings: () => void; supported: boolean; info: () => Promise<Record<string, unknown> | null>; secret: (reason: string) => Promise<string>; save: (token: string, reason: string) => Promise<boolean> }
     diagnostics: () => { version: number; platform: string; fullscreen: boolean; requested: boolean; gotSafe: boolean; gotContent: boolean; events: Array<{ type: string; data: string }> }
   }
 }
@@ -328,6 +328,26 @@ describe('when the client does not answer: a guess keeps the page out of the sta
       answers(none, { web_app_biometry_init: ['biometry_info_received', { available: false }] })
       expect(await none.tg.biometry.secret('x')).toBe('')
       expect(await none.tg.biometry.save('t', 'x')).toBe(false)
+    })
+
+    test('the reason it cannot be used is told apart, and the settings screen can be opened', async () => {
+      const old = setup({ hash: H('7.0', 'android'), proxy: true })
+      expect(await old.tg.biometry.status()).toBe('unsupported')
+      const sensorless = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(sensorless, { web_app_biometry_init: ['biometry_info_received', { available: false }] })
+      expect(await sensorless.tg.biometry.status()).toBe('unavailable')
+      const refused = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(refused, { web_app_biometry_init: ['biometry_info_received', { available: true, access_requested: true, access_granted: false }] })
+      expect(await refused.tg.biometry.status()).toBe('denied')
+      refused.tg.biometry.openSettings()
+      expect(refused.sent.at(-1)?.type).toBe('web_app_biometry_open_settings')
+      const fresh = setup({ hash: H('8.0', 'android'), proxy: true })
+      answers(fresh, { web_app_biometry_init: ['biometry_info_received', { available: true, access_requested: false, access_granted: false }] })
+      expect(await fresh.tg.biometry.status()).toBe('ready') // never asked yet: saving asks, and Telegram shows its own question
+      const mute = setup({ hash: H('8.0', 'android'), proxy: true })
+      const p = mute.tg.biometry.status()
+      mute.timers[0]!()
+      expect(await p).toBe('silent')
     })
 
     test('a client that never answers does not hang the page (the wait ends)', async () => {

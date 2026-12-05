@@ -153,6 +153,19 @@ export function createTelegram({ win, hash, storage, doc }) {
       const d = await ask('web_app_biometry_init', '', 'biometry_info_received', 5000)
       return d && typeof d === 'object' ? d : null
     },
+    /**
+     * why biometry can or cannot be used right now: 'unsupported' (old Telegram), 'silent' (the client did not answer: Telegram Desktop / Web have none), 'unavailable' (no fingerprint or face set up
+     * on the phone, or this device has none), 'denied' (the person refused this bot: it is switched on again in Telegram's settings for the bot), 'ready'
+     */
+    async status() {
+      if (!bioCan) return 'unsupported'
+      const i = await this.info()
+      if (!i) return 'silent'
+      if (!i.available) return 'unavailable'
+      return i.access_granted ? 'ready' : i.access_requested ? 'denied' : 'ready'
+    },
+    /** Telegram's own screen where the person switches this bot's biometric access on again (works after the bot asked once and was refused) */
+    openSettings() { if (bioCan) post('web_app_biometry_open_settings') },
     /** the phone's own check; resolves the saved secret, or '' when the person said no / nothing is saved / it is not available */
     async secret(reason) {
       let i = await this.info()
