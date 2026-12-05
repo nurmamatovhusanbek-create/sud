@@ -8,6 +8,7 @@ import { orderByPdfId } from './store'
 import { courtOfOrder } from '@/core/order-parties'
 import { partyJob, settleFree } from './party-job-real'
 import { readPartySettings } from './party-settings'
+import { readDownloadLanes } from './download-settings'
 import { vlmQuotaBackAt } from '../billing'
 
 type Job = ReturnType<typeof createDownloadJob>
@@ -17,6 +18,7 @@ const g = globalThis as unknown as { __sudOrderDownloadJob?: Job }
 export const downloadJob = (): Job =>
   (g.__sudOrderDownloadJob ??= createDownloadJob({
     load: (id, retryAuto) => loadOrderPdf(id, { retryAuto }),
+    lanes: readDownloadLanes,
     has: async (id) => !!(await readPdf(id)),
     describe: async (id) => {
       const o = await orderByPdfId(id)

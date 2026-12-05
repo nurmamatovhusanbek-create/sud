@@ -54,8 +54,8 @@ const realDeps: OrderFileDeps = {
     const path = orderFilePath(pdfId) // uuid → the library file, `old-…` → the pre-2024 file; nothing else is ever built
     if (!path) throw new Error('Fayl identifikatori notoʻgʻri')
     if (route === DIRECT) assertNotWafBlocked()
-    // one download at a time, the next one a short rest after this one is DONE (not a fixed 10 s from its start): lib/public-orders/pace › ordersFileSlot
-    const release = await ordersFileSlot()
+    // one download at a time PER ROUTE, the next one a short rest after this one is DONE (not a fixed 10 s from its start): lib/public-orders/pace › ordersFileSlot
+    const release = await ordersFileSlot(route)
     try {
       if (route === DIRECT) assertNotWafBlocked()
       const url = `${BASE}${path}?recaptcha_token=${encodeURIComponent(token)}`
@@ -79,6 +79,16 @@ const realDeps: OrderFileDeps = {
     }
   },
   pick: pickWorker,
+  // every worker in turn (not just the best two): parallel downloads leave from different addresses
+  list: () => {
+    const out: string[] = []
+    for (let i = 0; i < 24; i++) {
+      const w = pickWorker(out)
+      if (!w || out.includes(w)) break
+      out.push(w)
+    }
+    return out
+  },
 }
 
 /**

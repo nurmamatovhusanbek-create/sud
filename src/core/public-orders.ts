@@ -897,3 +897,14 @@ export interface FilterSearchState {
   /** every search that was read to the end of the site's list: «only the new pages» is possible for these (newest first) */
   completed: SavedPlace[]
 }
+
+/**
+ * How many order files are downloaded AT ONCE (the person's setting, 1 by default = one at a time as always). Each download leaves through its own route (this machine or one
+ * of the Cloudflare workers) and a route is never used by two at once and rests between its own downloads, so the pace the site sees from one address stays what it was; more
+ * lanes just use more addresses. See docs/design-notes.md › «Parallel downloads».
+ */
+export const DOWNLOAD_LANES = { min: 1, max: 10, default: 1 } as const
+export const clampDownloadLanes = (v: unknown): number => {
+  const n = Math.round(Number(v))
+  return Number.isFinite(n) ? Math.min(DOWNLOAD_LANES.max, Math.max(DOWNLOAD_LANES.min, n)) : DOWNLOAD_LANES.default
+}

@@ -41,7 +41,7 @@ export function ordersDictPace(signal?: AbortSignal): Promise<void> {
   return dictPacer().pace('interactive', signal)
 }
 
-export const ordersWaiting = (): number => pacer().waiting() + fileGate().waiting()
+export const ordersWaiting = (): number => pacer().waiting() + [...fileGates().values()].reduce((n, g) => n + g.waiting(), 0)
 
 /**
  * PDF downloads are NOT paced start-to-start like the searches: one download at a time, and the next may start `PUBLIC_ORDERS_FILE_GAP_MS` (default 4 s) after the
@@ -55,10 +55,23 @@ export function ordersFileGapMs(env: Record<string, string | undefined> = proces
   return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), 0), 120_000) : ORDERS_FILE_GAP_SECONDS_DEFAULT * 1000
 }
 
-const GF = globalThis as typeof globalThis & { __sudOrdersFileGate?: ReturnType<typeof createSerialGate> }
-const fileGate = () => (GF.__sudOrdersFileGate ??= createSerialGate({ gapMs: () => ordersFileGapMs() }))
+/**
+ * One gate PER ROUTE (this machine, each worker): a route never carries two downloads at once and rests between its own, whatever the number of lanes; the downloads of different routes
+ * go at the same time. With one lane (the default) only one download exists at a time, so this is exactly the single gate it used to be.
+ */
+const GF = globalThis as typeof globalThis & { __sudOrdersFileGates?: Map<string, ReturnType<typeof createSerialGate>> }
+const fileGates = (): Map<string, ReturnType<typeof createSerialGate>> => (GF.__sudOrdersFileGates ??= new Map())
+const fileGate = (route: string) => {
+  const m = fileGates()
+  let g = m.get(route)
+  if (!g) {
+    g = createSerialGate({ gapMs: () => ordersFileGapMs() })
+    m.set(route, g)
+  }
+  return g
+}
 
-/** Resolves when it is this download's turn; call the returned function when the download is DONE (success or failure). */
-export function ordersFileSlot(signal?: AbortSignal): Promise<() => void> {
-  return fileGate().acquire(signal)
+/** Resolves when it is this download's turn on `route`; call the returned function when the download is DONE (success or failure). */
+export function ordersFileSlot(route = 'default', signal?: AbortSignal): Promise<() => void> {
+  return fileGate(route).acquire(signal)
 }

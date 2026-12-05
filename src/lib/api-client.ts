@@ -663,6 +663,20 @@ export const startDownloadJob = (ids: string[]) => downloadJobCall({ method: 'PO
 export const stopDownloadJob = () => downloadJobCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
 export const clearDownloadJob = () => downloadJobCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 
+/** how many order files are downloaded at once (1 to 10): the person's setting, read and saved on the server */
+async function lanesCall(init?: RequestInit): Promise<ApiResult<{ lanes: number }>> {
+  try {
+    const res = await fetch('/api/public-orders/download-settings', { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && typeof json.data?.lanes === 'number') return { ok: true, data: { lanes: json.data.lanes as number } }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export const getDownloadLanes = () => lanesCall()
+export const setDownloadLanes = (lanes: number) => lanesCall({ method: 'POST', body: JSON.stringify({ lanes }) })
+
 /** «Filtr boʻyicha olish»: the site\u2019s own filtered list read into the order records, as a SERVER job (lib/public-orders/filter-job). */
 async function filterSearchCall(init?: RequestInit): Promise<ApiResult<FilterSearchState>> {
   try {

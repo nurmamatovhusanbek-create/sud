@@ -2,6 +2,7 @@ import 'server-only'
 import { fetchOrderFile } from './source'
 import { createOrderPdfLoader } from './order-pdf'
 import { dropRaw, keepRaw, readPdf, readRaw, writePdf } from './pdf-store'
+import { readDownloadLanes } from './download-settings'
 
 /**
  * THE order-PDF loader of this server: disk cache, ONE captcha session at a time, and the pause after a captcha refusal. The `/file` route (a person's click) and the
@@ -21,4 +22,5 @@ export const loadOrderPdf: Loader = (id, opts) =>
     dropRaw,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     now: Date.now,
+    lanes: readDownloadLanes,
   }))(id, opts)

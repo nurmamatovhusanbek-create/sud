@@ -88,6 +88,8 @@ export interface OrderPdfDeps {
   dropRaw?: (id: string) => Promise<void>
   sleep: (ms: number) => Promise<void>
   now: () => number
+  /** how many downloads may run at once (read for each new one, so a change of the setting applies at once); absent = one */
+  lanes?: () => number
 }
 
 export interface OrderPdf {
@@ -148,7 +150,26 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
 
 export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPauseMs = 30 * 60_000, deadlineMs = ORDER_DEADLINE_MS) {
   const inflight = new Map<string, Promise<OrderPdf>>()
-  let tail: Promise<unknown> = Promise.resolve()
+  // the downloads waiting for a lane, and how many are running; `lanes` (the person's setting, 1 by default) says how many may run at once
+  const waiting: Array<() => void> = []
+  let active = 0
+  const lanes = (): number => Math.max(1, Math.floor(deps.lanes?.() ?? 1))
+  const pump = (): void => {
+    while (active < lanes() && waiting.length) {
+      active++
+      waiting.shift()!()
+    }
+  }
+  const inLane = <T,>(fn: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      waiting.push(() => {
+        fn().then(resolve, reject).finally(() => {
+          active--
+          pump()
+        })
+      })
+      pump()
+    })
   let lastStart = 0
   // after a captcha refusal the automatic download is switched off for a while: every further click would burn up to
   // three more captcha sessions on a door that is known to be shut. `retryAuto` (the person's «qayta urinish») reopens it.
@@ -160,9 +181,11 @@ export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPause
     const hit = await deps.read(id)
     if (hit) return { bytes: hit, filename: null, cached: true, saved: true }
     if (deps.now() < pausedUntil) throw new ManualDownloadRequired(pausedWhy) // refused while this one waited in the queue
-    const wait = lastStart + gapMs - deps.now()
-    if (lastStart && wait > 0) await deps.sleep(wait)
-    lastStart = deps.now()
+    // starts are spaced `gapMs` apart: the place is RESERVED before waiting, so two lanes never both think it is their turn
+    const startAt = Math.max(deps.now(), lastStart ? lastStart + gapMs : 0)
+    lastStart = startAt
+    const wait = startAt - deps.now()
+    if (wait > 0) await deps.sleep(wait)
     // an unreadable answer kept from before: open it with the parser as it is now, no captcha, no request
     const kept = await deps.readRaw?.(id).catch(() => null)
     if (kept) {
@@ -211,8 +234,7 @@ export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPause
     else if (deps.now() < pausedUntil) throw new ManualDownloadRequired(pausedWhy)
     const running = inflight.get(id)
     if (running) return running
-    const job = tail.then(() => withDeadline(download(id), deadlineMs))
-    tail = job.catch(() => {}) // one failure never blocks the queue
+    const job = inLane(() => withDeadline(download(id), deadlineMs)) // one failure never blocks the others
     inflight.set(id, job)
     try {
       return await job

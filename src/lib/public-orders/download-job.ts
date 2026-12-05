@@ -37,6 +37,8 @@ export interface JobDeps {
   afterRun?: () => void
   /** when the captcha readers' daily quota is back, if every reader is out of it (null: a reader can be asked): the job waits for it instead of burning orders */
   quotaBackAt?: () => number | null | Promise<number | null>
+  /** how many orders may be downloaded at once (1 = one at a time); read before each order is started */
+  lanes?: () => number
   /** wait this long (the job asks for short pieces so a stop is noticed); tests give it a fake clock */
   sleep?: (ms: number) => Promise<void>
   now?: () => number
@@ -83,7 +85,30 @@ export function createDownloadJob(deps: JobDeps) {
     let refusedInARow = 0
     let sameFailure = { message: '', n: 0 }
     const outage = { n: 0, step: 0 } // site-down failures in a row, and how many waits were spent on them
-    say(`Boshlandi: ${ids.length} ta qaror${until ? ' (vaqt chegarasi bilan)' : ''}`)
+    // READ-AHEAD: with several lanes the next orders are already being downloaded while this one is looked at. Their results are taken IN ORDER, so everything below (the counts, the
+    // refusal / outage / quota rules, the report) reads as it did with one lane. A wait or a retry throws the window away (what is in flight keeps going and lands on disk; its answer is not used).
+    type Got = 'have' | OrderPdf
+    const win = new Map<number, Promise<{ v: Got } | { e: unknown }>>()
+    let oneLane = false // a firewall block was seen: the rest of this run goes one at a time
+    const laneCap = (): number => (oneLane ? 1 : Math.max(1, Math.min(10, Math.floor(deps.lanes?.() ?? 1))))
+    const fetchOne = async (id: string, probe: boolean): Promise<Got> => {
+      if (await deps.has(id)) return 'have'
+      try {
+        return await deps.load(id, probe)
+      } catch (e) {
+        if (!(e instanceof NotPdfError) || e.what.missing) throw e // the site SAYS the file is not in its storage: a second try would only burn a captcha
+        return await deps.load(id, probe) // «Fayl PDF emas» once more: a half answer is not a verdict
+      }
+    }
+    const take = async (i: number): Promise<Got> => {
+      // after a refusal the next order is a PROBE (the loader's rest is reopened): one order may be refused while the next is fine
+      for (let j = i; j < Math.min(ids.length, i + laneCap()); j++) if (!win.has(j)) win.set(j, fetchOne(ids[j]!, refusedInARow > 0).then((v) => ({ v }), (e) => ({ e })))
+      const out = await win.get(i)!
+      win.delete(i)
+      if ('e' in out) throw out.e
+      return out.v
+    }
+    say(`Boshlandi: ${ids.length} ta qaror${until ? ' (vaqt chegarasi bilan)' : ''}${laneCap() > 1 ? ` · ${laneCap()} ta yoʻl bir vaqtda` : ''}`)
     for (let i = 0; i < ids.length; i++) {
       if (stopFlag) {
         st.phase = 'stopped'
@@ -103,19 +128,12 @@ export function createDownloadJob(deps: JobDeps) {
       st.current = d.caseNumber ? `${d.caseNumber}${d.instance ? ` · ${d.instance}` : ''}` : id
       const bad = (kind: ProblemKind, message: string): void => void st.problems.push({ pdfId: id, caseNumber: d.caseNumber, instance: d.instance, kind, message })
       try {
-        if (await deps.has(id)) {
+        const got = await take(i)
+        if (got === 'have') {
           st.done++
           continue
         }
-        let r: OrderPdf
-        // after a refusal the next order is a PROBE (the loader's rest is reopened): one order may be refused while the next is fine
-        const probe = refusedInARow > 0
-        try {
-          r = await deps.load(id, probe)
-        } catch (e) {
-          if (!(e instanceof NotPdfError) || e.what.missing) throw e // the site SAYS the file is not in its storage: a second try would only burn a captcha
-          r = await deps.load(id, probe) // «Fayl PDF emas» once more: a half answer is not a verdict
-        }
+        const r = got
         refusedInARow = 0
         sameFailure = { message: '', n: 0 }
         outage.n = 0
@@ -184,11 +202,18 @@ export function createDownloadJob(deps: JobDeps) {
               break
             }
             say('VLM kvotasi tiklandi: yuklash davom etmoqda')
+            win.clear()
             i-- // the same order again, now that the quota is back
             continue
           }
           bad('other', message)
           say(`${d.caseNumber || id}: ${message.slice(0, 160)}`)
+          // the firewall refused something while several went at once: the rest of the run goes one at a time (the pace the site has always seen)
+          if (BLOCKED.test(message) && laneCap() > 1) {
+            oneLane = true
+            win.clear()
+            say('Sayt xavfsizlik devori rad etdi: qolgani bittadan yuklanadi')
+          }
           // the SITE is down (502 / 503 / 504): the second one in a row makes the job WAIT (2, 5, 10, 15 … minutes) and try the same order again, instead of burning a solved captcha on
           // every order and stopping after three; a timed run that would end first stops and tells the schedule when to go on. After the last wait it stops as before.
           if (OUTAGE.test(message) && !BLOCKED.test(message)) {
@@ -219,6 +244,7 @@ export function createDownloadJob(deps: JobDeps) {
                 break
               }
               say('Sayt javob bera boshladimi: shu qarordan qayta urinilmoqda')
+              win.clear()
               i-- // the same order again
               continue
             }

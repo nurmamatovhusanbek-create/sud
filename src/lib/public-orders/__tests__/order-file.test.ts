@@ -101,6 +101,25 @@ describe('fetchOrderFileWith (captcha-gated download)', () => {
     expect(e).toBeInstanceOf(RoutesFailedError)
     expect((e as Error).message).toContain('hech bir yoʻl ishlamadi')
   })
+  test('with a list of workers every worker and this machine take turns as the FIRST route, and a resting one is skipped', async () => {
+    const W = ['https://w1.example', 'https://w2.example', 'https://w3.example', 'https://w4.example']
+    const { d, calls } = deps(Array.from({ length: 6 }, () => ({ status: 200, body: PDF })))
+    let n = 0
+    d.rotate = () => n++
+    d.list = () => W
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) await fetchOrderFileWith(id, d)
+    expect(calls.downloads.map((x) => x.route)).toEqual([DIRECT, ...W, DIRECT]) // five routes in all, then round again
+    // one resting worker leaves the rotation
+    const health = createRouteHealth(() => 1)
+    health.rest('https://w2.example', 'x', 10_000)
+    const again = deps(Array.from({ length: 4 }, () => ({ status: 200, body: PDF })))
+    let m = 0
+    again.d.rotate = () => m++
+    again.d.list = () => W
+    again.d.health = health
+    for (const id of ['a', 'b', 'c', 'd']) await fetchOrderFileWith(id, again.d)
+    expect(again.calls.downloads.map((x) => x.route)).toEqual([DIRECT, 'https://w1.example', 'https://w3.example', 'https://w4.example'])
+  })
   test('isCaptchaRefusal', () => {
     expect(isCaptchaRefusal(403, '{"message":"Каптча тасдиқланмади"}')).toBe(true)
     expect(isCaptchaRefusal(403, 'captcha failed')).toBe(true)

@@ -7,8 +7,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePoll } from './use-poll'
-import { clearDownloadJob, getDownloadJob, startDownloadJob, stopDownloadJob } from '@/lib/api-client'
-import type { DownloadJobState } from '@/core/public-orders'
+import { clearDownloadJob, getDownloadJob, getDownloadLanes, setDownloadLanes, startDownloadJob, stopDownloadJob } from '@/lib/api-client'
+import { DOWNLOAD_LANES, type DownloadJobState } from '@/core/public-orders'
 
 const POLL_MS = 3000
 
@@ -59,5 +59,19 @@ export function useDownloadJob(onFinished?: (s: DownloadJobState) => void) {
     if (r.ok) apply(r.data)
   }, [apply])
 
-  return { job, running, start, stop, clear }
+  // how many files are downloaded at once (the person's setting, kept on the server; the job reads it before each order, so a change applies at once)
+  const [lanes, setLanesState] = useState<number>(DOWNLOAD_LANES.default)
+  useEffect(() => {
+    void getDownloadLanes().then((r) => {
+      if (r.ok) setLanesState(r.data.lanes)
+    })
+  }, [])
+  const setLanes = useCallback(async (n: number): Promise<string | null> => {
+    const r = await setDownloadLanes(n)
+    if (!r.ok) return r.error
+    setLanesState(r.data.lanes)
+    return null
+  }, [])
+
+  return { job, running, start, stop, clear, lanes, setLanes }
 }

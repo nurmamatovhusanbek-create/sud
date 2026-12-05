@@ -35,6 +35,8 @@ export interface OrderFileDeps {
   health?: RouteHealth
   /** round robin: the start of each download moves to the next route, so the load (and the IP the site sees) is spread; absent = this machine first, always */
   rotate?: () => number
+  /** every worker, best first: with `rotate` the round robin goes over ALL of them (this machine and each worker take turns as the first route), so parallel downloads leave from different addresses; absent = the best two */
+  list?: () => string[]
 }
 
 /**
@@ -85,6 +87,14 @@ const clip = (s: string, n = 120): string => s.replace(/\s+/g, ' ').trim().slice
 
 /** The candidate routes: this machine and up to two workers, in the order they are tried (rotated when `rotate` is given). */
 function candidates(deps: OrderFileDeps, maxRoutes: number): string[] {
+  if (deps.list && deps.rotate) {
+    // this machine and EVERY worker take turns as the first route; routes that are resting are left out unless nobody else is left (then the error says why)
+    const everyone = [DIRECT, ...deps.list().filter((w) => w !== DIRECT)]
+    const awake = everyone.filter((r) => !deps.health?.resting(r))
+    const pool = awake.length ? awake : everyone
+    const k = ((deps.rotate() % pool.length) + pool.length) % pool.length
+    return [...pool.slice(k), ...pool.slice(0, k)].slice(0, maxRoutes)
+  }
   const all: string[] = [DIRECT]
   while (all.length < maxRoutes) {
     const w = deps.pick(all.filter((r) => r !== DIRECT))

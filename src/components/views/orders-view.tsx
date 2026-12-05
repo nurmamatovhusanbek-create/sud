@@ -29,7 +29,7 @@ import { SelectField } from '@/components/ui-custom/select-field'
 import { ListPagination, clampPage } from '@/components/ui-custom/list-pagination'
 import { useDownloadJob } from '@/hooks/use-download-job'
 import { getPublicOrdersLibrary, purgeHiddenOrders, importPublicOrderPdf, importPublicOrdersHar, setOrdersHidden, ManualOrderError, openPublicOrderPdf, type LibraryPage } from '@/lib/api-client'
-import { batchRange, BATCH_SIZES, groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
+import { batchRange, BATCH_SIZES, DOWNLOAD_LANES, groupProblems, ORDERS_FILE_GAP_SECONDS_DEFAULT, PUBLIC_INSTANCE_LABEL, PUBLIC_RESULT_LABEL, type LibraryItem, type LibraryStatus } from '@/core/public-orders'
 
 const COURT_SEG: { key: string; label: string }[] = [
   { key: '', label: 'Barchasi' },
@@ -353,7 +353,7 @@ export function OrdersView() {
       toast.info('Yuklanadigan qaror yoʻq')
       return
     }
-    if (list.length > 20 && !window.confirm(`${b.from}–${b.to}-oraliqdagi ${list.length} ta qaror birin-ketin yuklanadi (taxminan ${Math.ceil((list.length * (ORDERS_FILE_GAP_SECONDS_DEFAULT + 4)) / 60)} daqiqa). Qolganlariga tegilmaydi: keyin yana bir qismni tanlaysiz. Davom etamizmi?`)) return
+    if (list.length > 20 && !window.confirm(`${b.from}–${b.to}-oraliqdagi ${list.length} ta qaror birin-ketin yuklanadi (taxminan ${Math.ceil((list.length * (ORDERS_FILE_GAP_SECONDS_DEFAULT + 4)) / 60 / dl.lanes)} daqiqa). Qolganlariga tegilmaydi: keyin yana bir qismni tanlaysiz. Davom etamizmi?`)) return
     await runBulk(list)
   }
 
@@ -371,7 +371,7 @@ export function OrdersView() {
       return
     }
     // each one costs a captcha and a few seconds: a long list is a decision, not a click
-    if (list.length > 20 && !window.confirm(`${list.length} ta qaror birin-ketin yuklanadi (har biri bir necha soniya, jami taxminan ${Math.ceil((list.length * (ORDERS_FILE_GAP_SECONDS_DEFAULT + 4)) / 60)} daqiqa: sayt bloklamasligi uchun bittasi tugagach ${ORDERS_FILE_GAP_SECONDS_DEFAULT} soniya dam olinib keyingisi boshlanadi). Davom etamizmi?`)) return
+    if (list.length > 20 && !window.confirm(`${list.length} ta qaror birin-ketin yuklanadi (har biri bir necha soniya, jami taxminan ${Math.ceil((list.length * (ORDERS_FILE_GAP_SECONDS_DEFAULT + 4)) / 60 / dl.lanes)} daqiqa${dl.lanes > 1 ? ` (${dl.lanes} ta yoʻl bir vaqtda; yoʻllar kam boʻlsa sekinroq)` : ''}: sayt bloklamasligi uchun bittasi tugagach ${ORDERS_FILE_GAP_SECONDS_DEFAULT} soniya dam olinib keyingisi boshlanadi). Davom etamizmi?`)) return
     await runBulk(list)
   }
 
@@ -576,6 +576,13 @@ export function OrdersView() {
                       </button>
                     </>
                   )}
+                  <span title="Bir vaqtda nechta qaror yuklanadi. Har biri oʻz yoʻlidan (bu kompyuter yoki Cloudflare worker) ketadi va har yoʻl oʻz navbatida dam oladi: saytga bitta manzildan boradigan tezlik oʻzgarmaydi. 1 = bittadan (hozirgidek)">
+                    <SelectField size="sm" value={dl.lanes} ariaLabel="Bir vaqtda yuklash" onChange={(v) => void dl.setLanes(Number(v)).then((err) => err && toast.error(err))}>
+                      {Array.from({ length: DOWNLOAD_LANES.max }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>{n === 1 ? 'bittadan' : `${n} ta bir vaqtda`}</option>
+                      ))}
+                    </SelectField>
+                  </span>
                   <button className="btn btn-primary btn-sm" disabled={!!bulk} onClick={() => void downloadView(status)} title="Roʻyxatdagi barcha qarorlarni (hamma sahifalardan) birin-ketin yuklab olish">
                     {bulk ? <Loader2 className="spin" /> : <Download />}
                     <span>{bulk ? `Yuklanmoqda ${bulk.done}/${bulk.total}…` : status === 'never' ? `Barchasini yuklash (${counts.never})` : `Barchasini qayta yuklash (${counts.gone})`}</span>

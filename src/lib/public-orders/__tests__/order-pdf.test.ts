@@ -49,6 +49,34 @@ describe('order PDF loader', () => {
     await expect(load('stuck')).rejects.toThrow(/daqiqada tugamadi/)
     expect((await load('next')).saved).toBe(true) // the queue was not held by the stuck one
   })
+  test('with several lanes downloads run at once, with one lane (the default) one at a time', async () => {
+    const run = async (lanes: number | undefined): Promise<number> => {
+      let now = 0
+      let max = 0
+      const h = harness(async () => {
+        now++
+        max = Math.max(max, now)
+        await new Promise((r) => setTimeout(r, 15))
+        now--
+        return wrap(PDF)
+      })
+      if (lanes !== undefined) h.deps.lanes = () => lanes
+      const load = createOrderPdfLoader(h.deps, 0)
+      await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map((id) => load(id)))
+      return max
+    }
+    expect(await run(undefined)).toBe(1)
+    expect(await run(1)).toBe(1)
+    expect(await run(3)).toBe(3)
+  })
+  test('lanes never start two downloads at the same moment: the start slots are reserved', async () => {
+    const h = harness()
+    h.deps.lanes = () => 4
+    const load = createOrderPdfLoader(h.deps, 2000)
+    await Promise.all(['a', 'b', 'c', 'd'].map((id) => load(id)))
+    // the first starts at once; each other one is placed one gap after the one before it (a shared fake clock moves on as each waits: three waits of one gap, never two at the same moment)
+    expect(h.log.sleeps).toEqual([2000, 2000, 2000])
+  })
   test('two requests for the same order at once spend ONE captcha', async () => {
     const h = harness()
     const load = createOrderPdfLoader(h.deps)

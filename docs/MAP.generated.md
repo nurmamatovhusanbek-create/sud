@@ -27,6 +27,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/public-orders/cache` | GET (no-rate-limit) |  | `public-orders/cache/route.ts` |
 | `/api/public-orders/download-job` | GET (no-rate-limit), POST | GET → the job's state (phase, progress, the orders that could not be saved and why) | `public-orders/download-job/route.ts` |
 | `/api/public-orders/download-schedule` | GET (no-rate-limit), POST | GET → { config, state, estimate } | `public-orders/download-schedule/route.ts` |
+| `/api/public-orders/download-settings` | GET (no-rate-limit), POST | GET → { lanes } | `public-orders/download-settings/route.ts` |
 | `/api/public-orders/fetch` | POST | POST /api/public-orders/fetch | `public-orders/fetch/route.ts` |
 | `/api/public-orders/file` | GET | GET /api/public-orders/file?id=<pdf id>[&name=…] → the order as a PDF. | `public-orders/file/route.ts` |
 | `/api/public-orders/filter-search` | GET, POST | GET → the search's state (phase, page, rows, how many were new) | `public-orders/filter-search/route.ts` |
@@ -119,7 +120,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `party-history.ts` | api/public-orders/party-history/route, hooks/use-company-orders.ts, lib/api-client.ts | core/__tests__/party-history.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
-| `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +31 | core/__tests__/case-status.test.ts, core/__tests__/party-history.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
+| `public-orders.ts` | api/public-orders/download-settings/route, api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, +33 | core/__tests__/case-status.test.ts, core/__tests__/party-history.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
 | `rates.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, components/views/watchlist.tsx, lib/enrich.ts, lib/report/model.ts, lib/report/render-ink.ts, +1 | core/__tests__/rates.test.ts |
 | `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/public-orders/party-history/route, +8 |  |
 | `search-mode.ts` | components/shell/command-palette.tsx, components/views/launcher.tsx | core/__tests__/status.test.ts |
@@ -141,8 +142,8 @@ Read this BEFORE changing a file: the right column is everything that can break.
 |---|---|---|
 | `audit.ts` | api/settings/security/route, server/middleware.ts | server/__tests__/guard.test.ts |
 | `config.ts` | api/settings/health/route, api/settings/security/route, api/stats/route, infra/logger.ts, lib/billing.ts, lib/snapshot-store.ts, lib/vlm-config.ts, +3 |  |
-| `envelope.ts` | api/bill-cases/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/presence/route, +49 |  |
-| `middleware.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, api/court-cases/export/route, +66 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
+| `envelope.ts` | api/bill-cases/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/presence/route, +50 |  |
+| `middleware.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, api/court-cases/export/route, +67 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
 | `presence.ts` | api/presence/route | server/__tests__/presence.test.ts |
 | `security.ts` | proxy.ts, server/middleware.ts | server/__tests__/security.test.ts |
 
@@ -232,11 +233,12 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `pretenzia/render.ts` | api/pretenzia/generate/route, lib/pretenzia/fill.server.ts | lib/pretenzia/__tests__/script.test.ts |
 | `print.ts` | components/sections/bills.tsx, components/sections/cases.tsx, components/views/doc-editor.tsx, lib/report/doc.ts, lib/report/generate.ts, lib/report/render-ink.ts, lib/report/render.ts | lib/__tests__/print-look.test.ts, lib/report/__tests__/xss.test.ts |
 | `public-orders/company-job.ts` | api/presence/route, api/public-orders/fetch/route, api/public-orders/orders/route, api/public-orders/status/route | lib/public-orders/__tests__/company-job.test.ts |
-| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/filter-cache.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, lib/public-orders/party-settings.ts, +3 | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
+| `public-orders/data-dir.ts` | lib/orders-buckets.ts, lib/public-orders/download-schedule-real.ts, lib/public-orders/download-settings.ts, lib/public-orders/filter-cache.ts, lib/public-orders/filter-job-real.ts, lib/public-orders/hidden-store.ts, lib/public-orders/meta-backup-runner.ts, +4 | lib/public-orders/__tests__/data-dir.test.ts, lib/public-orders/__tests__/meta-backup.test.ts |
 | `public-orders/download-job-real.ts` | api/presence/route, api/public-orders/download-job/route, api/settings/update/route, lib/auto-backup.ts, lib/public-orders/download-schedule-real.ts, lib/remote-control.ts, lib/watch.ts |  |
 | `public-orders/download-job.ts` | api/public-orders/download-job/route, lib/public-orders/download-job-real.ts, lib/public-orders/download-schedule.ts | lib/public-orders/__tests__/download-job.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `public-orders/download-schedule-real.ts` | api/presence/route, api/public-orders/download-schedule/route, instrumentation.ts, lib/bot-link.ts, lib/remote-control.ts |  |
 | `public-orders/download-schedule.ts` | lib/public-orders/download-schedule-real.ts | lib/public-orders/__tests__/download-schedule.test.ts |
+| `public-orders/download-settings.ts` | api/public-orders/download-settings/route, lib/public-orders/download-job-real.ts, lib/public-orders/pdf-load.ts |  |
 | `public-orders/engine.ts` | api/public-orders/fetch/route, lib/public-orders/company-job.ts | lib/public-orders/__tests__/engine.test.ts |
 | `public-orders/filter-cache.ts` | api/public-orders/filters/route | lib/public-orders/__tests__/filter-cache.test.ts |
 | `public-orders/filter-job-real.ts` | api/presence/route, api/public-orders/filter-search/route, api/settings/update/route, lib/auto-backup.ts, lib/watch.ts |  |
@@ -568,7 +570,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `__sudOrderPdfLoader` | lib/public-orders/pdf-load.ts |
 | `__sudOrderRoutes` | lib/public-orders/source.ts |
 | `__sudOrdersDictPacer` | lib/public-orders/pace.ts |
-| `__sudOrdersFileGate` | lib/public-orders/pace.ts |
+| `__sudOrdersFileGates` | lib/public-orders/pace.ts |
 | `__sudOrdersPacer` | lib/public-orders/pace.ts |
 | `__sudPartyJob` | lib/public-orders/party-job-real.ts |
 | `__sudPartyKnown` | lib/public-orders/party-job-real.ts |

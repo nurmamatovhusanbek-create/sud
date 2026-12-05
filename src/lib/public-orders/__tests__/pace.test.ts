@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { ordersDictGapMs, ordersFileGapMs, ordersGapMs } from '../pace'
+import { ordersDictGapMs, ordersFileGapMs, ordersFileSlot, ordersGapMs } from '../pace'
 
 describe('ordersGapMs (PUBLIC_ORDERS_MIN_GAP_MS)', () => {
   test('defaults to one request every 10 seconds', () => {
@@ -34,5 +34,24 @@ describe('ordersDictGapMs (PUBLIC_ORDERS_DICT_GAP_MS): the dictionaries behind t
     expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: '0' })).toBe(0)
     expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: 'x' })).toBe(1_000)
     expect(ordersDictGapMs({ PUBLIC_ORDERS_DICT_GAP_MS: '999999' })).toBe(60_000)
+  })
+})
+
+describe('the file slot is PER ROUTE', () => {
+  test('two routes may download at once; one route never carries two', async () => {
+    const a1 = await ordersFileSlot('https://w1.example')
+    const b1 = await ordersFileSlot('https://w2.example') // another route: not held back by the first
+    let second = false
+    const a2 = ordersFileSlot('https://w1.example').then((release) => {
+      second = true
+      return release
+    })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(second).toBe(false) // the same route waits for the first to be done (and its rest)
+    a1()
+    b1()
+    const release = await a2
+    expect(second).toBe(true)
+    release()
   })
 })

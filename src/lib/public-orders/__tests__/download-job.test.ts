@@ -26,6 +26,63 @@ function rig(behaviour: (id: string, attempt: number) => Promise<OrderPdf> | Ord
   return { job, calls, purged, onDisk, attempts }
 }
 
+describe('several lanes: the next orders are downloaded while this one is looked at, the results are used IN ORDER', () => {
+  function lanesRig(lanes: number, behaviour: (id: string, n: number) => Promise<OrderPdf> | OrderPdf) {
+    let inFlight = 0
+    let max = 0
+    const started: string[] = []
+    const job = createDownloadJob({
+      lanes: () => lanes,
+      load: async (id) => {
+        started.push(id)
+        inFlight++
+        max = Math.max(max, inFlight)
+        try {
+          await new Promise((r) => setTimeout(r, 5))
+          return await behaviour(id, started.length)
+        } finally {
+          inFlight--
+        }
+      },
+      has: async () => false,
+      describe: async (id) => ({ caseNumber: `2-1-25/${id.slice(7, 8)}`, instance: 'x' }),
+      purge: async () => {},
+    })
+    return { job, started, max: () => max }
+  }
+  test('with 3 lanes up to three are in flight at once; with 1 only one; the counts are the same', async () => {
+    for (const lanes of [1, 3]) {
+      const r = lanesRig(lanes, () => ok)
+      r.job.start([1, 2, 3, 4, 5, 6, 7].map(ID))
+      await r.job.settled()
+      expect(r.max()).toBe(lanes)
+      expect(r.job.state()).toMatchObject({ phase: 'done', total: 7, done: 7, ok: 7, problems: [] })
+    }
+  })
+  test('a failure is reported against ITS order, in order, and the run goes on', async () => {
+    const r = lanesRig(3, (id) => {
+      if (id === ID(3)) throw new Error('boom')
+      return ok
+    })
+    r.job.start([1, 2, 3, 4, 5].map(ID))
+    await r.job.settled()
+    const st = r.job.state()
+    expect(st).toMatchObject({ phase: 'done', ok: 4, done: 5 })
+    expect(st.problems.map((p) => [p.pdfId, p.message])).toEqual([[ID(3), 'boom']])
+  })
+  test('the firewall refusing something while several go at once puts the rest of the run on ONE lane', async () => {
+    const r = lanesRig(4, (id) => {
+      if (id === ID(2)) throw new Error('HTTP 500 Web Page Blocked! attack_ID 123')
+      return ok
+    })
+    r.job.start([1, 2, 3, 4, 5, 6, 7, 8].map(ID))
+    await r.job.settled()
+    const texts = r.job.state().log.map((l) => l.text)
+    expect(texts.some((t) => /bittadan yuklanadi/.test(t))).toBe(true)
+    expect(r.job.state().done).toBe(8)
+  })
+})
+
 describe('the download job', () => {
   test('saves every order in turn and reports the counts', async () => {
     const r = rig(() => ok)
