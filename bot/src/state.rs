@@ -13,6 +13,9 @@ use crate::telegram::{Outbox, Source, Tg};
 use std::{collections::HashMap, sync::{Arc, Mutex}};
 use tokio::sync::RwLock;
 
+/// how many company parts of the locator are read from Telegram together (`sync_from`)
+const INDEX_AHEAD: usize = 3;
+
 #[derive(Default)]
 pub struct State {
     pub ready: bool,
@@ -251,6 +254,7 @@ impl Shared {
         // each changed company's part is built as soon as its text is read (compact, about 40 bytes a row) and the text is dropped: never every text at once
         let mut fresh: Vec<(String, crate::index::Shard)> = Vec::new();
         let mut alive: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut changed: Vec<(String, &crate::crypto::BucketRef)> = Vec::new();
         for b in m.buckets.iter().filter(|b| b.name.starts_with("index:")) {
             let tin = b.name["index:".len()..].to_string();
             alive.insert(tin.clone());
@@ -258,9 +262,23 @@ impl Shared {
             if self.st.read().await.index.shard_id(&tin) == Some(b.id.as_str()) {
                 continue;
             }
-            let text = fetch_bucket(&self.source, &key, b).await.map_err(BackupError::Source)?;
-            let shard = crate::index::Shard::build(&b.id, &String::from_utf8_lossy(&text));
-            fresh.push((tin, shard));
+            changed.push((tin, b));
+        }
+        // THREE shards are read from Telegram at a time (a cold start has hundreds): the waiting overlaps, and `fetch_bucket` holds the memory in check;
+        // they are put together in the order of the manifest
+        for group in changed.chunks(INDEX_AHEAD) {
+            let get = |i: usize| async move {
+                match group.get(i) {
+                    Some((_, b)) => Some(fetch_bucket(&self.source, &key, b).await),
+                    None => None,
+                }
+            };
+            let (a, b, c) = tokio::join!(get(0), get(1), get(2));
+            for ((tin, b), got) in group.iter().zip([a, b, c]) {
+                let text = got.expect("one result per bucket of the group").map_err(BackupError::Source)?;
+                let shard = crate::index::Shard::build(&b.id, &String::from_utf8_lossy(&text));
+                fresh.push((tin.clone(), shard));
+            }
         }
         let downloaded = fresh.len();
         let mut s = self.st.write().await;

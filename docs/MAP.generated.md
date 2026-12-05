@@ -117,6 +117,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `json-salvage.ts` | lib/court-case.ts | core/__tests__/json-salvage.test.ts |
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
 | `order-parties.ts` | api/public-orders/parties-job/route, api/public-orders/party-history/route, components/proto/order-parties.tsx, components/proto/party-judge.tsx, components/sections/company-orders.tsx, components/views/orders-view.tsx, core/party-history.ts, +13 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-lookup.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
+| `ordered-prefetch.ts` | lib/backup.ts, lib/telegram-index.ts | core/__tests__/ordered-prefetch.test.ts |
 | `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, +2 | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `party-history.ts` | api/public-orders/party-history/route, hooks/use-company-orders.ts, lib/api-client.ts | core/__tests__/party-history.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
@@ -162,7 +163,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +38 | lib/__tests__/ui-boundary.test.ts |
 | `api-types.ts` | components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, components/shell/app-shell.tsx, hooks/use-bill-cases.ts, hooks/use-found-cases.ts, hooks/use-resource.ts, +6 |  |
 | `auto-backup.ts` | api/settings/backup/auto/route, instrumentation.ts, lib/bot-link.ts, lib/data-map.ts | lib/__tests__/auto-backup.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
-| `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
+| `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/bucket-read.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
 | `backup-pending.ts` | api/settings/backup/pending/route, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `backup.ts` | api/presence/route, api/settings/backup/auto/route, api/settings/backup/catalog/route, api/settings/backup/channels/route, api/settings/backup/load/route, api/settings/backup/restore/route, api/settings/backup/route, +4 | lib/__tests__/backup.test.ts |
 | `bill-cases.ts` | api/bill-cases/route, api/bills/query/route, api/presence/route, api/settings/update/route, lib/api-types.ts, lib/auto-backup.ts, lib/backup.ts, +1 | lib/__tests__/bill-cases.test.ts |
@@ -171,6 +172,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bills-store.ts` | api/bills/export/route, api/bills/query/route, lib/api-types.ts, lib/backup.ts, lib/bill-cases.ts | lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts |
 | `bot-link-config.ts` | lib/bot-link.ts, lib/watch.ts |  |
 | `bot-link.ts` | api/settings/bot-link/route, api/telegram-watch/route, instrumentation.ts | lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
+| `bucket-read.ts` | lib/backup.ts, lib/telegram-index.ts |  |
 | `cache.ts` | components/sections/overview.tsx, components/shell/app-shell.tsx, hooks/use-resource.ts, lib/hard-refresh.ts, lib/registry.ts, lib/report/generate.ts | lib/__tests__/storage-quota.test.ts |
 | `captcha-memory.ts` | api/settings/vlm/route, lib/billing.ts | lib/__tests__/captcha-memory.test.ts, lib/__tests__/captcha-test.test.ts |
 | `captcha-ocr.ts` | lib/captcha-reader.ts, lib/captcha-test.ts | lib/__tests__/captcha-reader.test.ts |
@@ -289,7 +291,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `store/app-store.ts` | app/page.tsx, components/company/context-bar.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, +6 | lib/__tests__/ui-boundary.test.ts |
 | `tab-counts.ts` | components/sections/bills.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/shell/app-shell.tsx |  |
 | `telegram-catalog.ts` | api/bills/query/route, api/settings/backup/route, lib/backup.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts, lib/__tests__/telegram-catalog.test.ts |
-| `telegram-client.ts` | api/settings/telegram/find/route, api/settings/telegram/test/route, lib/backup.ts, lib/telegram-index.ts, lib/watch.ts | lib/__tests__/telegram.test.ts |
+| `telegram-client.ts` | api/settings/telegram/find/route, api/settings/telegram/test/route, lib/backup.ts, lib/bucket-read.ts, lib/watch.ts | lib/__tests__/telegram.test.ts |
 | `telegram-config.ts` | api/settings/telegram/route, lib/backup-pending.ts, lib/backup.ts, lib/bot-link.ts, lib/data-map.ts, lib/telegram-request.ts, lib/watch.ts | lib/__tests__/backup.test.ts, lib/__tests__/telegram.test.ts |
 | `telegram-index.ts` | api/settings/backup/search/route, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `telegram-request.ts` | api/settings/telegram/find/route, api/settings/telegram/route, api/settings/telegram/test/route |  |
@@ -478,6 +480,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `SNAPSHOT_TTL_MS` | server/config.ts |
 | `SUD_AUTO_EXIT` | app/api/presence/route.ts |
 | `SUD_BACKUP_CHUNK` | lib/backup-crypto.ts |
+| `SUD_BACKUP_DOWNLOADS` | lib/bucket-read.ts |
 | `SUD_BACKUP_GAP_MS` | lib/backup.ts |
 | `SUD_BACKUP_PASS_FILE` | lib/auto-backup.ts |
 | `SUD_BACKUP_VERIFY_BUDGET` | lib/backup.ts |

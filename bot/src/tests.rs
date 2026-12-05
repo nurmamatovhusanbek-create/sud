@@ -52,6 +52,27 @@ mod sync {
     }
 
     #[tokio::test]
+    async fn many_companies_are_read_together_and_every_one_lands_in_the_locator() {
+        // eleven company parts: three groups of three and a group of two; each holds one case of its own number
+        let b = backup();
+        let mut content = buckets(false);
+        for n in 0..11 {
+            content.push((format!("index:5000000{n:02}"), format!("[\"c\",\"7-0001-2601/{n}\",\"civil\",26]\n")));
+        }
+        publish(&b.channel, MAIN, &b.pass, 2, &content);
+        let sh = bot(&b);
+        let msg = sh.sync().await.unwrap();
+        assert!(msg.contains("13 ta indeks"), "{msg}");
+        let i = sh.info().await;
+        assert_eq!(i.companies, 13);
+        assert_eq!(i.indexed, 4 + 1 + 11);
+        for n in 0..11 {
+            let want = format!("7-0001-2601/{n}");
+            assert!(sh.search(&want, 5).await.iter().any(|h| h["key"] == want.as_str()), "company {n}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_wrong_passphrase_is_reported_and_nothing_is_served() {
         let b = backup();
         let mut cfg = Config::for_tests();

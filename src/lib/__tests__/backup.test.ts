@@ -171,6 +171,44 @@ describe('incremental backup and restore through a fake channel', () => {
     copy.close()
   })
 
+  test('a restore reads several pieces from Telegram at once (SUD_BACKUP_DOWNLOADS), yet writes the same data; 1 = one at a time', async () => {
+    const ch = fakeChannel()
+    expect((await runBackup()).phase).toBe('done')
+    const inner = globalThis.fetch
+    const peaks: Record<string, number> = {}
+    const run = async (setting: string) => {
+      let running = 0
+      let peak = 0
+      globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+        if (!String(url).includes('/file/bot')) return inner(url, init)
+        running++
+        peak = Math.max(peak, running)
+        await new Promise((r) => setTimeout(r, 15))
+        running--
+        return inner(url, init)
+      }) as typeof fetch
+      process.env.SUD_BACKUP_DOWNLOADS = setting
+      try {
+        expect(backup.startRestore(PASS).ok).toBe(true)
+        const r = await finished()
+        expect(r.phase).toBe('done')
+        const copy = dbm.openDbFile(r.result!.restoredFile!)
+        expect(allBuckets(copy)).toEqual(allBuckets(dbm.getDb()))
+        copy.close()
+      } finally {
+        delete process.env.SUD_BACKUP_DOWNLOADS
+        globalThis.fetch = inner
+      }
+      peaks[setting] = peak
+    }
+    await run('1')
+    await run('4')
+    expect(peaks['1']).toBe(1)
+    expect(peaks['4']).toBeGreaterThan(1)
+    expect(peaks['4']).toBeLessThanOrEqual(4)
+    expect(ch.files.size).toBeGreaterThan(4)
+  })
+
   test('an unchanged database sends only a new manifest, and the manifests are chained', async () => {
     const ch = fakeChannel()
     const first = await runBackup()

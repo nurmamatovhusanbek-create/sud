@@ -8,7 +8,6 @@ import { promisify } from 'node:util'
 
 // compressing a bucket (up to tens of MB) on the event loop froze every download lane and every captcha for a second or more: the thread pool does it
 const gzipAsync = promisify(zlib.gzip) as (b: Buffer, o?: zlib.ZlibOptions) => Promise<Buffer>
-const gunzipAsync = promisify(zlib.gunzip) as (b: Buffer) => Promise<Buffer>
 import { pipeline } from 'node:stream/promises'
 import {
   CHUNK_PLAIN, MIN_PASSPHRASE, bucketAad, bucketId, chunkAad, chunkPlain, deriveKey, newSalt, open, openManifest, openManifestWithKey, seal, sealManifest, sha256,
@@ -25,6 +24,8 @@ import { forgetBillsSummary } from './bills-store'
 import { readCompany } from './company-meta'
 import { buildCatalog, saveCatalog, type Catalog } from './telegram-catalog'
 import { syncIndex, type SyncResult } from './telegram-index'
+import { downloadsAhead, readBucket, type BucketRead } from './bucket-read'
+import { orderedPrefetch } from '@/core/ordered-prefetch'
 import { GAP_MIN_MS, GAP_SAFE_MS, nextGap } from '@/core/backup-pace'
 import { fileExists, getFileBytes, pinMessage, pinnedDocument, sendFile, setFloodListener } from './telegram-client'
 import { readTelegram } from './telegram-config'
@@ -210,20 +211,12 @@ async function pinnedManifest(token: string, chat: string, passphrase: string, w
 
 /** download, check, open and unpack one bucket of the channel */
 async function downloadBucket(token: string, key: Buffer, b: BucketRef): Promise<Buffer | null> {
-  const gz: Buffer[] = []
-  for (let i = 0; i < b.parts.length; i++) {
-    const p = b.parts[i]!
-    const f = await getFileBytes(token, p.fileId)
-    if (!f.ok || f.value.length !== p.size || sha256(f.value) !== p.sha256) return null
-    try {
-      gz.push(open(key, f.value, bucketAad(b.id, i)))
-    } catch {
-      return null
-    }
-  }
-  const text = await gunzipAsync(Buffer.concat(gz))
-  return bucketId(key, text) === b.id ? text : null
+  const r = await readBucket(token, key, b)
+  return r.ok ? r.text : null
 }
+
+/** the words of a failed bucket read, for «<n>/<total>-boʻlak…» */
+const why = (r: Extract<BucketRead, { ok: false }>): string => (r.why === 'fetch' ? `boʻlakni olib boʻlmadi: ${r.error}` : r.why === 'hash' ? 'boʻlak shikastlangan (hash mos kelmadi)' : r.why === 'open' ? 'boʻlakni ochib boʻlmadi' : 'boʻlak mazmuni id ga mos kelmadi')
 
 /**
  * What the channel holds, by bucket name: the NEWEST version of every bucket ever uploaded in this chain (the pinned manifest first, then each `prev`).
@@ -601,26 +594,24 @@ async function runRestore(passphrase: string, token: string, chat: string): Prom
   let plainBytes = 0
   try {
     target = openDbFile(dest)
-    for (let n = 0; n < total; n++) {
-      const b = buckets[n]!
-      const gzParts: Buffer[] = []
-      for (let i = 0; i < b.parts.length; i++) {
-        const p = b.parts[i]!
-        const f = await getFileBytes(token, p.fileId)
-        if (!f.ok) return failRestore(dest, target, `${n + 1}/${total}-boʻlakni olib boʻlmadi: ${f.error}`)
-        if (f.value.length !== p.size || sha256(f.value) !== p.sha256) return failRestore(dest, target, `${n + 1}/${total}-boʻlak shikastlangan (hash mos kelmadi)`)
-        try {
-          gzParts.push(open(key, f.value, bucketAad(b.id, i)))
-        } catch {
-          return failRestore(dest, target, `${n + 1}/${total}-boʻlakni ochib boʻlmadi`)
+    // up to `downloadsAhead()` buckets are read from Telegram together; they are written to the database one by one, in the manifest's order
+    let failedWith = ''
+    await orderedPrefetch(
+      buckets,
+      downloadsAhead(),
+      (b) => readBucket(token, key, b),
+      (r, b, n) => {
+        if (!r.ok) {
+          failedWith = `${n + 1}/${total}-${why(r)}`
+          return false
         }
-      }
-      const text = await gunzipAsync(Buffer.concat(gzParts))
-      if (bucketId(key, text) !== b.id) return failRestore(dest, target, `${n + 1}/${total}-boʻlak mazmuni id ga mos kelmadi`)
-      importBucket(b.name, text, target)
-      plainBytes += text.length
-      set({ done: n + 1, message: `Yuklab olinmoqda: ${n + 1}/${total}` })
-    }
+        importBucket(b.name, r.text, target!)
+        plainBytes += r.text.length
+        set({ done: n + 1, message: `Yuklab olinmoqda: ${n + 1}/${total}` })
+        return true
+      },
+    )
+    if (failedWith) return failRestore(dest, target, failedWith)
     set({ phase: 'unpack', message: 'Tekshirilmoqda…' })
     // the dates the manifest carries survive even for a company whose state bucket was never written
     for (const [tin, c] of Object.entries(m.companies ?? {})) {
@@ -636,11 +627,16 @@ async function runRestore(passphrase: string, token: string, chat: string): Prom
     if (orderRefs.length) {
       orders = NO_ORDERS
       set({ phase: 'unpack', done: 0, total: orderRefs.length, message: `Qarorlar tiklanmoqda: 0/${orderRefs.length}` })
-      for (let n = 0; n < orderRefs.length; n++) {
-        const text = await downloadBucket(token, key, orderRefs[n]!).catch(() => null)
-        orders = sumOrders(orders, text ? await importOrdersBucket(orderRefs[n]!.name, text).catch(() => ({ failed: 1 })) : { failed: 1 })
-        set({ done: n + 1, message: `Qarorlar tiklanmoqda: ${n + 1}/${orderRefs.length}` })
-      }
+      await orderedPrefetch(
+        orderRefs,
+        downloadsAhead(),
+        (b) => downloadBucket(token, key, b),
+        async (text, b, n) => {
+          orders = sumOrders(orders!, text ? await importOrdersBucket(b.name, text).catch(() => ({ failed: 1 })) : { failed: 1 })
+          set({ done: n + 1, message: `Qarorlar tiklanmoqda: ${n + 1}/${orderRefs.length}` })
+          return true
+        },
+      )
     }
     const ordersNote = orders ? `; qarorlar: ${orders.records} yozuv, ${orders.pdfs} PDF${orders.parties ? `, ${orders.parties} ta ishning tomonlari` : ''} tiklandi${orders.failed ? `, ${orders.failed} ta boʻlak oʻqilmadi` : ''}` : ''
     set({
@@ -869,29 +865,26 @@ async function runLoad(passphrase: string, token: string, chat: string, tins: st
   set({ phase: 'download', done: 0, total, message: `Yuklab olinmoqda: 0/${total}` })
   const db = getDb()
   let rows = 0
-  for (let n = 0; n < total; n++) {
-    const b = picked[n]!
-    const p = parseBucket(b.name)!
-    const gzParts: Buffer[] = []
-    for (let i = 0; i < b.parts.length; i++) {
-      const part = b.parts[i]!
-      const f = await getFileBytes(token, part.fileId)
-      if (!f.ok) return fail(`${n + 1}/${total}-boʻlakni olib boʻlmadi: ${f.error}`)
-      if (f.value.length !== part.size || sha256(f.value) !== part.sha256) return fail(`${n + 1}/${total}-boʻlak shikastlangan (hash mos kelmadi)`)
-      try {
-        gzParts.push(open(key, f.value, bucketAad(b.id, i)))
-      } catch {
-        return fail(`${n + 1}/${total}-boʻlakni ochib boʻlmadi`)
+  let failedWith = ''
+  await orderedPrefetch(
+    picked,
+    downloadsAhead(),
+    (b) => readBucket(token, key, b),
+    (r, b, n) => {
+      if (!r.ok) {
+        failedWith = `${n + 1}/${total}-${why(r)}`
+        return false
       }
-    }
-    const text = await gunzipAsync(Buffer.concat(gzParts))
-    if (bucketId(key, text) !== b.id) return fail(`${n + 1}/${total}-boʻlak mazmuni id ga mos kelmadi`)
-    // the database's own copy of this company is NEWER than the backup: its bills are only added to
-    const live = p.tin ? (readCompany(p.tin)?.refreshedAt ?? 0) : 0
-    const theirs = p.tin ? (m.companies[p.tin]?.refreshedAt ?? 0) : 0
-    rows += importBucket(b.name, text, db, { bills: live > theirs ? 'keep' : 'replace' })
-    set({ done: n + 1, message: `Yuklab olinmoqda: ${n + 1}/${total}` })
-  }
+      const p = parseBucket(b.name)!
+      // the database's own copy of this company is NEWER than the backup: its bills are only added to
+      const live = p.tin ? (readCompany(p.tin)?.refreshedAt ?? 0) : 0
+      const theirs = p.tin ? (m.companies[p.tin]?.refreshedAt ?? 0) : 0
+      rows += importBucket(b.name, r.text, db, { bills: live > theirs ? 'keep' : 'replace' })
+      set({ done: n + 1, message: `Yuklab olinmoqda: ${n + 1}/${total}` })
+      return true
+    },
+  )
+  if (failedWith) return fail(failedWith)
   for (const t of tins) {
     forgetBillsSummary(t)
     retireCaseSnapshots(t) // the day-old stats and court lists would still show the count from before the load

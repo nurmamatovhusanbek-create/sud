@@ -1,13 +1,9 @@
 import 'server-only'
-import zlib from 'node:zlib'
-import { promisify } from 'node:util'
-
-// compressing a bucket (up to tens of MB) on the event loop froze every download lane and every captcha for a second or more: the thread pool does it
-const gunzipAsync = promisify(zlib.gunzip) as (b: Buffer) => Promise<Buffer>
-import { bucketAad, bucketId, open, sha256, type ManifestV2 } from './backup-crypto'
+import type { ManifestV2 } from './backup-crypto'
+import { downloadsAhead, readBucket } from './bucket-read'
+import { orderedPrefetch } from '@/core/ordered-prefetch'
 import { getDb } from './db'
 import { parseBucket } from './db-buckets'
-import { getFileBytes } from './telegram-client'
 import { readCatalog } from './telegram-catalog'
 
 /**
@@ -30,36 +26,35 @@ export async function syncIndex(token: string, m: ManifestV2, key: Buffer): Prom
   for (const r of db.prepare('SELECT tin, id FROM locator_shards').all()) have.set(String(r.tin), String(r.id))
   const wanted = m.buckets.filter((b) => parseBucket(b.name)?.kind === 'index')
   let downloaded = 0
-  for (const b of wanted) {
-    const tin = parseBucket(b.name)!.tin!
-    if (have.get(tin) === b.id) continue
-    const gz: Buffer[] = []
-    for (let i = 0; i < b.parts.length; i++) {
-      const p = b.parts[i]!
-      const f = await getFileBytes(token, p.fileId)
-      if (!f.ok) return { ok: false, error: `Indeksni olib boʻlmadi: ${f.error}` }
-      if (f.value.length !== p.size || sha256(f.value) !== p.sha256) return { ok: false, error: 'Indeks boʻlagi shikastlangan (hash mos kelmadi)' }
-      try {
-        gz.push(open(key, f.value, bucketAad(b.id, i)))
-      } catch {
-        return { ok: false, error: 'Indeks boʻlagini ochib boʻlmadi' }
+  const changed = wanted.filter((b) => have.get(parseBucket(b.name)!.tin!) !== b.id)
+  let failed = ''
+  // the changed buckets are read from Telegram a few at a time and written to the table one by one, in order
+  await orderedPrefetch(
+    changed,
+    downloadsAhead(),
+    (b) => readBucket(token, key, b),
+    (r, b) => {
+      if (!r.ok) {
+        failed = r.why === 'fetch' ? `Indeksni olib boʻlmadi: ${r.error}` : r.why === 'hash' ? 'Indeks boʻlagi shikastlangan (hash mos kelmadi)' : r.why === 'open' ? 'Indeks boʻlagini ochib boʻlmadi' : 'Indeks mazmuni id ga mos kelmadi'
+        return false
       }
-    }
-    const text = await gunzipAsync(Buffer.concat(gz))
-    if (bucketId(key, text) !== b.id) return { ok: false, error: 'Indeks mazmuni id ga mos kelmadi' }
-    const rows = text.toString('utf8').split('\n').filter(Boolean)
-    db.transaction(() => {
-      db.prepare('DELETE FROM locator WHERE tin = ?').run(tin)
-      const ins = db.prepare('INSERT OR REPLACE INTO locator (kind, key, tin, court, year, ref) VALUES (?, ?, ?, ?, ?, ?)')
-      for (const l of rows) {
-        const r = JSON.parse(l) as [string, string, string | number, string | number]
-        if (r[0] === 'c') ins.run('c', r[1], tin, String(r[2]), Number(r[3]), '')
-        else if (r[0] === 'b') ins.run('b', r[1], tin, '', Number(r[2]), String(r[3] ?? ''))
-      }
-      db.prepare('INSERT OR REPLACE INTO locator_shards (tin, id, rows, at) VALUES (?, ?, ?, ?)').run(tin, b.id, rows.length, Date.now())
-    })
-    downloaded++
-  }
+      const tin = parseBucket(b.name)!.tin!
+      const rows = r.text.toString('utf8').split('\n').filter(Boolean)
+      db.transaction(() => {
+        db.prepare('DELETE FROM locator WHERE tin = ?').run(tin)
+        const ins = db.prepare('INSERT OR REPLACE INTO locator (kind, key, tin, court, year, ref) VALUES (?, ?, ?, ?, ?, ?)')
+        for (const l of rows) {
+          const row = JSON.parse(l) as [string, string, string | number, string | number]
+          if (row[0] === 'c') ins.run('c', row[1], tin, String(row[2]), Number(row[3]), '')
+          else if (row[0] === 'b') ins.run('b', row[1], tin, '', Number(row[2]), String(row[3] ?? ''))
+        }
+        db.prepare('INSERT OR REPLACE INTO locator_shards (tin, id, rows, at) VALUES (?, ?, ?, ?)').run(tin, b.id, rows.length, Date.now())
+      })
+      downloaded++
+      return true
+    },
+  )
+  if (failed) return { ok: false, error: failed }
   // a company the newest manifest no longer lists has no locator any more
   const alive = new Set(wanted.map((b) => parseBucket(b.name)!.tin!))
   for (const tin of have.keys()) {

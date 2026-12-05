@@ -6,6 +6,8 @@ use crate::telegram::Source;
 use std::{collections::{HashMap, VecDeque}, io::Read, sync::Arc};
 
 pub const CACHE_BYTES: usize = 64 * 1024 * 1024;
+/// MiB of sealed pieces that may be in the middle of being opened at the same time (see `fetch_bucket`)
+const OPEN_BUDGET: u32 = 16;
 
 #[derive(Debug, PartialEq)]
 pub enum BackupError {
@@ -66,9 +68,11 @@ fn gunzip(b: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Download, check, open and unpack one bucket. Each piece is checked against its hash and its authentication tag, the whole against its keyed id.
 pub async fn fetch_bucket(source: &Source, key: &Key, b: &BucketRef) -> Result<Vec<u8>, String> {
-    // at most two buckets are opened at the same time: a screen that asks for ten of them must not hold ten downloads, ten unpacked texts in the 512 MB
-    static OPENING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let _turn = OPENING.acquire().await.map_err(|_| "Zaxira yuklash toʻxtatildi".to_string())?;
+    // the buckets being opened together may hold about 16 MiB of sealed pieces between them (a few big ones, or very many small ones; one bigger than that goes alone):
+    // a screen that asks for ten buckets must not hold ten downloads and ten unpacked texts in the 512 MB
+    static OPENING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(OPEN_BUDGET as usize);
+    let weight = (b.parts.iter().map(|p| p.size).sum::<usize>() / (1024 * 1024) + 1).min(OPEN_BUDGET as usize) as u32;
+    let _turn = OPENING.acquire_many(weight).await.map_err(|_| "Zaxira yuklash toʻxtatildi".to_string())?;
     let mut gz = Vec::with_capacity(b.parts.iter().map(|p| p.size).sum());
     for (i, p) in b.parts.iter().enumerate() {
         let f = source.file_bytes(&p.file_id).await?;
