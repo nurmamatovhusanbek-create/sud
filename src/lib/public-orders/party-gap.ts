@@ -1,6 +1,6 @@
 import 'server-only'
 import { normalizeCaseNumber } from '@/core/public-orders'
-import type { PartiesGap, PartiesGapRow } from '@/core/order-parties'
+import { SURE_SQL, type PartiesGap, type PartiesGapRow } from '@/core/order-parties'
 import { knownCaseNumbers } from '../case-store'
 import { getDb } from '../db'
 import { uzCyrToLat } from '@/core/translit'
@@ -20,7 +20,7 @@ export function partiesGap(): PartiesGap {
   for (const tin of knownTins()) {
     const rows = db
       .prepare(
-        `SELECT p.case_number, c.court, MAX(CASE WHEN p.conf IN ('exact', 'given', 'known') THEN 1 ELSE 0 END) sure
+        `SELECT p.case_number, c.court, MAX(CASE WHEN p.conf IN (${SURE_SQL}) THEN 1 ELSE 0 END) sure
          FROM order_parties p JOIN order_party_cases c ON c.case_number = p.case_number WHERE p.tin = ? GROUP BY p.case_number, c.court`,
       )
       .all(tin)

@@ -1,5 +1,5 @@
 import 'server-only'
-import { summarizeWhy, type PartiesWhy, type PartyConf, type PartyGroup, type PartyKind } from '@/core/order-parties'
+import { SURE_SQL, summarizeWhy, type PartiesWhy, type PartyConf, type PartyGroup, type PartyKind } from '@/core/order-parties'
 import { getDb } from '../db'
 
 /**
@@ -24,7 +24,7 @@ export function partiesWhy(now: number = Date.now()): PartiesWhy {
     .prepare(
       `SELECT p.fold, MIN(p.name) name, p.kind, p.conf, COUNT(*) parties, COUNT(DISTINCT p.case_number) cases,
               COALESCE(MAX(n.candidates), '') candidates, COALESCE(MAX(n.at), 0) asked_at,
-              (SELECT COUNT(DISTINCT o.tin) FROM order_parties o WHERE o.fold = p.fold AND o.tin <> '' AND o.conf IN ('given', 'known', 'exact')) elsewhere
+              (SELECT COUNT(DISTINCT o.tin) FROM order_parties o WHERE o.fold = p.fold AND o.tin <> '' AND o.conf IN (${SURE_SQL})) elsewhere
        FROM order_parties p LEFT JOIN party_names n ON n.fold = p.fold
        WHERE p.tin = '' AND p.conf IN ('ambiguous', 'none') AND p.kind <> 'person'
        GROUP BY p.fold, p.kind, p.conf`,

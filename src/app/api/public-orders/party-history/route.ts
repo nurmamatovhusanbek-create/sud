@@ -2,7 +2,7 @@ import { guard } from '@/server/middleware'
 import { jsonFail, jsonOk } from '@/server/envelope'
 import { StirQuery } from '@/core/schemas'
 import { summarizeParty, type PartyHistoryRow } from '@/core/party-history'
-import type { PartyRoleKey } from '@/core/order-parties'
+import { SURE_CONFS, type PartyRoleKey } from '@/core/order-parties'
 import { getDb } from '@/lib/db'
 import { allOrders } from '@/lib/public-orders/store'
 
@@ -19,7 +19,7 @@ export const GET = guard(async (req) => {
   const rows: PartyHistoryRow[] = getDb()
     .prepare('SELECT case_number, role, conf FROM order_parties WHERE tin = ?')
     .all(stir)
-    .map((r) => ({ caseNumber: String(r.case_number), role: String(r.role) as PartyRoleKey, sure: ['exact', 'given', 'known'].includes(String(r.conf)) }))
+    .map((r) => ({ caseNumber: String(r.case_number), role: String(r.role) as PartyRoleKey, sure: (SURE_CONFS as readonly string[]).includes(String(r.conf)) }))
   if (!rows.length) return jsonOk(summarizeParty([], []))
   const cases = new Set(rows.map((r) => r.caseNumber))
   const orders = (await allOrders()).filter((o) => cases.has(o.caseNumber))

@@ -6,7 +6,8 @@
  * when its name is the court's name (`samePartyName`) and only one company matches; anything else is stored WITHOUT a STIR and marked, never guessed. A person (three
  * words, no legal form) has no STIR and is never sent to orginfo. All pure here; the fetching is `lib/public-orders/party-job`.
  */
-import { distinctiveName, partyTokens, samePartyName } from './classify'
+import { distinctiveName, LEGAL_FORM, partyTokens, samePartyName } from './classify'
+import { toOldLatin } from './uz-alphabet'
 import { uzCyrToLat } from './translit'
 import type { FullCaseData } from '@/lib/court-case-types'
 
@@ -20,7 +21,10 @@ export type TinSource = 'case' | 'known' | 'orginfo' | ''
  * is a branch of the bank: its parent's STIR, a weaker claim) · `liquidated`: the only registration with this name is a LIQUIDATED one (the STIR is
  * kept, but it is a weaker claim than an active company's) · `ambiguous`: several companies fit, none chosen · `none`: orginfo knows none · `given`/`known`: not looked up
  */
-export type PartyConf = 'exact' | 'partial' | 'brand' | 'liquidated' | 'ambiguous' | 'none' | 'given' | 'known' | ''
+export type PartyConf = 'exact' | 'partial' | 'brand' | 'liquidated' | 'ambiguous' | 'none' | 'given' | 'known' | 'manual' | ''
+/** the STIR is certain: the court gave it, it is one of our companies, the exact name is on orginfo, or the person confirmed it (`manual`) */
+export const SURE_CONFS: readonly PartyConf[] = ['exact', 'given', 'known', 'manual']
+export const SURE_SQL = SURE_CONFS.map((c) => `'${c}'`).join(', ')
 
 /** a party as the Qarorlar list shows it */
 export interface PartyView {
@@ -117,6 +121,21 @@ export function coreName(s: string): string {
   return core.replace(/\s/g, '').length >= 6 ? core : d
 }
 
+/** the name in Latin, lower case, without legal-form and kind-of-body words, APOSTROPHES KEPT («o'zbekiston respublikasi …»); a name left with under six letters keeps its plain words */
+export function latinQuery(src: string): string {
+  const words = uzCyrToLat(src)
+    .toLowerCase()
+    .replace(/[ʻʼ’‘`´]/g, "'")
+    .replace(/["«»“”„]/g, ' ')
+    .split(/[^a-z0-9']+/)
+    .map((w) => w.replace(/^'+|'+$/g, ''))
+    .filter(Boolean)
+  const bare = (w: string): string => w.replace(/'/g, '')
+  const core = words.filter((w) => !LEGAL_FORM.test(bare(w)) && !NOISE.has(bare(w)))
+  const kept = core.join(' ')
+  return kept.replace(/[^a-z0-9]/g, '').length >= 6 ? kept : words.filter((w) => !LEGAL_FORM.test(bare(w))).join(' ')
+}
+
 /**
  * What to type into orginfo's search for a name, in order (the next is tried only when the one before found NOTHING at all):
  *  1. the name in the court's own spelling (a Cyrillic query works) without quotes, the legal-form words AND the kind-of-body words («XORIJIY KORXONA», «DAVLAT MUASSASASI», «DM»);
@@ -125,16 +144,19 @@ export function coreName(s: string): string {
  * Short ones (under 3 letters) are not searched.
  */
 export function searchTerms(name: string): string[] {
-  const plain = name.replace(/["«»“”„]/g, ' ').replace(NOISE_PHRASES, ' ')
+  // every apostrophe variant (ʻ ʼ ’ ‘ ` ´) is the plain «'»: orginfo reads «O'zbekiston» as the words «o» and «zbekiston», and the same name with the apostrophe REMOVED («ozbekiston») is another word that
+  // lists other companies. The 2026 letters (Ö Ğ Ş Ç) are written back in the old alphabet the register uses.
+  const src = toOldLatin(name).replace(/[ʻʼ’‘`´]/g, "'")
+  const plain = src.replace(/["«»“”„]/g, ' ').replace(NOISE_PHRASES, ' ')
   const noAbbr = plain.replace(/(?<![\p{L}\p{N}])(mchj|aj|ooo|oao|xk|uk|fx|yatt|мчж|аж|ооо|оао|хк|ук)(?![\p{L}\p{N}])/giu, ' ')
   const own = noAbbr
-    .replace(/(mas['’‘ʻʼ`´]?uliyati cheklangan jamiyat\w*|aksiyadorlik jamiyat\w*|aktsiyadorlik jamiyat\w*|масъулияти чекланган жамият\w*|акциядорлик жамият\w*)/gi, ' ')
+    .replace(/(mas'?uliyati cheklangan jamiyat\w*|aksiyadorlik jamiyat\w*|aktsiyadorlik jamiyat\w*|масъулияти чекланган жамият\w*|акциядорлик жамият\w*)/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  const fold = coreName(name)
+  const fold = latinQuery(src)
   const withForm = noAbbr.replace(/\s+/g, ' ').trim() // only differs from `own` when the court wrote the long form out («… MAS`ULIYATI CHEKLANGAN JAMIYAT»)
   // a further search only when it says something new: for a Latin name the skeleton is the same words (case and punctuation only), and asking orginfo twice for the same thing is a wasted request
-  const canon = (t: string): string => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const canon = (t: string): string => t.toLowerCase().replace(/'/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   const out: string[] = []
   for (const t of [own, fold, withForm]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
   return out
@@ -142,7 +164,7 @@ export function searchTerms(name: string): string[] {
 
 
 export type NameMatch =
-  | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'brand' | 'liquidated'; orgName: string }
+  | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'brand' | 'liquidated' | 'manual'; orgName: string }
   | { kind: 'ambiguous'; candidates: string[] }
   | { kind: 'none' }
 
@@ -332,6 +354,35 @@ export interface PartiesGap {
   /** how many cases the parties job has looked at (what the count rests on) */
   looked: number
   companies: PartiesGapRow[]
+}
+
+// ---- the person as judge: companies the matching could not settle ------------------------------------------------------------------------------------------
+
+/** one company name the automatic matching could not settle, with how many parties and cases wait on it */
+export interface Unresolved {
+  /** the key of the name (`order_parties.fold`) */
+  fold: string
+  /** the court's spelling */
+  name: string
+  kind: PartyKind
+  conf: PartyConf
+  parties: number
+  cases: number
+  /** what orginfo returned for the name when it found several: «STIR name» */
+  candidates: string[]
+  /** what the app types into orginfo for this name */
+  queries: string[]
+}
+
+/** the company orginfo returns for a STIR the person typed (what they are asked to confirm) */
+export interface JudgeCompany {
+  tin: string
+  name: string
+  status: string
+  address: string
+  registered: string
+  director: string
+  url: string
 }
 
 // ---- why a party has no confirmed STIR (a local read: counts only) -----------------------------------------------------------------------------------------

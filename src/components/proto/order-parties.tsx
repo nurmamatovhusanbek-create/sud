@@ -11,6 +11,7 @@ import { Pause, Play } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
 import { toast } from '@/lib/notify'
 import { usePartiesJob } from '@/hooks/use-parties-job'
+import { PartyJudge } from './party-judge'
 import { PARTY_LANES, SECONDS_PER_CASE_PAGE, type WhyKey } from '@/core/order-parties'
 
 const PHASE: Record<string, string> = { idle: '', running: 'ishlamoqda', stopped: 'pauzada', done: 'tugadi', error: 'xato' }
@@ -173,6 +174,7 @@ export function OrderParties({ onChanged }: { onChanged: () => void }) {
           </button>
         </div>
         {recheckNote ? <div className="ofs-note" role="status">{recheckNote}</div> : null}
+        <PartyJudge open={open} />
         {whyError ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{whyError}</div> : null}
         {why && (
           <div className="ofs-note" role="status">

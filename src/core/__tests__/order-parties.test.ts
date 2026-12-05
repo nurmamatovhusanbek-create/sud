@@ -282,11 +282,11 @@ describe('the names the owner tried by hand on orginfo (Dec 2026)', () => {
 
   test('the search leaves out «XORIJIY KORXONA», «DAVLAT MUASSASASI» and «DM»; the form is kept only in a LATER search, for a name that found nothing', () => {
     // «all words» and the full court name found nothing; without the kind-of-body words, with the main legal form kept, orginfo answered
-    expect(searchTerms(ASK)).toEqual(['ASKLEPIY', 'ASKLEPIY MAS`ULIYATI CHEKLANGAN JAMIYAT'])
+    expect(searchTerms(ASK)).toEqual(['ASKLEPIY', 'ASKLEPIY MAS\'ULIYATI CHEKLANGAN JAMIYAT'])
     expect(searchTerms(STATE)).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
     expect(searchTerms('"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DM')).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
     expect(searchTerms('"MIROBOD TUMAN SOLIQ INSPEKSIYASI" ДМ')[0]).toBe('MIROBOD TUMAN SOLIQ INSPEKSIYASI')
-    expect(searchTerms('УЧРЕЖДЕНИЕ "O`ZBEKISTON MILLIY GVARDIYASI QO`RIQLASH BOSH BOSHQARMASI"')[0]).toBe('O`ZBEKISTON MILLIY GVARDIYASI QO`RIQLASH BOSH BOSHQARMASI')
+    expect(searchTerms('УЧРЕЖДЕНИЕ "O`ZBEKISTON MILLIY GVARDIYASI QO`RIQLASH BOSH BOSHQARMASI"')[0]).toBe("O'ZBEKISTON MILLIY GVARDIYASI QO'RIQLASH BOSH BOSHQARMASI")
     // a plain MChJ is searched as before
     expect(searchTerms('ALIBAZAR GLOBAL MCHJ')).toEqual(['ALIBAZAR GLOBAL'])
   })
@@ -323,5 +323,26 @@ describe('the names the owner tried by hand on orginfo (Dec 2026)', () => {
     expect(coreName(ASK)).toBe('asklepiy')
     expect(coreName('DAVLAT BANK')).toBe('davlat bank') // «bank» alone (4 letters) would match every bank
     expect(matchOrginfo('"BETA GRUPP" XORIJIY KORXONA', [{ name: '"BETA SERVIS" MCHJ', tin: '300000001' }])).toEqual({ kind: 'none' })
+  })
+})
+
+describe('the apostrophe is part of the word (Dec 2026)', () => {
+  test('«O‘zbekiston» is searched with its apostrophe, never as «ozbekiston», whichever apostrophe or alphabet the court used', () => {
+    for (const apos of ['‘', 'ʻ', '’', '`', "'", '´']) {
+      const terms = searchTerms(`«O${apos}ZBEKISTON TEMIR YO${apos}LLARI» AJ`)
+      expect(terms, apos).toEqual(["O'ZBEKISTON TEMIR YO'LLARI"]) // the Latin skeleton is the same words: no second search
+    }
+    expect(searchTerms('"ÖZBEKISTON" MCHJ')).toEqual(["O'ZBEKISTON"]) // the 2026 alphabet is read in the old one
+    expect(searchTerms('«ЎЗБЕКИСТОН ТЕМИР ЙЎЛЛАРИ» АЖ')[1]).toBe("o'zbekiston temir yo'llari") // a Cyrillic name: its Latin spelling keeps the apostrophes
+    expect(searchTerms('"O‘ZBEKISTON RESPUBLIKASI MILLIY GVARDIYASI" DAVLAT MUASSASASI')).toEqual(["O'ZBEKISTON RESPUBLIKASI MILLIY GVARDIYASI"])
+    // never the apostrophe-less word
+    for (const name of ['O‘ZBEKISTON TEMIR YO‘LLARI AJ', 'ЎЗБЕКИСТОН ПОЧТАСИ АЖ', '"ÖZBEKISTON" MCHJ']) {
+      for (const t of searchTerms(name)) expect(t.toLowerCase(), t).not.toMatch(/(^|\s)ozbekiston(\s|$)/)
+    }
+  })
+  test('a name in the 2026 alphabet is compared with the register\'s old-alphabet name', () => {
+    const hits = [{ name: '"O\'ZBEKISTON" mas\'uliyati cheklangan jamiyati', tin: '300000001' }]
+    expect(matchOrginfo('"ÖZBEKISTON" MCHJ', hits)).toMatchObject({ kind: 'found', tin: '300000001', conf: 'exact' })
+    expect(coreName('ÖZBEKISTON')).toBe(coreName("O'ZBEKISTON"))
   })
 })

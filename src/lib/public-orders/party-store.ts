@@ -1,6 +1,6 @@
 import 'server-only'
 import { distinctiveName } from '@/core/classify'
-import { isTin, type PartiesStats, type PartyConf, type PartyKind, type PartyRoleKey, type ResolvedParty, type TinSource } from '@/core/order-parties'
+import { isTin, SURE_SQL, type PartiesStats, type PartyConf, type PartyKind, type PartyRoleKey, type ResolvedParty, type TinSource } from '@/core/order-parties'
 import { getDb } from '../db'
 
 /**
@@ -111,6 +111,15 @@ export function partyNameOfTin(tin: string): string | null {
   const r = getDb().prepare("SELECT org_name, name, COUNT(*) n FROM order_parties WHERE tin = ? GROUP BY org_name, name ORDER BY (org_name <> '') DESC, n DESC, name LIMIT 1").get(tin)
   if (!r) return null
   return String(r.org_name || r.name) || null
+}
+
+/**
+ * The ONE sure STIR the same name already has in another case (the court gave it for that case, the exact name was on orginfo, or the person confirmed it), or null when there is none or
+ * there are two different ones. A name settled once is settled everywhere: no request.
+ */
+export function sureStirOfFold(fold: string): { tin: string; orgName: string } | null {
+  const rows = getDb().prepare(`SELECT tin, MAX(org_name) org FROM order_parties WHERE fold = ? AND tin <> '' AND conf IN (${SURE_SQL}) GROUP BY tin LIMIT 2`).all(fold)
+  return rows.length === 1 ? { tin: String(rows[0]!.tin), orgName: String(rows[0]!.org ?? '') } : null
 }
 
 export function partiesStats(): PartiesStats {

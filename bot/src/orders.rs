@@ -199,7 +199,7 @@ pub struct PartyCompany {
 
 /// a STIR the app is sure of (the court gave it, one of its own companies, or the exact name on orginfo): the only kind that makes a party «this company»
 pub fn is_sure(conf: &str) -> bool {
-    matches!(conf, "exact" | "given" | "known")
+    matches!(conf, "exact" | "given" | "known" | "manual")
 }
 
 /// the company's one role in this order (plaintiff, else defendant, else third party), by a sure STIR; None when the order does not name it

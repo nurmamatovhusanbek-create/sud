@@ -15,6 +15,7 @@
  * «qanoatlantir…» (and not «qanoatlantirilmasin») counts as the claim being granted.
  */
 
+import { toOldLatin } from './uz-alphabet'
 import { partyText } from './party-text'
 import { uzCyrToLat } from './translit'
 import { isConcludedStatus } from './case-status'
@@ -74,11 +75,12 @@ export function nameMatches(companyNorm: string, partyNorm: string): boolean {
 // assignRoles() LEARNS that name from the list (script- and spelling-insensitive), uses the known company names
 // only as a tie-break / fallback, and trusts a TIN inside the party text over everything.
 
-const LEGAL_FORM = /^(mchj|aj|ooo|oao|ao|xk|uk|fx|yatt|ok|mas\w*uliyat\w*|cheklangan|jamiyat\w*|ak?t?s\w*(?:dor|ioner)\w*|xususiy|korxona\w*|qoshma|kooperativ\w*)$/
+export const LEGAL_FORM = /^(mchj|aj|ooo|oao|ao|xk|uk|fx|yatt|ok|mas\w*uliyat\w*|cheklangan|jamiyat\w*|ak?t?s\w*(?:dor|ioner)\w*|xususiy|korxona\w*|qoshma|kooperativ\w*)$/
 
 /** The part of a party name that tells companies apart: lowercase Latin, no quotes, no legal-form words. */
 export function distinctiveName(s: string): string {
-  return uzCyrToLat(s || '')
+  // a name written in the 2026 alphabet («ÖZBEKISTON») is read in the old one («Oʻzbekiston»): the new letters would otherwise fall out of the words
+  return uzCyrToLat(toOldLatin(s || ''))
     .toLowerCase()
     .replace(/["«»“”„'’‘`ʻʼ]/g, '')
     .split(/[^a-z0-9]+/)

@@ -8,7 +8,7 @@
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
-import type { PartiesGap, PartiesPlan, PartiesView, PartiesWhy } from '@/core/order-parties'
+import type { JudgeCompany, PartiesGap, PartiesPlan, PartiesView, PartiesWhy, Unresolved } from '@/core/order-parties'
 import type { PartyHistory } from '@/core/party-history'
 import type { DownloadJobState, FilterCatalog, FilterSearch, FilterSearchState, LibraryItem, LibraryStatus, StoredOrder } from '@/core/public-orders'
 import type { SecuritySnapshot } from '@/core/security-events'
@@ -706,6 +706,21 @@ export async function getPartiesWhy(): Promise<ApiResult<PartiesWhy>> {
     return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
   }
 }
+/** «Qoʻlda tasdiqlash»: the names the matching could not settle (a local read), the company orginfo gives for a STIR the person typed, and the person's yes */
+async function judgeCall<T>(path: string, init: RequestInit | undefined, ok: (d: unknown) => d is T): Promise<ApiResult<T>> {
+  try {
+    const res = await fetch(`/api/public-orders/party-judge${path}`, { cache: 'no-store', ...init, headers: { 'Content-Type': 'application/json', ...authHeaders() } })
+    const json = await res.json().catch(() => null)
+    if (json?.ok === true && ok(json.data)) return { ok: true, data: json.data }
+    return { ok: false, error: json?.error || `Server javob bermadi (${res.status})`, status: res.status }
+  } catch {
+    return { ok: false, error: 'Tarmoq xatosi — serverga ulanib boʻlmadi' }
+  }
+}
+export const listPartyJudge = (q: string, offset: number, limit: number) =>
+  judgeCall<{ total: number; rows: Unresolved[] }>(`?q=${encodeURIComponent(q)}&offset=${offset}&limit=${limit}`, undefined, (d): d is { total: number; rows: Unresolved[] } => !!d && typeof (d as { total?: unknown }).total === 'number' && Array.isArray((d as { rows?: unknown }).rows))
+export const checkPartyTin = (tin: string) => judgeCall<{ company: JudgeCompany }>('', { method: 'POST', body: JSON.stringify({ action: 'check', tin }) }, (d): d is { company: JudgeCompany } => !!d && typeof (d as { company?: { tin?: unknown } }).company?.tin === 'string')
+export const applyPartyTin = (fold: string, tin: string) => judgeCall<{ parties: number; cases: number }>('', { method: 'POST', body: JSON.stringify({ action: 'apply', fold, tin }) }, (d): d is { parties: number; cases: number } => !!d && typeof (d as { parties?: unknown }).parties === 'number')
 export async function getPartiesPlan(scope: 'downloaded' | 'all'): Promise<ApiResult<PartiesPlan>> {
   try {
     const res = await fetch(`/api/public-orders/parties-plan?scope=${scope}`, { cache: 'no-store', headers: authHeaders() })

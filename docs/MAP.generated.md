@@ -41,6 +41,7 @@ Every route is `guard()`-wrapped (tested in `src/server/__tests__/routes.test.ts
 | `/api/public-orders/parties-plan` | GET (no-rate-limit) | GET /api/public-orders/parties-plan?scope=downloaded/all → { cases, free, stored, fetch, names, fetchNames, se | `public-orders/parties-plan/route.ts` |
 | `/api/public-orders/parties-why` | GET (no-rate-limit) | GET /api/public-orders/parties-why → how the parties divide (confirmed STIR, weak STIR, persons, no STIR) and  | `public-orders/parties-why/route.ts` |
 | `/api/public-orders/party-history` | GET | GET /api/public-orders/party-history?stir=… → what the stored published orders say about this company: its cas | `public-orders/party-history/route.ts` |
+| `/api/public-orders/party-judge` | GET, POST | GET ?q=&offset=&limit= → { total, rows: [{ fold, name, kind, conf, parties, cases, candidates, queries }] } (a | `public-orders/party-judge/route.ts` |
 | `/api/public-orders/purge-hidden` | POST (privileged) | POST /api/public-orders/purge-hidden (no body) | `public-orders/purge-hidden/route.ts` |
 | `/api/public-orders/purged` | GET, POST | GET → { items: [{ pdfId, caseNumber, at }] } (newest first, at most 500; `total` counts all) | `public-orders/purged/route.ts` |
 | `/api/public-orders/status` | GET (no-rate-limit) |  | `public-orders/status/route.ts` |
@@ -113,14 +114,14 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `instance-track.ts` | components/sections/cases.tsx | core/__tests__/instance-track.test.ts |
 | `json-salvage.ts` | lib/court-case.ts | core/__tests__/json-salvage.test.ts |
 | `legal-forms.ts` | lib/pretenzia/parse.ts, lib/pretenzia/render.ts | lib/pretenzia/__tests__/parties.test.ts |
-| `order-parties.ts` | api/public-orders/parties-job/route, api/public-orders/party-history/route, components/proto/order-parties.tsx, components/sections/company-orders.tsx, components/views/orders-view.tsx, core/party-history.ts, core/public-orders.ts, +9 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
+| `order-parties.ts` | api/public-orders/parties-job/route, api/public-orders/party-history/route, components/proto/order-parties.tsx, components/proto/party-judge.tsx, components/sections/company-orders.tsx, components/views/orders-view.tsx, core/party-history.ts, +12 | core/__tests__/order-parties.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-job.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
 | `orders-schedule.ts` | api/public-orders/download-schedule/route, components/proto/order-schedule.tsx, hooks/use-download-schedule.ts, lib/api-client.ts, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/download-schedule-real.ts, +1 | core/__tests__/orders-schedule.test.ts, lib/public-orders/__tests__/download-schedule.test.ts |
 | `party-history.ts` | api/public-orders/party-history/route, hooks/use-company-orders.ts, lib/api-client.ts | core/__tests__/party-history.test.ts |
 | `party-text.ts` | core/classify.ts, lib/case-store.ts, lib/court-case.ts, lib/stats.ts | core/__tests__/party-text.test.ts |
 | `pretenzia.ts` | components/views/pretenzia-view.tsx, lib/pretenzia/parse.ts, lib/pretenzia/render.ts | core/__tests__/pretenzia.test.ts |
 | `public-orders.ts` | api/public-orders/fetch/route, api/public-orders/file/route, api/public-orders/filter-search/route, api/public-orders/filters/route, api/public-orders/import/route, api/public-orders/library/route, api/public-orders/orders/route, +30 | core/__tests__/case-status.test.ts, core/__tests__/party-history.test.ts, core/__tests__/public-orders-legacy.test.ts, core/__tests__/public-orders.test.ts, lib/public-orders/__tests__/engine.test.ts, lib/public-orders/__tests__/filter-job.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/store.test.ts |
 | `rates.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, components/views/watchlist.tsx, lib/enrich.ts, lib/report/model.ts, lib/report/render-ink.ts, +1 | core/__tests__/rates.test.ts |
-| `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/public-orders/party-history/route, +7 |  |
+| `schemas/index.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/public-orders/party-history/route, +8 |  |
 | `search-mode.ts` | components/shell/command-palette.tsx, components/views/launcher.tsx | core/__tests__/status.test.ts |
 | `search-text.ts` | components/ui-custom/search-select.tsx | core/__tests__/search-text.test.ts |
 | `security-events.ts` | components/views/security-settings.tsx, lib/api-client.ts, server/audit.ts |  |
@@ -129,7 +130,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `telegram.ts` | api/settings/telegram/find/route, api/settings/telegram/route, api/settings/telegram/test/route, components/views/telegram-settings.tsx, hooks/use-telegram.ts, lib/telegram-client.ts, lib/telegram-config.ts, +1 | lib/__tests__/telegram.test.ts |
 | `translit.ts` | core/classify.ts, core/order-parties.ts, core/public-orders.ts, core/watch.ts, lib/documents/derive.ts, lib/documents/from-case.ts, lib/public-orders/party-gap.ts | core/__tests__/translit.test.ts, core/__tests__/uz-alphabet.test.ts, lib/documents/__tests__/derive.test.ts, lib/documents/__tests__/from-case.test.ts, lib/documents/__tests__/script.test.ts, lib/pretenzia/__tests__/script.test.ts |
 | `trend.ts` | components/sections/overview.tsx, lib/report/model.ts, lib/report/render-ink.ts | core/__tests__/trend.test.ts |
-| `uz-alphabet.ts` | api/documents/generate-bulk/route, api/documents/generate/route, api/pretenzia/generate/route, components/proto/doc-preview.tsx, components/views/doc-bulk.tsx, components/views/doc-editor.tsx, components/views/pretenzia-view.tsx, +7 | core/__tests__/translit.test.ts, core/__tests__/uz-alphabet.test.ts, lib/documents/__tests__/script.test.ts, lib/pretenzia/__tests__/script.test.ts |
+| `uz-alphabet.ts` | api/documents/generate-bulk/route, api/documents/generate/route, api/pretenzia/generate/route, components/proto/doc-preview.tsx, components/views/doc-bulk.tsx, components/views/doc-editor.tsx, components/views/pretenzia-view.tsx, +9 | core/__tests__/translit.test.ts, core/__tests__/uz-alphabet.test.ts, lib/documents/__tests__/script.test.ts, lib/pretenzia/__tests__/script.test.ts |
 | `vlm.ts` | components/views/vlm-settings.tsx, lib/vlm-client.ts, lib/vlm-config.ts, lib/vlm-pool.ts, lib/vlm-request.ts, lib/vlm-test.ts | core/__tests__/vlm.test.ts, lib/__tests__/vlm-pool.test.ts, lib/__tests__/vlm.test.ts |
 | `watch.ts` | api/settings/watch/route, hooks/use-watch.ts, lib/watch-store.ts, lib/watch.ts | core/__tests__/watch.test.ts, lib/__tests__/watch.test.ts |
 | `worker-trust.ts` | lib/workers-config.ts | core/__tests__/worker-trust.test.ts |
@@ -140,8 +141,8 @@ Read this BEFORE changing a file: the right column is everything that can break.
 |---|---|---|
 | `audit.ts` | api/settings/security/route, server/middleware.ts | server/__tests__/guard.test.ts |
 | `config.ts` | api/settings/health/route, api/settings/security/route, api/stats/route, infra/logger.ts, lib/billing.ts, lib/snapshot-store.ts, lib/vlm-config.ts, +3 |  |
-| `envelope.ts` | api/bill-cases/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/presence/route, +48 |  |
-| `middleware.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, api/court-cases/export/route, +65 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
+| `envelope.ts` | api/bill-cases/route, api/bills/query/route, api/bills/route, api/company-info/route, api/court-cases/route, api/found-cases/route, api/presence/route, +49 |  |
+| `middleware.ts` | api/bill-cases/route, api/bills/export/route, api/bills/query/route, api/bills/route, api/company-info/route, api/company/route, api/court-cases/export/route, +66 | server/__tests__/guard.test.ts, server/__tests__/update-route.test.ts |
 | `presence.ts` | api/presence/route | server/__tests__/presence.test.ts |
 | `security.ts` | proxy.ts, server/middleware.ts | server/__tests__/security.test.ts |
 
@@ -156,7 +157,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 
 | File | Imported by | Tests |
 |---|---|---|
-| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +37 | lib/__tests__/ui-boundary.test.ts |
+| `api-client.ts` | app/page.tsx, components/proto/case-orders.tsx, components/proto/doc-preview.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, +38 | lib/__tests__/ui-boundary.test.ts |
 | `api-types.ts` | components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, components/shell/app-shell.tsx, hooks/use-bill-cases.ts, hooks/use-found-cases.ts, hooks/use-resource.ts, +6 |  |
 | `auto-backup.ts` | api/settings/backup/auto/route, instrumentation.ts, lib/bot-link.ts, lib/data-map.ts | lib/__tests__/auto-backup.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/telegram-watch-flow.test.ts |
 | `backup-crypto.ts` | api/settings/backup/auto/route, lib/auto-backup.ts, lib/backup.ts, lib/telegram-catalog.ts, lib/telegram-index.ts | lib/__tests__/backup.test.ts |
@@ -187,7 +188,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `db-buckets.ts` | lib/backup-pending.ts, lib/backup.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts, lib/telegram-catalog.ts, lib/telegram-index.ts, +1 | lib/__tests__/backup.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/public-orders/__tests__/party-store.test.ts |
 | `db-import.ts` | lib/db.ts |  |
 | `db-schema.ts` | lib/db.ts | lib/public-orders/__tests__/party-store.test.ts |
-| `db.ts` | api/public-orders/party-history/route, lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts, lib/bills-store.ts, lib/bot-link-config.ts, lib/captcha-memory.ts, +17 | lib/__tests__/auto-backup.test.ts, lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/court-conflict-404.test.ts, lib/__tests__/data-map.test.ts, lib/__tests__/db-admin.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/db-import.test.ts, lib/__tests__/db.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
+| `db.ts` | api/public-orders/party-history/route, lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts, lib/bills-store.ts, lib/bot-link-config.ts, lib/captcha-memory.ts, +18 | lib/__tests__/auto-backup.test.ts, lib/__tests__/backup.test.ts, lib/__tests__/bill-cases.test.ts, lib/__tests__/bills-store.test.ts, lib/__tests__/bot-link.test.ts, lib/__tests__/case-store-list.test.ts, lib/__tests__/case-store.test.ts, lib/__tests__/company-meta.test.ts, lib/__tests__/court-conflict-404.test.ts, lib/__tests__/data-map.test.ts, lib/__tests__/db-admin.test.ts, lib/__tests__/db-buckets.test.ts, lib/__tests__/db-import.test.ts, lib/__tests__/db.test.ts, lib/__tests__/served-case.test.ts, lib/__tests__/snapshot-migrate.test.ts, lib/__tests__/stats-found.test.ts, lib/__tests__/telegram-watch-flow.test.ts, lib/__tests__/watch.test.ts, lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
 | `documents/banner.ts` | components/proto/doc-preview.tsx, lib/documents/fill.server.ts, lib/documents/print-render.ts, lib/pretenzia/fill.server.ts | lib/documents/__tests__/banner.test.ts |
 | `documents/bulk.server.ts` | api/documents/generate-bulk/route | lib/documents/__tests__/bulk-server.test.ts, lib/documents/__tests__/script.test.ts |
 | `documents/bulk.ts` | api/documents/generate-bulk/route, components/views/doc-bulk.tsx, lib/documents/bulk.server.ts | lib/documents/__tests__/bulk-server.test.ts, lib/documents/__tests__/bulk.test.ts |
@@ -221,10 +222,10 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `net/public-host.ts` | api/settings/workers/route, api/settings/workers/test/route, lib/net/chain-fetch.ts, lib/vlm-request.ts | lib/__tests__/public-host.test.ts |
 | `net/serial-gate.ts` | lib/public-orders/pace.ts | lib/net/__tests__/serial-gate.test.ts |
 | `net/worker-fetch.ts` | lib/billing.ts, lib/chamber.ts, lib/court-case.ts, lib/public-orders/source.ts | lib/net/__tests__/read-body-idle.test.ts, lib/net/__tests__/worker-fetch-pin.test.ts |
-| `notify.ts` | app/page.tsx, components/company/context-bar.tsx, components/proto/case-orders.tsx, components/proto/letterhead.tsx, components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, +30 | lib/__tests__/notify.test.ts |
+| `notify.ts` | app/page.tsx, components/company/context-bar.tsx, components/proto/case-orders.tsx, components/proto/letterhead.tsx, components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, +31 | lib/__tests__/notify.test.ts |
 | `orders-buckets.ts` | lib/auto-backup.ts, lib/backup-pending.ts, lib/backup.ts | lib/__tests__/backup.test.ts |
 | `orders-restore.ts` | lib/backup.ts |  |
-| `orginfo.ts` | api/company/route, lib/public-orders/party-job-real.ts, lib/stats.ts, sources/index.ts | lib/__tests__/orginfo-fetch.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/__tests__/stats-found.test.ts |
+| `orginfo.ts` | api/company/route, api/public-orders/party-judge/route, lib/public-orders/party-job-real.ts, lib/stats.ts, sources/index.ts | lib/__tests__/orginfo-fetch.test.ts, lib/__tests__/orginfo-search-cards.test.ts, lib/__tests__/stats-found.test.ts |
 | `pretenzia/constants.ts` | components/views/pretenzia-view.tsx | lib/pretenzia/__tests__/parties.test.ts |
 | `pretenzia/fill.server.ts` | api/pretenzia/generate/route | lib/documents/__tests__/banner.test.ts, lib/pretenzia/__tests__/parties.test.ts, lib/pretenzia/__tests__/script.test.ts |
 | `pretenzia/parse.ts` | components/views/pretenzia-view.tsx | lib/pretenzia/__tests__/parties.test.ts |
@@ -247,11 +248,12 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `public-orders/order-file.ts` | lib/public-orders/order-pdf.ts, lib/public-orders/source.ts | lib/public-orders/__tests__/order-file.test.ts, lib/public-orders/__tests__/order-pdf.test.ts |
 | `public-orders/order-pdf.ts` | api/public-orders/file/route, api/public-orders/import/route, lib/bot-link.ts, lib/public-orders/download-job.ts, lib/public-orders/har-import.ts, lib/public-orders/pdf-load.ts | lib/__tests__/bot-link.test.ts, lib/public-orders/__tests__/download-job.test.ts, lib/public-orders/__tests__/order-pdf.test.ts, lib/public-orders/__tests__/save-and-cache.test.ts, lib/public-orders/__tests__/sniff.test.ts |
 | `public-orders/pace.ts` | lib/public-orders/source.ts | lib/public-orders/__tests__/pace.test.ts |
-| `public-orders/party-gap.ts` | api/public-orders/parties-gap/route | lib/public-orders/__tests__/party-gap.test.ts |
+| `public-orders/party-gap.ts` | api/public-orders/parties-gap/route | lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts |
 | `public-orders/party-job-real.ts` | api/presence/route, api/public-orders/parties-job/route, api/public-orders/parties-plan/route, lib/public-orders/download-job-real.ts | lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-recheck.test.ts |
 | `public-orders/party-job.ts` | lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-job.test.ts |
+| `public-orders/party-judge.ts` | api/public-orders/party-judge/route | lib/public-orders/__tests__/party-judge.test.ts |
 | `public-orders/party-settings.ts` | api/public-orders/parties-job/route, lib/public-orders/download-job-real.ts, lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-free.test.ts |
-| `public-orders/party-store.ts` | api/public-orders/library/route, api/public-orders/parties-job/route, lib/orders-buckets.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
+| `public-orders/party-store.ts` | api/public-orders/library/route, api/public-orders/parties-job/route, lib/orders-buckets.ts, lib/orders-restore.ts, lib/public-orders/party-gap.ts, lib/public-orders/party-job-real.ts | lib/public-orders/__tests__/party-free.test.ts, lib/public-orders/__tests__/party-gap.test.ts, lib/public-orders/__tests__/party-judge.test.ts, lib/public-orders/__tests__/party-recheck.test.ts, lib/public-orders/__tests__/party-store.test.ts, lib/public-orders/__tests__/party-why.test.ts |
 | `public-orders/party-why.ts` | api/public-orders/parties-why/route | lib/public-orders/__tests__/party-why.test.ts |
 | `public-orders/pdf-load.ts` | api/public-orders/file/route, lib/bot-link.ts, lib/public-orders/download-job-real.ts |  |
 | `public-orders/pdf-store.ts` | api/public-orders/import-har/route, api/public-orders/import/route, api/public-orders/library/route, lib/bot-link.ts, lib/data-map.ts, lib/orders-buckets.ts, lib/orders-restore.ts, +6 | lib/__tests__/backup.test.ts, lib/__tests__/bot-link.test.ts, lib/public-orders/__tests__/import-route.test.ts, lib/public-orders/__tests__/library-cost.test.ts, lib/public-orders/__tests__/library.test.ts, lib/public-orders/__tests__/order-pdf.test.ts, lib/public-orders/__tests__/purge-hidden.test.ts, lib/public-orders/__tests__/save-and-cache.test.ts |
@@ -323,6 +325,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `use-filter-search.ts` | components/proto/order-filter-search.tsx |  |
 | `use-found-cases.ts` | components/sections/found-cases.tsx |  |
 | `use-parties-job.ts` | components/proto/order-parties.tsx |  |
+| `use-party-judge.ts` | components/proto/party-judge.tsx |  |
 | `use-pending-backup.ts` | components/views/telegram-settings.tsx |  |
 | `use-poll.ts` | hooks/use-download-job.ts, hooks/use-filter-search.ts, hooks/use-parties-job.ts |  |
 | `use-resource.ts` | components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |  |
@@ -362,6 +365,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `order-handover.tsx` | components/proto/case-orders.tsx, components/views/orders-view.tsx |  |
 | `order-parties.tsx` | components/views/orders-view.tsx |  |
 | `order-schedule.tsx` | components/views/orders-view.tsx |  |
+| `party-judge.tsx` | components/proto/order-parties.tsx |  |
 | `pizza-geometry.ts` | components/proto/classic.tsx, components/proto/primitives.tsx, components/sections/overview.tsx, lib/report/model.ts, lib/report/render-ink.ts, lib/report/render.ts | core/__tests__/pizza.test.ts |
 | `primitives.tsx` | components/company/context-bar.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx, +6 |  |
 | `scrape-progress.tsx` | components/sections/cases.tsx, components/sections/hearings.tsx, components/sections/overview.tsx, components/sections/profile.tsx |  |

@@ -296,7 +296,7 @@ const MISSING_FROM = `FROM bills b
  * is in neither the court's capped lists nor its bills, so this is where such cases come from. Registration month from the number, as `yymm` of a bill.
  */
 const ORDER_CASES_FROM = `FROM order_parties p JOIN order_party_cases c ON c.case_number = p.case_number AND c.state = 'done'
-  WHERE p.tin = ? AND p.conf IN ('exact', 'given', 'known')
+  WHERE p.tin = ? AND p.conf IN ('exact', 'given', 'known', 'manual')
     AND NOT EXISTS (SELECT 1 FROM found_cases f WHERE f.tin = p.tin AND f.num = p.case_number)
     AND NOT EXISTS (SELECT 1 FROM tried t WHERE t.tin = p.tin AND t.num = p.case_number AND (t.found = 1 OR t.t > ?))
     AND NOT EXISTS (SELECT 1 FROM known_feed k WHERE k.tin = p.tin AND k.num = p.case_number)`

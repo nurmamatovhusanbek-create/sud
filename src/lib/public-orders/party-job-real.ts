@@ -9,7 +9,7 @@ import { searchOrganizations } from '../orginfo'
 import { knownTins } from '../watch-store'
 import { listPdfs } from './pdf-store'
 import { createPartyJob, resolveFree, type CaseRef, type LookupResult } from './party-job'
-import { caseState, readName, saveCase, writeName } from './party-store'
+import { caseState, readName, saveCase, sureStirOfFold, writeName } from './party-store'
 import { readPartySettings } from './party-settings'
 import { allOrders } from './store'
 
@@ -35,12 +35,16 @@ function knownCompanies(): Array<{ tin: string; name: string }> {
 }
 
 const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
-  a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'brand' || a.conf === 'liquidated') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
+  a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'brand' || a.conf === 'liquidated' || a.conf === 'manual') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
 
 /** the answer for this name from an earlier search, when it still counts (found for good, or «none» asked less than two weeks ago); no request */
 function cachedMatch(name: string): NameMatch | null {
-  const cached = readName(distinctiveName(name) || name.toLowerCase().slice(0, 100))
-  return cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS) ? fromAnswer(cached) : null
+  const fold = distinctiveName(name) || name.toLowerCase().slice(0, 100)
+  const cached = readName(fold)
+  if (cached && (cached.tin || Date.now() - cached.at < PARTY_NAME_RETRY_MS)) return fromAnswer(cached)
+  // no answer remembered, but the same name already has ONE sure STIR in another case (the court gave it there): it is the same company, no request
+  const sure = sureStirOfFold(fold)
+  return sure ? { kind: 'found', tin: sure.tin, conf: 'exact', orgName: sure.orgName } : null
 }
 
 const freeDeps = () => {
