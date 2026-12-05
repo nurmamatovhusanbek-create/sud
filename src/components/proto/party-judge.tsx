@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { toast } from '@/lib/notify'
 import { usePartyJudge } from '@/hooks/use-party-judge'
 import type { JudgeCompany, Unresolved } from '@/core/order-parties'
+import { OfsMore } from './ofs-parts'
 
 const n = (v: number): string => v.toLocaleString('fr-FR').replace(/ | /g, ' ')
 
@@ -35,12 +36,13 @@ function JudgeRow({ row, check, apply }: { row: Unresolved; check: (tin: string)
   const query = row.queries[0] ?? row.name
 
   return (
-    <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid var(--border-subtle, var(--border))' }}>
-      <div>
-        <b>{row.name}</b> <span className="faint">· {n(row.parties)} ta tomon, {n(row.cases)} ta ish · {row.conf === 'ambiguous' ? 'bir nechta mos kompaniya' : 'orginfo bilmaydi'}</span>
+    <div className="ofs-judge-row">
+      <div className="ofs-judge-name">
+        <b>{row.name}</b>
+        <span className="faint">{n(row.parties)} ta tomon · {n(row.cases)} ta ish · {row.conf === 'ambiguous' ? 'bir nechta mos kompaniya' : 'orginfo bilmaydi'}</span>
       </div>
       {row.candidates.length > 0 ? (
-        <div className="faint" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+        <div className="ofs-chips">
           {row.candidates.map((c) => {
             const t = /^(\d{9})\b/.exec(c)?.[1]
             return t ? (
@@ -51,14 +53,14 @@ function JudgeRow({ row, check, apply }: { row: Unresolved; check: (tin: string)
           })}
         </div>
       ) : null}
-      <div className="faint" style={{ marginTop: 4 }}>
+      <div className="faint ofs-cap">
         Orginfoga yoziladigan: {row.queries.map((x) => `«${x}»`).join(' → ')} ·{' '}
         <a href={`https://orginfo.uz/uz/search/organizations/?q=${encodeURIComponent(query)}`} target="_blank" rel="noopener noreferrer">
           orginfoda ochish
         </a>
       </div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-        <span className="f-search" style={{ maxWidth: 190 }}>
+      <div className="ofs-judge-input">
+        <span className="f-search">
           <input
             inputMode="numeric"
             maxLength={9}
@@ -82,8 +84,8 @@ function JudgeRow({ row, check, apply }: { row: Unresolved; check: (tin: string)
           </div>
           {found.address ? <div className="faint">{found.address}</div> : null}
           {found.registered || found.director ? <div className="faint">{[found.registered && `roʻyxatdan oʻtgan ${found.registered}`, found.director && `rahbar ${found.director}`].filter(Boolean).join(' · ')}</div> : null}
-          <div style={{ marginTop: 6 }}>Bu «{row.name}» kompaniyasimi? «Ha» bosilsa, shu nomdagi barcha {n(row.parties)} ta tomonga ({n(row.cases)} ta ish) STIR {found.tin} yoziladi.</div>
-          <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          <div className="ofs-ask">Bu «{row.name}» kompaniyasimi? «Ha» bosilsa, shu nomdagi barcha {n(row.parties)} ta tomonga ({n(row.cases)} ta ish) STIR {found.tin} yoziladi.</div>
+          <div className="ofs-judge-yn">
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void yes()}>
               {busy ? 'Yozilmoqda…' : 'Ha, shu kompaniya'}
             </button>
@@ -102,12 +104,13 @@ export function PartyJudge({ open }: { open: boolean }) {
   const [shown, setShown] = useState(false)
   const j = usePartyJudge(open && shown)
   return (
-    <details className="ofs-hint" open={shown} onToggle={(e) => setShown((e.currentTarget as HTMLDetailsElement).open)} style={{ marginTop: 8 }}>
+    <details className="ofs-sub" open={shown} onToggle={(e) => setShown((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Qoʻlda tasdiqlash: STIRni oʻzingiz yozing{j.total > 0 ? ` · ${n(j.total)} ta nom` : ''}</summary>
-      <div className="faint" style={{ marginTop: 4 }}>
-        Avtomatik topilmagan kompaniyalar, eng koʻp uchraydigani birinchi. STIRni yozib «Tekshirish» ni bossangiz, ilova orginfodan shu kompaniyani olib koʻrsatadi; «Ha» desangiz, shu nomdagi hamma ishlarga STIR yoziladi va nom eslab qolinadi.
-      </div>
-      <span className="f-search" style={{ marginTop: 6, maxWidth: 320 }}>
+      <p className="ofs-lead">Avtomatik topilmagan kompaniyalar, eng koʻp uchraydigani birinchi. STIRni yozib tekshiring, kompaniyani koʻrib «Ha» deng.</p>
+      <OfsMore>
+        «Tekshirish» ni bossangiz, ilova orginfodan shu kompaniyani olib koʻrsatadi; «Ha» desangiz, shu nomdagi hamma ishlarga STIR yoziladi va nom eslab qolinadi.
+      </OfsMore>
+      <span className="f-search ofs-judge-q">
         <input placeholder="Nom boʻyicha qidirish…" value={j.q} onChange={(e) => j.setQ(e.target.value)} aria-label="Nomlar ichidan qidirish" />
       </span>
       {j.error ? <div className="ofs-note" style={{ color: 'var(--neg-text)' }}>{j.error}</div> : null}
@@ -116,7 +119,7 @@ export function PartyJudge({ open }: { open: boolean }) {
         <JudgeRow key={r.fold} row={r} check={j.check} apply={j.apply} />
       ))}
       {j.total > j.page ? (
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
+        <div className="ofs-pager">
           <button className="btn btn-outline btn-xs" disabled={j.offset === 0 || j.busy} onClick={() => j.setOffset(Math.max(0, j.offset - j.page))}>
             Oldingi
           </button>

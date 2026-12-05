@@ -120,3 +120,10 @@
 @media (max-width: 340px) {
   .kpi__label { font-size: var(--text-xs); }
 }
+
+/* a phone: headings one step down so a title does not take two or three rows; a very long company name is cut at three lines instead of pushing the page down */
+@media (max-width: 420px) {
+  .pagehead__title, .sechead__title { font-size: var(--text-lg); }
+  .card__title { font-size: var(--text-md); }
+  .hero__id--name { font-size: clamp(17px, 5.4vw, var(--text-title)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+}

@@ -49,3 +49,13 @@
 }
 
 @media (max-width: 400px) { .tabbar { left: calc(var(--space-2) + var(--inset-left)); right: calc(var(--space-2) + var(--inset-right)); padding: 0 2px; } }
+
+/* a phone (Galaxy S22 = 360 px): the bar holds back + title + bell + settings + fullscreen, so the buttons and the gaps give a little and the title keeps ~150 px (at 44 px each it was left with 56-96: «Adm…», «Kom…») */
+@media (max-width: 400px) {
+  .shell-bar { gap: var(--space-2); }
+  .shell-bar :is(.brand, .shell-back, .shell-search, .iconbtn) { width: 38px; height: 38px; }
+  .shell-title { font-size: var(--text-md); }
+}
+@media (max-width: 340px) {
+  .shell-bar :is(.brand, .shell-back, .shell-search, .iconbtn) { width: 34px; height: 34px; }
+}

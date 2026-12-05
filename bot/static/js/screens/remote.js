@@ -82,11 +82,11 @@ export async function remoteScreen(route, ctx) {
     if (root.isConnected) draw()
   }
 
-  const jobLine = (title, j, extra = '') => {
-    if (!j) return null
-    const bits = [j.total ? `${j.done}/${j.total}` : '', extra, j.note].filter(Boolean).join(' · ')
-    return h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, title), h('span', { class: 'kv__v' }, Status(tone(j.phase), phase(j.phase)), bits && h('span', { class: 'muted small' }, ` ${bits}`)))
-  }
+  /** one line of the status card: its name at the left, its pill (and a figure) at the right; a longer note goes under it, never beside it */
+  const rrow = (name, pill, figure, note) => h('div', { class: 'rrow' },
+    h('div', { class: 'rrow__top' }, h('span', { class: 'rrow__k' }, name), h('span', { class: 'rrow__v' }, pill, figure && h('span', { class: 'mono small' }, figure))),
+    note && h('div', { class: 'rrow__note muted small' }, note))
+  const jobLine = (title, j, note = '') => (j ? rrow(title, Status(tone(j.phase), phase(j.phase)), j.total ? `${j.done}/${j.total}` : '', [note, j.note].filter(Boolean).join(' · ')) : null)
 
   function draw() {
     const app = state.app
@@ -95,11 +95,11 @@ export async function remoteScreen(route, ctx) {
     root.replaceChildren(...[
       h('div', { class: 'pagehead' }, h('div', {}, h('h2', { class: 'pagehead__title' }, 'Masofaviy boshqaruv'), h('p', { class: 'pagehead__line' }, 'Kompyuterdagi ilova toʻxtab qolsa, yuklash va aniqlashni shu yerdan yurgizing.'))),
       Card({ title: 'Ilova holati' },
-        h('div', { class: 'stack' },
-          h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, 'Aloqa'), h('span', { class: 'kv__v' }, state.linked ? Status('ok', `ulangan · ${heard}`) : Status('bad', 'aloqa yoʻq'))),
-          app && h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, 'Masofaviy boshqaruv'), h('span', { class: 'kv__v' }, app.remote ? Status('ok', 'ilovada yoqilgan') : Status('bad', 'ilovada oʻchiq'))),
+        h('div', { class: 'rlist' },
+          rrow('Aloqa', state.linked ? Status('ok', 'ulangan') : Status('bad', 'yoʻq'), '', state.linked ? `ilova ${heard} xabar berdi` : ''),
+          app && rrow('Boshqaruv', app.remote ? Status('ok', 'yoqilgan') : Status('bad', 'oʻchiq'), '', app.remote ? '' : 'Kompyuterdagi Sozlamalar › Telegram da yoqing'),
           app && jobLine('Yuklash', app.download),
-          app && jobLine('Tomonlar', app.parties, [app.parties.scope, app.parties.unconfirmed ? `${app.parties.unconfirmed} ta aniqlanmagan` : '', eta(app.parties.etaSec) && `~${eta(app.parties.etaSec)}`].filter(Boolean).join(' · ')),
+          app && jobLine('Tomonlar', app.parties, [(SCOPES.find((s) => s.value === app.parties.scope) || {}).label, app.parties.unconfirmed ? `${app.parties.unconfirmed} ta aniqlanmagan` : '', eta(app.parties.etaSec) && `~${eta(app.parties.etaSec)}`].filter(Boolean).join(' · ')),
           !app && h('p', { class: 'muted small' }, 'Ilova hali holatini yuborgani yoʻq (u bot bilan ulangach koʻrinadi).'),
           state.waiting > 0 && h('p', { class: 'muted small' }, `${state.waiting} ta buyruq ilovani kutmoqda`),
           !state.password && h('p', { class: 'muted small' }, 'Parol oʻrnatilmagan: Render › Environment › ADMIN_PASSWORD (kamida 8 belgi). Busiz telefonni ulab boʻlmaydi.'))),
@@ -122,11 +122,11 @@ export async function remoteScreen(route, ctx) {
         h('div', { class: 'stack' },
           Select({ label: 'Nimani', value: scope, options: SCOPES, onPick: (v) => { scope = v } }),
           Button({ label: 'Boshlash', variant: 'primary', block: true, disabled: locked, onClick: () => send('parties_start', `Tomonlarni aniqlash (${SCOPES.find((s) => s.value === scope).label})`, { scope }) }),
-          Button({ label: 'Aniqlanmaganlarni qayta tekshirish', variant: 'tonal', block: true, disabled: locked, onClick: () => send('parties_recheck', 'Aniqlanmaganlarni qayta tekshirish') }),
+          Button({ label: 'Qayta tekshirish', variant: 'tonal', block: true, disabled: locked, onClick: () => send('parties_recheck', 'Aniqlanmaganlarni qayta tekshirish') }),
           Button({ label: 'Toʻxtatish', block: true, disabled: locked, onClick: () => send('parties_stop', 'Tomonlarni toʻxtatish') }))),
       Card({ title: 'Oxirgi urinishlar' },
         state.audit.length
-          ? h('div', { class: 'stack' }, ...state.audit.map((a) => h('div', { class: 'kv' }, h('span', { class: 'kv__k' }, dmyTime(a.at)), h('span', { class: 'kv__v' }, Status(a.ok ? 'ok' : 'bad', a.ok ? 'bajarildi' : 'rad etildi'), h('span', { class: 'muted small' }, ` ${a.what} · ${a.how}`)))))
+          ? h('div', { class: 'rlist' }, ...state.audit.map((a) => rrow(dmyTime(a.at), Status(a.ok ? 'ok' : 'bad', a.ok ? 'bajarildi' : 'rad etildi'), '', `${a.what} · ${a.how}`)))
           : Empty('Hali urinish boʻlmagan.')),
     ].filter(Boolean))
   }

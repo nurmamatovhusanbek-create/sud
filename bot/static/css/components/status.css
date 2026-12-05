@@ -15,3 +15,6 @@
 
 /* a status on the blue hero: its tinted pill vanished into the blue (green on blue), so it sits on a plain surface pill with its own text colour */
 .hero .status { background: var(--surface); border-color: transparent; }
+
+/* a pill is one word on one line (it wrapped to two rows inside narrow lists) */
+.status { white-space: nowrap; }

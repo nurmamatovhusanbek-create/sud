@@ -362,6 +362,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `doc-preview.tsx` | components/views/doc-editor.tsx |  |
 | `drawer.tsx` | app/page.tsx, components/proto/case-orders.tsx, components/sections/bills.tsx, components/sections/cases.tsx, components/views/settings-view.tsx |  |
 | `letterhead.tsx` | components/views/doc-editor.tsx, components/views/documents-view.tsx, components/views/pretenzia-view.tsx |  |
+| `ofs-parts.tsx` | components/proto/order-filter-search.tsx, components/proto/order-parties.tsx, components/proto/order-schedule.tsx, components/proto/party-judge.tsx |  |
 | `order-filter-search.tsx` | components/views/orders-view.tsx |  |
 | `order-handover.tsx` | components/proto/case-orders.tsx, components/views/orders-view.tsx |  |
 | `order-parties.tsx` | components/views/orders-view.tsx |  |

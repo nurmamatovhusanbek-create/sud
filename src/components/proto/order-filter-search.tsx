@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { OfsLead } from './ofs-parts'
 import { useDismiss } from '@/hooks/use-dismiss'
 import { Loader2, Pause, Play, Search } from 'lucide-react'
 import { SearchSelect } from '@/components/ui-custom/search-select'
@@ -28,7 +29,7 @@ const TYPES: Array<{ key: FilterSearch['courtType']; label: string }> = [
   { key: 'ADMINISTRATIVE', label: 'Maʼmuriy' },
 ]
 const INSTANCES: Array<{ key: string; label: string }> = [
-  { key: '', label: 'Barcha instansiyalar' },
+  { key: '', label: 'Barchasi' },
   { key: 'FIRST', label: 'Birinchi' },
   { key: 'APPEAL', label: 'Apellyatsiya' },
   { key: 'CASSATION', label: 'Kassatsiya' },
@@ -97,13 +98,23 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
     <details ref={card} className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Saytdan filtr boʻyicha olish</summary>
       <div className="ofs-body">
-      <p className="faint ofs-hint">
-        public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, bir yurishda eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. «Pauza» darhol
-        toʻxtatadi, «Davom ettirish» toʻxtagan sahifadan davom etadi (dastur oʻchsa ham joy saqlanadi). Fayllar bu bosqichda yuklanmaydi: yangi qarorlar «Yuklanmagan» boʻlimida chiqadi, fayllarni «Barchasini yuklash» bilan olasiz.
-        Avval ish turini (iqtisodiy, fuqarolik, maʼmuriy) tanlang: sudlar va kategoriyalar roʻyxati shunga qarab oʻzgaradi. «Sud turi» (oliy, shahar va viloyat, tuman) sudlar roʻyxatini toraytiradi; qidirish esa tanlangan sud boʻyicha ketadi.
-      </p>
+      <OfsLead
+        more={
+          <>
+            <p>
+              public.sud.uz dagi filtr bilan bir xil soʻrov: ilova sahifa-sahifa (100 qator, har 10 soniyada bitta sahifa, bir yurishda eng koʻpi {FILTER_MAX_PAGES} sahifa) oʻqib, topilgan qarorlar yozuvini qoʻshadi. «Pauza» darhol toʻxtatadi,
+              «Davom ettirish» toʻxtagan sahifadan davom etadi (dastur oʻchsa ham joy saqlanadi).
+            </p>
+            <p>
+              Avval ish turini (iqtisodiy, fuqarolik, maʼmuriy) tanlang: sudlar va kategoriyalar roʻyxati shunga qarab oʻzgaradi. «Sud turi» (oliy, shahar va viloyat, tuman) sudlar roʻyxatini toraytiradi; qidirish esa tanlangan sud boʻyicha ketadi.
+            </p>
+          </>
+        }
+      >
+        Saytning oʻz filtri bilan bir xil qidiruv: topilgan qarorlar yozuvi qoʻshiladi, fayllar yuklanmaydi (ularni «Barchasini yuklash» bilan olasiz).
+      </OfsLead>
       <div className="ofs-grid">
-        <label className="ofs-field">
+        <label className="ofs-field ofs-short">
           <span className="ofs-l">Ish turi</span>
           <SelectField value={type} onChange={(v) => setType(v as FilterSearch['courtType'])} ariaLabel="Ish turi">
             {TYPES.map((t) => (
@@ -111,7 +122,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             ))}
           </SelectField>
         </label>
-        <label className="ofs-field">
+        <label className="ofs-field ofs-short">
           <span className="ofs-l">Instansiya</span>
           <SelectField value={instance} onChange={setInstance} ariaLabel="Instansiya">
             {INSTANCES.map((i) => (
@@ -169,15 +180,15 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
             )}
           </div>
         )}
-        <label className="ofs-field">
+        <label className="ofs-field ofs-short">
           <span className="ofs-l">Sanadan</span>
           <span className="f-search"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Boshlanish sanasi" /></span>
         </label>
-        <label className="ofs-field">
+        <label className="ofs-field ofs-short">
           <span className="ofs-l">Sanagacha</span>
           <span className="f-search"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Tugash sanasi" /></span>
         </label>
-        <div className="ofs-field">
+        <div className="ofs-field ofs-short">
           <span className="ofs-l">Qoʻshimcha</span>
           <label className="ofs-check">
             <input type="checkbox" checked={movable} onChange={(e) => setMovable(e.target.checked)} /> koʻchar mulk

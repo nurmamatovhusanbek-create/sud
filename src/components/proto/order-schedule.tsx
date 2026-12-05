@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { OfsLead, OfsMore } from './ofs-parts'
 import { useDismiss } from '@/hooks/use-dismiss'
 import { Pause, Play, RotateCcw } from 'lucide-react'
 import { SelectField } from '@/components/ui-custom/select-field'
@@ -36,12 +37,12 @@ export function OrderSchedule() {
     setDirty(true)
   }
   const num = (k: 'perRun' | 'maxRunMinutes' | 'restMinutes', label: string, hint: string) => (
-    <label className="ofs-field">
+    <label className="ofs-field ofs-short">
       <span className="ofs-label">{label}</span>
       <span className="f-search">
         <input type="number" inputMode="numeric" min={SCHEDULE_LIMITS[k][0]} max={SCHEDULE_LIMITS[k][1]} value={draft[k]} onChange={(e) => set(k, Number(e.target.value))} />
       </span>
-      <span className="faint" style={{ fontSize: 11.5 }}>{hint}</span>
+      <span className="faint ofs-fh">{hint}</span>
     </label>
   )
   const save = async (enabled: boolean) => {
@@ -63,11 +64,19 @@ export function OrderSchedule() {
     <details ref={card} className="dw-orders-empty ofs" open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>Avtomatik yuklash jadvali{on && st ? ` · ${PHASE_LABEL[st.phase].toLowerCase()}` : ''}</summary>
       <div className="ofs-body">
-        <p className="faint ofs-hint">
-          Fayllarni toʻxtovsiz emas, <b>yurishlar</b> bilan yuklaydi: bir yurishda koʻpi bilan {draft.perRun} ta qaror ({draft.maxRunMinutes} daqiqadan oshmaydi), keyin {draft.restMinutes} daqiqa dam. Sayt tez-tez soʻrovlarni bloklaydi va
-          captcha rad etgach 30 daqiqa dam oladi, shuning uchun dam kamida 30 daqiqa boʻlsin. Yurish muammo bilan tugasa, keyingi dam ikki barobar uzayadi; 3 ta yomon yurishdan keyin jadval oʻzi toʻxtaydi. Jadval yoqilgan paytda ilova
-          oʻzini oʻchirmaydi (brauzer yopiq boʻlsa ham ishlayveradi); qoʻlda yuklash boshlansa, jadval kutadi.
-        </p>
+        <OfsLead
+          more={
+            <>
+              <p>
+                Sayt tez-tez soʻrovlarni bloklaydi va captcha rad etgach 30 daqiqa dam oladi, shuning uchun dam kamida 30 daqiqa boʻlsin. Yurish muammo bilan tugasa, keyingi dam ikki barobar uzayadi; 3 ta yomon yurishdan keyin jadval oʻzi
+                toʻxtaydi.
+              </p>
+              <p>Jadval yoqilgan paytda ilova oʻzini oʻchirmaydi (brauzer yopiq boʻlsa ham ishlayveradi); qoʻlda yuklash boshlansa, jadval kutadi.</p>
+            </>
+          }
+        >
+          Fayllar toʻxtovsiz emas, <b>yurishlar</b> bilan yuklanadi: bir yurishda koʻpi bilan {draft.perRun} ta qaror ({draft.maxRunMinutes} daqiqadan oshmaydi), keyin {draft.restMinutes} daqiqa dam.
+        </OfsLead>
 
         <div className="ofs-presets" role="group" aria-label="Tayyor sozlamalar">
           {SCHEDULE_PRESETS.map((p) => {
@@ -84,17 +93,17 @@ export function OrderSchedule() {
           {num('perRun', 'Bir yurishda (ta)', 'koʻpi bilan shuncha qaror')}
           {num('maxRunMinutes', 'Yurish davomiyligi (daqiqa)', 'shundan oshsa yurish tugaydi')}
           {num('restMinutes', 'Yurishlar orasida dam (daqiqa)', 'kamida 30 tavsiya')}
-          <label className="ofs-field">
+          <label className="ofs-field ofs-short">
             <span className="ofs-label">Kunlik soat: dan</span>
             <span className="f-search"><input type="time" value={draft.dailyFrom} onChange={(e) => set('dailyFrom', e.target.value)} /></span>
-            <span className="faint" style={{ fontSize: 11.5 }}>boʻsh = istalgan vaqt</span>
+            <span className="faint ofs-fh">boʻsh = istalgan vaqt</span>
           </label>
-          <label className="ofs-field">
+          <label className="ofs-field ofs-short">
             <span className="ofs-label">Kunlik soat: gacha</span>
             <span className="f-search"><input type="time" value={draft.dailyTo} onChange={(e) => set('dailyTo', e.target.value)} /></span>
-            <span className="faint" style={{ fontSize: 11.5 }}>22:00 dan 07:00 gacha: tunda</span>
+            <span className="faint ofs-fh">masalan 22:00 – 07:00: tunda</span>
           </label>
-          <label className="ofs-field">
+          <label className="ofs-field ofs-short">
             <span className="ofs-label">Ish turi</span>
             <SelectField size="tall" value={draft.courtType} ariaLabel="Ish turi" onChange={(v) => set('courtType', v as ScheduleConfig['courtType'])}>
               {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -108,12 +117,13 @@ export function OrderSchedule() {
           </label>
         </div>
 
-        <label className="faint ofs-hint" style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+        <label className="ofs-set ofs-set--check">
+          <span className="ofs-set-l">Ilova ochilganda ham oʻzi davom etsin</span>
           <input type="checkbox" checked={draft.resumeOnLaunch} onChange={(e) => set('resumeOnLaunch', e.target.checked)} />
-          Ilova ochilganda ham oʻzi davom etsin (belgilanmasa, ilova ochilgach jadval «Hozir boshlash» bosilguncha kutadi)
         </label>
+        <OfsMore>Belgilanmasa, ilova ochilgach jadval «Hozir boshlash» bosilguncha kutadi.</OfsMore>
 
-        <div className="faint ofs-hint">
+        <div className="ofs-result ofs-estimate">
           Taxmin ({'≈'}{SECONDS_PER_ORDER} soniya har bir qaror uchun): bir yurish {'≈'}{est.runMinutes} daqiqa ({est.perRunReal} ta), sutkasiga {'≈'}{est.perDay} ta
           {st?.pending ? ` · yuklanmagan ${st.pending} ta ≈ ${est.runs} yurish, ${hours(est.totalHours)}` : ''}.
         </div>

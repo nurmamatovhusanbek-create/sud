@@ -70,3 +70,14 @@ button.notice { cursor: pointer; }
   .pager__size { padding: 0 var(--space-6) 0 var(--space-2); }
 }
 
+
+/* a phone (360 = Galaxy S22): a row keeps its case number whole on ONE line (it broke «2-1004-» / «2503/8020» beside the time pill) and its small lines stop at two; the row gives up a little padding and the icon a few pixels to make the room */
+@media (max-width: 400px) {
+  .row { padding-left: var(--space-3); padding-right: var(--space-3); gap: var(--space-2); }
+  .row__icon { width: 36px; height: 36px; }
+  .row__title:not(.row__title--plain) { font-size: var(--text-sm); letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row__sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* a row with a tag (the time of a hearing) needs no chevron: the whole row is the button; its room goes to the text */
+  .tag + .row__chev { display: none; }
+  .row > .tag { padding-left: var(--space-2); padding-right: var(--space-2); }
+}
