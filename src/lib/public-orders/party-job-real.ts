@@ -1,6 +1,6 @@
 import 'server-only'
 import { distinctiveName, samePartyName } from '@/core/classify'
-import { brandTerm, courtOfOrder, matchBrand, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, planOf, searchTerms, type NameMatch, type PartiesPlan, type PartyInput, type ResolvedParty } from '@/core/order-parties'
+import { brandTerm, courtOfOrder, matchBrand, matchHead, matchOrginfo, partiesOfDetail, PARTY_ABSENT_RETRY_MS, PARTY_ERROR_RETRY_MS, PARTY_NAME_RETRY_MS, planOf, searchTerms, type NameMatch, type PartiesPlan, type PartyInput, type ResolvedParty } from '@/core/order-parties'
 import { getDb } from '../db'
 import { companyNameOf } from '../db-buckets'
 import { readDetail, writeDetail } from '../case-store'
@@ -33,6 +33,9 @@ function knownCompanies(): Array<{ tin: string; name: string }> {
   g.__sudPartyKnown = { at: Date.now(), list }
   return list
 }
+
+/** searches asked for one name at most */
+const MAX_SEARCHES = 3
 
 const fromAnswer = (a: { tin: string; conf: string; orgName: string; candidates: string }): NameMatch =>
   a.tin && (a.conf === 'exact' || a.conf === 'partial' || a.conf === 'brand' || a.conf === 'liquidated' || a.conf === 'manual') ? { kind: 'found', tin: a.tin, conf: a.conf, orgName: a.orgName } : a.conf === 'ambiguous' ? { kind: 'ambiguous', candidates: a.candidates ? a.candidates.split('\n') : [] } : { kind: 'none' }
@@ -103,17 +106,17 @@ async function lookupName(name: string, direct: boolean): Promise<LookupResult> 
   try {
     let match: NameMatch = { kind: 'none' }
     let found = false // some search returned companies (none had this name)
-    const terms = searchTerms(name)
+    // the queries run from the most exact (the name up to its legal form) to the broadest (the quoted name alone), like a person narrowing the search by hand: the next is tried while nothing matched,
+    // and stops at the first answer (a company, or several that cannot be told apart). At most three searches a name, so a name orginfo does not know costs little.
+    const terms = searchTerms(name).slice(0, MAX_SEARCHES)
     for (const [i, term] of terms.entries()) {
       if (i > 0) await new Promise((r) => setTimeout(r, 2_000))
       const hits = (await searchOrganizations(term, { direct })).map((h) => ({ name: h.name, tin: h.tin, active: h.active }))
       match = matchOrginfo(name, hits)
-      // another query is tried only when orginfo found NOTHING at all (or a full page without the company): it searches script-insensitively, so when it answered with companies and none had this name, a second spelling gets the same list
-      // …except a FULL page (ten: cut off) with no match: the right company may be past the cut, and the next, more specific query (the form kept) lists it
-      if (hits.length > 0) {
-        found = true
-        if (!(hits.length >= 10 && match.kind === 'none')) break
-      }
+      // a BRANCH is its head office's company: the search for the quoted name lists the head among the branches
+      if (match.kind === 'none') match = matchHead(name, hits)
+      if (hits.length > 0) found = true
+      if (match.kind !== 'none') break
     }
     // nothing at all for the full name (and for its other spelling): the brand word alone, decided only by `matchBrand` (one working company, never a branch)
     const brand = match.kind === 'none' && !found ? brandTerm(name) : null

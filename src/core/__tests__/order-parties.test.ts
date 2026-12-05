@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { brandTerm, classifyParty, clampLanes, estimateSeconds, matchBrand, coreName, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, summarizeWhy, whyUnconfirmed, type PartyGroup, type PartyInput } from '../order-parties'
+import { brandTerm, classifyParty, dropDescriptor, legalFormOf, matchHead, clampLanes, estimateSeconds, matchBrand, coreName, matchOrginfo, partiesOfDetail, partyLine, planOf, searchTerms, SECONDS_PER_CASE_PAGE, SECONDS_PER_ORGINFO_NAME, splitParties, summarizeWhy, whyUnconfirmed, type PartyGroup, type PartyInput } from '../order-parties'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 const detail = (g: Record<string, string>): FullCaseData => ({ general: { plaintiff: '', plaintiffTin: '', defendant: '', defendantTin: '', thirdParty: '', ...g } as never, firstInstance: null, appellate: null, cassation: null, inspection: null })
@@ -280,9 +280,9 @@ describe('the names the owner tried by hand on orginfo (Dec 2026)', () => {
   const STATE = '"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DAVLAT MUASSASASI'
   const LONG = '"DAVLAT AKTIVLARINI BOSHQARISH AGENLIGI HUZURIDAGI DAVLAT MULKI OBYEKTLARIDAN SAMARALI FOYDALANISH MARKAZINING TOSHKENT SHAHAR HUDUDIY BOSHQARMASI" DAVLAT MUASSASASI'
 
-  test('the search leaves out «XORIJIY KORXONA», «DAVLAT MUASSASASI» and «DM»; the form is kept only in a LATER search, for a name that found nothing', () => {
-    // «all words» and the full court name found nothing; without the kind-of-body words, with the main legal form kept, orginfo answered
-    expect(searchTerms(ASK)).toEqual(['ASKLEPIY', 'ASKLEPIY MAS\'ULIYATI CHEKLANGAN JAMIYAT'])
+  test('the search leaves out «XORIJIY KORXONA», «DAVLAT MUASSASASI» and «DM»; a name with a long legal form is asked WITH that form first (few companies), then without it', () => {
+    // «all words» and the full court name found nothing; without the kind-of-body words, with the main legal form kept, orginfo answered (then the brand alone, for the case the form hides it)
+    expect(searchTerms(ASK)).toEqual(['ASKLEPIY MAS\'ULIYATI CHEKLANGAN JAMIYAT', 'ASKLEPIY'])
     expect(searchTerms(STATE)).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
     expect(searchTerms('"TOSHKENT SHAHAR SOLIQ BOSHQARMASI" DM')).toEqual(['TOSHKENT SHAHAR SOLIQ BOSHQARMASI'])
     expect(searchTerms('"MIROBOD TUMAN SOLIQ INSPEKSIYASI" ДМ')[0]).toBe('MIROBOD TUMAN SOLIQ INSPEKSIYASI')
@@ -344,5 +344,72 @@ describe('the apostrophe is part of the word (Dec 2026)', () => {
     const hits = [{ name: '"O\'ZBEKISTON" mas\'uliyati cheklangan jamiyati', tin: '300000001' }]
     expect(matchOrginfo('"ÖZBEKISTON" MCHJ', hits)).toMatchObject({ kind: 'found', tin: '300000001', conf: 'exact' })
     expect(coreName('ÖZBEKISTON')).toBe(coreName("O'ZBEKISTON"))
+  })
+})
+
+describe('the names the operator showed from orginfo (Dec 2026): how a person narrows the search by hand', () => {
+  const hit = (name: string, tin: string, active = true) => ({ name, tin, active })
+
+  test('a descriptor after the legal form is not part of the name: «… AKSIYADORLIK JAMIYATI SUG\'URTA TASHKILOTI» is «… aksiyadorlik jamiyati»', () => {
+    for (const [court, reg, tin] of [
+      ['"IMPEX-INSURANCE" AKSIYADORLIK JAMIYATI SUG\'URTA TASHKILOTI', '"IMPEX-INSURANCE" aksiyadorlik jamiyati', '308446198'],
+      ['"GLOBAL INSURANCE GROUP" AKSIYADORLIK JAMIYATI SUG\'URTA TASHKILOTI', '"GLOBAL INSURANCE GROUP" aksiyadorlik jamiyati', '206957112'],
+    ] as const) {
+      // the first search is the name up to its form, the form kept: the register lists almost nobody else
+      expect(searchTerms(court)[0]).toBe(court.replace(/"/g, '').replace(/ SUG'URTA TASHKILOTI$/, ''))
+      expect(matchOrginfo(court, [hit(reg, tin)])).toMatchObject({ kind: 'found', tin, conf: 'exact' })
+    }
+    // a branch word after the form is another body: it is NOT dropped
+    expect(dropDescriptor('"ABC" AKSIYADORLIK JAMIYATI TOSHKENT FILIALI')).toBe('"ABC" AKSIYADORLIK JAMIYATI TOSHKENT FILIALI')
+    // a name that BEGINS with the form keeps its brand after it
+    expect(dropDescriptor('AKSIYADORLIK JAMIYATI «UZBEKNEFTEGAZ»')).toBe('AKSIYADORLIK JAMIYATI «UZBEKNEFTEGAZ»')
+  })
+
+  test('Cyrillic look-alike letters inside a Latin word are the Latin letters', () => {
+    const court = '\u0412iznesni Riv\u043ejlantirish B\u0430nki ATB'
+    expect(searchTerms(court).every((t) => !/[\u0400-\u04ff]/.test(t))).toBe(true)
+    expect(matchOrginfo(court, [hit('"Biznesni rivojlantirish banki" aksiyadorlik tijorat banki', '206916313')])).toMatchObject({ kind: 'found', tin: '206916313' })
+    // a word that is really Cyrillic stays Cyrillic
+    expect(searchTerms('ПРОКАБ МЧЖ')[0]).toBe('ПРОКАБ')
+  })
+
+  test('several companies with the name: the one with the court\'s legal form is it', () => {
+    const court = '"DAR LYUKS" MAS\'ULIYATI CHEKLANGAN JAMIYAT'
+    const hits = [hit('"DAR LYUKS" mas`uliyati cheklangan jamiyati', '304041334'), hit('DAR LYUKS xususiy korxonasi', '200000111'), hit('"DAR LYUKS" aksiyadorlik jamiyati', '200000222')]
+    expect(legalFormOf(court)).toBe('mchj')
+    expect(matchOrginfo(court, hits)).toMatchObject({ kind: 'found', tin: '304041334' })
+    // two with the SAME form still cannot be told apart
+    expect(matchOrginfo(court, [...hits, hit('"DAR LYUKS" mas`uliyati cheklangan jamiyati', '304041999')]).kind).toBe('ambiguous')
+    // without a form in the court's name the old rule stands: several → none chosen
+    expect(matchOrginfo('"DAR LYUKS"', hits).kind).toBe('ambiguous')
+  })
+
+  test('«GARANT BANK»AKSIYADORLIK JAMIYATI (no space after the quote): asked with its form first', () => {
+    const court = '"GARANT BANK"AKSIYADORLIK JAMIYATI'
+    expect(searchTerms(court)[0]).toBe('GARANT BANK AKSIYADORLIK JAMIYATI')
+    expect(matchOrginfo(court, [hit('"Garant bank" aksiyadorlik jamiyati', '201053901')])).toMatchObject({ kind: 'found', tin: '201053901', conf: 'exact' })
+  })
+
+  test('the register writes «inspektsiyasi», the court «inspeksiyasi»', () => {
+    expect(matchOrginfo('Namangan shahar davlat soliq inspeksiyasi', [hit('Namangan shahar davlat soliq inspektsiyasi', '200056541')])).toMatchObject({ kind: 'found', tin: '200056541', conf: 'exact' })
+    expect(coreName('Federatsiya')).toBe(coreName('Federasiya'))
+  })
+
+  test('a bank BRANCH is its head office: the quoted name alone lists the head among the branches', () => {
+    const court = 'ЧЭКИ "INVEST FINANCE BANK" АТБ СЕРГЕЛИ ФИЛИАЛИ'
+    const hits = [
+      hit('"Invest Finance Bank" aksiyadorlik jamiyati', '206942764'),
+      hit('"INVEST FINANCE BANK" ATB Farg\'ona viloyat filiali kasaba uyushma qo\'mitasi', '207232089'),
+      hit('"Invest Finance Bank" ATB Sergeli filiali', '207000001'),
+    ]
+    expect(searchTerms(court).some((t) => t === 'INVEST FINANCE BANK')).toBe(true)
+    expect(matchOrginfo(court, hits).kind).toBe('none') // the full name matches nobody
+    expect(matchHead(court, hits)).toMatchObject({ kind: 'found', tin: '206942764', conf: 'brand' })
+    // not a branch name: never taken for the head
+    expect(matchHead('"INVEST FINANCE BANK" ATB', hits).kind).toBe('none')
+    // two heads cannot be told apart
+    expect(matchHead(court, [...hits, hit('"INVEST FINANCE BANK" aksiyadorlik jamiyati', '206000000')]).kind).toBe('ambiguous')
+    // a liquidated head is not taken
+    expect(matchHead(court, [hit('"Invest Finance Bank" aksiyadorlik jamiyati', '206942764', false)]).kind).toBe('none')
   })
 })

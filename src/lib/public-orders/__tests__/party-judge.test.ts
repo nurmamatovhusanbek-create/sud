@@ -30,7 +30,7 @@ describe('the person as judge', () => {
     const l = listUnresolved({})
     expect(l.total).toBe(2)
     expect(l.rows.map((r) => [r.name, r.parties, r.cases])).toEqual([[big, 5, 5], ['TWO MCHJ', 1, 1]])
-    expect(l.rows[0]!.queries[0]).toBe('ASKLEPIY') // what the app types into orginfo
+    expect(l.rows[0]!.queries[0]).toBe("ASKLEPIY MAS'ULIYATI CHEKLANGAN JAMIYAT") // what the app types into orginfo
     expect(l.rows[1]!.candidates).toEqual(['300000001 TWO MCHJ', '300000002 TWO-2 MCHJ'])
     expect(listUnresolved({ q: 'two' }).rows.map((r) => r.name)).toEqual(['TWO MCHJ'])
     expect(listUnresolved({ q: 'nobody' }).total).toBe(0)

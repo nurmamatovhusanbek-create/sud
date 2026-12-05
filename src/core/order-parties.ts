@@ -8,7 +8,7 @@
  */
 import { distinctiveName, LEGAL_FORM, partyTokens, samePartyName } from './classify'
 import { toOldLatin } from './uz-alphabet'
-import { uzCyrToLat } from './translit'
+import { foldLookalikes, uzCyrToLat } from './translit'
 import type { FullCaseData } from '@/lib/court-case-types'
 
 export type PartyRoleKey = 'plaintiff' | 'defendant' | 'third'
@@ -146,7 +146,7 @@ export function latinQuery(src: string): string {
 export function searchTerms(name: string): string[] {
   // every apostrophe variant (ʻ ʼ ’ ‘ ` ´) is the plain «'»: orginfo reads «O'zbekiston» as the words «o» and «zbekiston», and the same name with the apostrophe REMOVED («ozbekiston») is another word that
   // lists other companies. The 2026 letters (Ö Ğ Ş Ç) are written back in the old alphabet the register uses.
-  const src = toOldLatin(name).replace(/[ʻʼ’‘`´]/g, "'")
+  const src = toOldLatin(foldLookalikes(name)).replace(/[ʻʼ’‘`´]/g, "'")
   const plain = src.replace(/["«»“”„]/g, ' ').replace(NOISE_PHRASES, ' ')
   const noAbbr = plain.replace(/(?<![\p{L}\p{N}])(mchj|aj|ooo|oao|xk|uk|fx|yatt|мчж|аж|ооо|оао|хк|ук)(?![\p{L}\p{N}])/giu, ' ')
   const own = noAbbr
@@ -155,13 +155,60 @@ export function searchTerms(name: string): string[] {
     .trim()
   const fold = latinQuery(src)
   const withForm = noAbbr.replace(/\s+/g, ' ').trim() // only differs from `own` when the court wrote the long form out («… MAS`ULIYATI CHEKLANGAN JAMIYAT»)
+  // the name UP TO its long legal form, the form kept, what the court adds after it left off («"IMPEX-INSURANCE" AKSIYADORLIK JAMIYATI SUG'URTA TASHKILOTI» is «"Impex-Insurance" aksiyadorlik jamiyati» in
+  // the register); with the form kept the register lists very few companies, so this is asked FIRST when the name has one
+  const formEnd = formEndOf(withForm)
+  const head = formEnd > 0 ? withForm.slice(0, formEnd).trim() : ''
+  const upToForm = head.replace(/[^\p{L}\p{N}]/gu, '').length >= 6 ? head : ''
+  // the quoted part is the company's own name; a branch or a prefix («ЧЭКИ "INVEST FINANCE BANK" АТБ СЕРГЕЛИ ФИЛИАЛИ») hides it from the search, the quoted words alone find its head office
+  const quoted = quotedOf(src)
   // a further search only when it says something new: for a Latin name the skeleton is the same words (case and punctuation only), and asking orginfo twice for the same thing is a wasted request
   const canon = (t: string): string => t.toLowerCase().replace(/'/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
   const out: string[] = []
-  for (const t of [own, fold, withForm]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
+  for (const t of [upToForm, own, fold, quoted, withForm]) if (t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 && !out.some((o) => canon(o) === canon(t))) out.push(t)
   return out
 }
 
+
+/** a long legal form as the court writes it (the abbreviations MChJ / AJ… are not here: the register spells the form out) */
+const FORM_PHRASE = /(mas'?uliyati\s+cheklangan\s+jamiyat\w*|aksiyadorlik\s+jamiyat\w*|aktsiyadorlik\s+jamiyat\w*|aksiyadorlik\s+tijorat\s+bank\w*|масъулияти\s+чекланган\s+жамият\w*|акциядорлик\s+жамият\w*)/iu
+
+/** where the long legal form ENDS in this text, 0 when there is none, or when nothing of the name comes before it («AKSIYADORLIK JAMIYATI «UZBEKNEFTEGAZ»»: the brand follows the form) */
+function formEndOf(text: string): number {
+  const m = FORM_PHRASE.exec(text)
+  if (!m || text.slice(0, m.index).replace(/[^\p{L}\p{N}]/gu, '').length < 6) return 0
+  return m.index + m[0].length
+}
+
+/** the first quoted part of a name (the company's own name), at least six letters, apostrophes plain; '' when there is none */
+export function quotedOf(text: string): string {
+  const m = /["«“„]([^"»”“]{3,80})["»”“]/.exec(text)
+  const q = (m?.[1] ?? '').replace(/[ʻʼ’‘`´]/g, "'").replace(/\s+/g, ' ').trim()
+  return q.replace(/[^\p{L}\p{N}]/gu, '').length >= 6 ? q : ''
+}
+
+/**
+ * The name without the descriptor the court adds AFTER its legal form («… AKSIYADORLIK JAMIYATI SUG'URTA TASHKILOTI»: the register has only «… aksiyadorlik jamiyati»). A tail that names a branch
+ * («… FILIALI») is kept: that is another body, decided on its own.
+ */
+export function dropDescriptor(name: string): string {
+  const src = toOldLatin(foldLookalikes(name)).replace(/[ʻʼ’‘`´]/g, "'")
+  const end = formEndOf(src)
+  if (!end) return name
+  const tail = src.slice(end).trim()
+  return !tail || BRANCHY.test(lat(tail)) ? name : src.slice(0, end)
+}
+
+/** the kind of company the form says: «mchj» (limited liability), «aj» (joint-stock, a bank «ATB» too), «xk» (private), «qk» (joint venture), «uk» (unitary); '' when the name says none */
+export function legalFormOf(s: string): string {
+  const t = lat(toOldLatin(foldLookalikes(s || '')))
+  if (/mas'?uliyati\s+cheklangan|(^|[^a-z])(mchj|ooo)([^a-z]|$)/.test(t)) return 'mchj'
+  if (/aksiyadorlik|aktsiyadorlik|tijorat\s+bank|(^|[^a-z])(aj|oao|ao|atb)([^a-z]|$)/.test(t)) return 'aj'
+  if (/qo'?shma\s+korxona|(^|[^a-z])qk([^a-z]|$)/.test(t)) return 'qk'
+  if (/xususiy\s+korxona|(^|[^a-z])xk([^a-z]|$)/.test(t)) return 'xk'
+  if (/unitar|(^|[^a-z])uk([^a-z]|$)/.test(t)) return 'uk'
+  return ''
+}
 
 export type NameMatch =
   | { kind: 'found'; tin: string; conf: 'exact' | 'partial' | 'brand' | 'liquidated' | 'manual'; orgName: string }
@@ -182,6 +229,8 @@ export interface OrgHit {
  */
 export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const valid = hits.filter((h) => isTin(h.tin))
+  const full = name
+  name = dropDescriptor(name)
   const want = coreName(name)
   // the same distinctive name is the same company even when it is short (samePartyName refuses a one-syllable skeleton on purpose: «os» would match anything)
   const exact = want.length >= 3 ? valid.filter((h) => coreName(h.name) === want) : []
@@ -197,7 +246,13 @@ export function matchOrginfo(name: string, hits: readonly OrgHit[]): NameMatch {
   const tier = (list: OrgHit[], conf: 'exact' | 'partial' | 'liquidated'): NameMatch | null => {
     if (!list.length) return null
     const tins = [...new Set(list.map((h) => h.tin))]
-    return tins.length === 1 ? { kind: 'found', tin: tins[0]!, conf, orgName: list[0]!.name } : { kind: 'ambiguous', candidates: list.slice(0, 5).map(label) }
+    if (tins.length === 1) return { kind: 'found', tin: tins[0]!, conf, orgName: list[0]!.name }
+    // several companies with the same words: the one with the court's LEGAL FORM is the company («"DAR LYUKS" MAS'ULIYATI CHEKLANGAN JAMIYAT» is the MChJ, not a «DAR LYUKS» private enterprise or joint-stock company)
+    const form = legalFormOf(full)
+    const sameForm = form ? list.filter((h) => legalFormOf(h.name) === form) : []
+    const formTins = [...new Set(sameForm.map((h) => h.tin))]
+    if (formTins.length === 1) return { kind: 'found', tin: formTins[0]!, conf, orgName: sameForm[0]!.name }
+    return { kind: 'ambiguous', candidates: list.slice(0, 5).map(label) }
   }
   const alive = (list: OrgHit[]) => list.filter((h) => h.active !== false)
   const dead = (list: OrgHit[]) => list.filter((h) => h.active === false)
@@ -244,6 +299,22 @@ export function matchBrand(name: string, hits: readonly OrgHit[]): NameMatch {
   const tins = [...new Set(alive.map((h) => h.tin))]
   if (tins.length === 1) return { kind: 'found', tin: tins[0]!, conf: 'brand', orgName: alive[0]!.name }
   return tins.length ? { kind: 'ambiguous', candidates: alive.slice(0, 5).map((h) => `${h.tin} ${h.name}`.slice(0, 90)) } : { kind: 'none' }
+}
+
+/**
+ * A BRANCH of a bank or company acts under its head office: for «ЧЭКИ "INVEST FINANCE BANK" АТБ СЕРГЕЛИ ФИЛИАЛИ» the register lists no such branch, but the search for the quoted name lists the
+ * head «"Invest Finance Bank" aksiyadorlik jamiyati» (and its other branches, which are not it). ONE working company whose own name is exactly the quoted one, and that is not itself a branch,
+ * is the answer, with `brand` (weak: the court named a branch, the STIR is its head office's).
+ */
+export function matchHead(name: string, hits: readonly OrgHit[]): NameMatch {
+  const q = quotedOf(toOldLatin(foldLookalikes(name)))
+  if (!q || !BRANCHY.test(lat(toOldLatin(foldLookalikes(name))))) return { kind: 'none' }
+  const want = coreName(q)
+  if (want.replace(/\s/g, '').length < 6) return { kind: 'none' }
+  const heads = hits.filter((h) => isTin(h.tin) && h.active !== false && !BRANCHY.test(lat(h.name)) && coreName(h.name) === want)
+  const tins = [...new Set(heads.map((h) => h.tin))]
+  if (tins.length === 1) return { kind: 'found', tin: tins[0]!, conf: 'brand', orgName: heads[0]!.name }
+  return tins.length ? { kind: 'ambiguous', candidates: heads.slice(0, 5).map((h) => `${h.tin} ${h.name}`.slice(0, 90)) } : { kind: 'none' }
 }
 
 /** how many seconds between two case pages, and between two orginfo searches (the sites are not asked in bursts) */

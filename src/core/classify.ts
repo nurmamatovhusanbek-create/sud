@@ -75,14 +75,19 @@ export function nameMatches(companyNorm: string, partyNorm: string): boolean {
 // assignRoles() LEARNS that name from the list (script- and spelling-insensitive), uses the known company names
 // only as a tie-break / fallback, and trusts a TIN inside the party text over everything.
 
-export const LEGAL_FORM = /^(mchj|aj|ooo|oao|ao|xk|uk|fx|yatt|ok|mas\w*uliyat\w*|cheklangan|jamiyat\w*|ak?t?s\w*(?:dor|ioner)\w*|xususiy|korxona\w*|qoshma|kooperativ\w*)$/
+export const LEGAL_FORM = /^(mchj|aj|atb|ooo|oao|ao|xk|uk|fx|yatt|ok|mas\w*uliyat\w*|cheklangan|jamiyat\w*|ak?t?s\w*(?:dor|ioner)\w*|xususiy|korxona\w*|qoshma|kooperativ\w*)$/
 
 /** The part of a party name that tells companies apart: lowercase Latin, no quotes, no legal-form words. */
 export function distinctiveName(s: string): string {
   // a name written in the 2026 alphabet («ÖZBEKISTON») is read in the old one («Oʻzbekiston»): the new letters would otherwise fall out of the words
   return uzCyrToLat(toOldLatin(s || ''))
     .toLowerCase()
-    .replace(/["«»“”„'’‘`ʻʼ]/g, '')
+    // a quote is a word boundary («"GARANT BANK"AKSIYADORLIK» is two words), an apostrophe is not («o'zbekiston» is one)
+    .replace(/["«»“”„]/g, ' ')
+    .replace(/['’‘`ʻʼ]/g, '')
+    // the register writes «inspektsiya», the court «inspeksiya» (and «federatsiya» / «federasiya»): -tsiya is -siya
+    .replace(/kts(?=iy)/g, 'ks')
+    .replace(/ts(?=iy)/g, 's')
     .split(/[^a-z0-9]+/)
     .filter((w) => w && !LEGAL_FORM.test(w))
     .join(' ')

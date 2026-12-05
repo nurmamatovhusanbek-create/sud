@@ -14,9 +14,18 @@ import { toOldLatin } from './uz-alphabet'
 
 const CYR = /[Ѐ-ӿ]/
 
+/**
+ * Cyrillic letters that LOOK like Latin ones. A court's text sometimes mixes the two scripts inside one word («Вiznesni Rivоjlantirish Bаnki»: the В, о and а are Cyrillic): transliterating
+ * those letters as Cyrillic gives «Viznesni Rivojlantirish Bannki» nonsense. In a word that already has Latin letters the look-alikes are the Latin ones; a purely Cyrillic word is untouched.
+ */
+const LOOKALIKE: Record<string, string> = { А: 'A', В: 'B', С: 'C', Е: 'E', Н: 'H', К: 'K', М: 'M', О: 'O', Р: 'P', Т: 'T', Х: 'X', У: 'Y', І: 'I', а: 'a', с: 'c', е: 'e', о: 'o', р: 'p', х: 'x', у: 'y', і: 'i' }
+export function foldLookalikes(text: string): string {
+  return text.replace(/[\p{L}]+/gu, (w) => (/[A-Za-z]/.test(w) && CYR.test(w) ? w.replace(/[Ѐ-ӿ]/g, (c) => LOOKALIKE[c] ?? c) : w))
+}
+
 export function uzCyrToLat(text: string): string {
   if (!CYR.test(text)) return text
-  return transliterate(text).replace(/\bMCHJ\b/g, 'MChJ') // the legal form is written «MChJ», not «MCHJ»
+  return transliterate(foldLookalikes(text)).replace(/\bMCHJ\b/g, 'MChJ') // the legal form is written «MChJ», not «MCHJ»
 }
 
 function transliterate(text: string): string {
