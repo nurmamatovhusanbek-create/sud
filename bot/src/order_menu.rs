@@ -139,11 +139,11 @@ pub fn screen(all: &[Order], p: &Pick) -> (String, Value) {
 
 /// send (`edit` = None) or redraw (the message the button was on) the screen for this pick
 pub async fn show(sh: &Arc<Shared>, chat: i64, edit: Option<i64>, p: Pick) {
-    let all = match sh.orders_all().await {
+    let d = match sh.derived().await {
         Ok(v) => v,
         Err(e) => return sh.outbox.send(chat, &e.message(), None).await,
     };
-    let (text, kb) = screen(&all, &p);
+    let (text, kb) = screen(&d.orders, &p);
     match edit {
         Some(id) => sh.outbox.edit_html(chat, id, &text, Some(kb)).await,
         None => sh.outbox.send_html(chat, &text, Some(kb)).await,

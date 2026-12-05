@@ -77,7 +77,8 @@ impl Shared {
         out
     }
 
-    pub async fn company(&self, tin: &str) -> Option<Company> {
+    /// the company as the backup describes it, read from the manifest (one scan of its buckets): what `derived` is built from. Screens use `company`, which is a lookup.
+    pub(crate) async fn company_raw(&self, tin: &str) -> Option<Company> {
         let name = self.name_of(tin).await;
         let s = self.st.read().await;
         let m = s.manifest.as_ref()?;
@@ -115,15 +116,89 @@ impl Shared {
         Some(Company { tin: tin.to_string(), name, bills, found, listed, years, bill_years, first_at: d.map(|d| d.first_at).unwrap_or(0), refreshed_at: d.map(|d| d.refreshed_at).unwrap_or(0) })
     }
 
+    /// the company, when the backup holds it (a lookup in what was built for this backup)
+    pub async fn company(&self, tin: &str) -> Option<Company> {
+        self.derived().await.ok()?.company(tin).cloned()
+    }
+
+    /// every company the backup holds, the busiest first (built once per backup)
     pub async fn companies(&self) -> Vec<Company> {
-        let mut out = Vec::new();
-        for t in self.tins().await {
-            if let Some(c) = self.company(&t).await {
-                out.push(c);
+        self.derived().await.map(|d| d.companies.clone()).unwrap_or_default()
+    }
+
+    /// Everything the screens are answered from, built once per backup (`derived.rs`): the first call after a new backup waits for the build (the sync loop does it right after reading the
+    /// backup, so a person normally never does), the rest are a lookup. One build at a time.
+    pub async fn derived(&self) -> AppResult<std::sync::Arc<crate::derived::Derived>> {
+        let gen = self.st.read().await.manifest.as_ref().map(|m| m.id.clone());
+        let Some(gen) = gen else { return Err(AppError::Upstream("Zaxira hali yuklanmagan".into())) };
+        let mut slot = self.derived.lock().await;
+        if let Some(d) = slot.as_ref() {
+            // the same backup; one that could not be read completely is tried again after a minute (not at every request)
+            if d.gen == gen && (d.complete || d.built.elapsed() < std::time::Duration::from_secs(60)) {
+                return Ok(d.clone());
             }
         }
-        out.sort_by(|a, b| (b.bills + b.found + b.listed).cmp(&(a.bills + a.found + a.listed)));
-        out
+        let built = std::sync::Arc::new(self.build_derived(gen).await?);
+        *slot = Some(built.clone());
+        Ok(built)
+    }
+
+    async fn build_derived(&self, gen: String) -> AppResult<crate::derived::Derived> {
+        let started = std::time::Instant::now();
+        let mut companies = Vec::new();
+        for t in self.tins().await {
+            if let Some(c) = self.company_raw(&t).await {
+                companies.push(c);
+            }
+        }
+        companies.sort_by(|a, b| (b.bills + b.found + b.listed).cmp(&(a.bills + a.found + a.listed)).then(a.tin.cmp(&b.tin)));
+        // every found order of the backup with its case's parties filled in
+        let mut names: Vec<String> = { self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.starts_with("orders:")).map(|b| b.name.clone()).collect()).unwrap_or_default() };
+        names.sort_by(|a, b| b.cmp(a));
+        // a bucket that cannot be read (Telegram unreachable) leaves its part empty and marks the build incomplete: the other screens keep answering
+        let mut complete = true;
+        let mut all = Vec::new();
+        for n in names {
+            match self.bucket_text(&n).await {
+                Ok(Some(t)) => all.extend(orders::parse(&t)),
+                Ok(None) => {}
+                Err(e) => {
+                    complete = false;
+                    eprintln!("[bot] {n} oʻqilmadi: {e}");
+                }
+            }
+        }
+        let all = self.with_parties(all, None).await;
+        let hearings = match self.read_hearings().await {
+            Ok(h) => h,
+            Err(e) => {
+                complete = false;
+                eprintln!("[bot] majlislar oʻqilmadi: {}", e.message());
+                Vec::new()
+            }
+        };
+        // the build only reads the locator (no waiting inside), so the read lock is held for its few milliseconds
+        let mut d = {
+            let s = self.st.read().await;
+            crate::derived::Derived::build(gen, all, companies, hearings, &|tin, f| {
+                if let Some(sh) = s.index.shard(tin) {
+                    for c in &sh.cases {
+                        f(&c.key);
+                    }
+                }
+            })
+        };
+        d.complete = complete;
+        // the orders and parties are now held in `d`, parsed: their texts need not stay in the cache (they were the biggest part of it)
+        {
+            let ids: Vec<String> = self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.starts_with("orders:") || b.name.starts_with("parties:") || b.name.starts_with("hearings:")).map(|b| b.id.clone()).collect()).unwrap_or_default();
+            let mut c = self.cache.lock().unwrap();
+            for id in ids {
+                c.remove(&id);
+            }
+        }
+        println!("[bot] ekranlar uchun maʼlumot tayyor: {} qaror, {} kompaniya, {} tomon-kompaniya ({} ms)", d.orders.len(), d.companies.len(), d.party_companies.len(), started.elapsed().as_millis());
+        Ok(d)
     }
 
     /// the «Kuzatuvda» list: the backup's companies plus the ones the app has on its «Telegram orqali kuzatilayotgan» list that it has not scraped yet (no data in the backup: they show with zeros
@@ -151,58 +226,43 @@ impl Shared {
     /// The dashboard of a company: its numbers, its cases per court type and per registration year, and its bills per year.
     pub async fn overview(&self, tin: &str) -> AppResult<Overview> {
         let Some(company) = self.company(tin).await else { return self.party_overview(tin).await };
-        let cases = { self.st.read().await.index.shard_cases(tin) };
-        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
-        let mut per_year: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
-        for (_, court, yy) in &cases {
-            *courts.entry(court.clone()).or_default() += 1;
-            per_year.entry(2000 + yy).or_default().0 += 1;
-        }
-        {
+        // the court and year counts were made when the company's part of the locator was read; the bills per year are in the company
+        let (n_cases, courts, mut per_year) = {
             let s = self.st.read().await;
-            if let Some(m) = &s.manifest {
-                for b in &m.buckets {
-                    let p: Vec<&str> = b.name.split(':').collect();
-                    if p.first() == Some(&"bills") && p.get(1) == Some(&tin) {
-                        if let Some(y) = p.get(2).and_then(|y| y.parse::<u32>().ok()) {
-                            per_year.entry(y).or_default().1 += b.rows;
-                        }
-                    }
-                }
+            match s.index.shard(tin) {
+                Some(sh) => (sh.cases.len(), sh.courts.iter().map(|(k, n)| (k.to_string(), *n)).collect::<BTreeMap<String, usize>>(), sh.years.iter().map(|(yy, n)| (2000 + yy, (*n, 0usize))).collect::<BTreeMap<u32, (usize, usize)>>()),
+                None => (0, BTreeMap::new(), BTreeMap::new()),
             }
+        };
+        for b in &company.bill_years {
+            per_year.entry(b.year).or_default().1 += b.bills;
         }
         let by_year = per_year.into_iter().filter(|(y, _)| *y >= 2000).map(|(year, (cases, bills))| YearCount { year, cases, bills }).collect();
-        Ok(Overview { company, cases: cases.len(), courts, by_year, party: None })
+        Ok(Overview { company, cases: n_cases, courts, by_year, party: None })
     }
 
     /// Every company the published orders name as a party with a sure STIR (the app's «Tomonlar»), the busiest first.
     pub async fn party_companies(&self) -> Vec<orders::PartyCompany> {
-        match self.orders_all().await {
-            Ok(all) => orders::party_companies(&all),
-            Err(_) => Vec::new(),
-        }
+        self.derived().await.map(|d| d.party_companies.clone()).unwrap_or_default()
     }
 
     /// One page of the companies the orders name that the backup does NOT scrape (those are in the other list), filtered by a name (either script) or a STIR prefix.
     pub async fn party_companies_page(&self, q: &str, offset: usize, limit: usize) -> (usize, Vec<orders::PartyCompany>) {
-        let mine: std::collections::HashSet<String> = self.tins().await.into_iter().collect();
-        let q = q.trim();
-        let digits = !q.is_empty() && q.chars().all(|c| c.is_ascii_digit());
-        let list: Vec<orders::PartyCompany> = self
-            .party_companies()
-            .await
-            .into_iter()
-            .filter(|c| !mine.contains(&c.tin) && (q.is_empty() || if digits { c.tin.starts_with(q) } else { crate::party::name_matches_query(&c.name, q) }))
-            .collect();
-        (list.len(), list.into_iter().skip(offset).take(limit).collect())
+        match self.derived().await {
+            Ok(d) => {
+                let mine: std::collections::HashSet<String> = d.company_by_tin.keys().cloned().collect();
+                d.party_page(&mine, q, offset, limit)
+            }
+            Err(_) => (0, Vec::new()),
+        }
     }
 
     /// The dashboard of a company the backup does not scrape but the orders name as a party: ONLY what the orders say (live cases belong to the app): its orders, in which role, in which
     /// court types and in which years (of the case's registration). `cases` and `by_year[].cases` carry ORDER counts here.
     async fn party_overview(&self, tin: &str) -> AppResult<Overview> {
         let none = || AppError::NotFound("Bunday kompaniya zaxirada yoʻq".into());
-        let all = self.orders_all().await?;
-        let Some(pc) = orders::party_companies(&all).into_iter().find(|c| c.tin == tin) else {
+        let d = self.derived().await?;
+        let Some(pc) = d.party_by_tin.get(tin).map(|i| d.party_companies[*i].clone()) else {
             // on the app's Telegram list but not scraped yet and not in any order: an empty dashboard (the screen says the app has not read it)
             if self.link.lock().unwrap().telegram.contains_key(tin) {
                 let name = self.display_name(tin).await;
@@ -212,7 +272,7 @@ impl Shared {
         };
         let mut courts: BTreeMap<String, usize> = BTreeMap::new();
         let mut per_year: BTreeMap<u32, usize> = BTreeMap::new();
-        for o in all.iter().filter(|o| orders::role_in(o, tin).is_some()) {
+        for o in d.by_party_tin.get(tin).into_iter().flatten().map(|i| &d.orders[*i]).filter(|o| orders::role_in(o, tin).is_some()) {
             *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
             if let Some(yy) = orders::year_of(&orders::norm(&o.case)) {
                 *per_year.entry(2000 + yy).or_default() += 1;
@@ -269,18 +329,19 @@ impl Shared {
 
     /// A company's cases (from its locator), newest registration first, filtered by a part of the number and a court type; one page.
     pub async fn company_cases(&self, tin: &str, q: &str, court: &str, offset: usize, limit: usize) -> CasePage {
-        let mut list = { self.st.read().await.index.shard_cases(tin) };
-        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
-        for r in &list {
-            *courts.entry(r.1.clone()).or_default() += 1;
-        }
+        let s = self.st.read().await;
+        let Some(sh) = s.index.shard(tin) else { return CasePage { total: 0, rows: Vec::new(), courts: BTreeMap::new() } };
+        // the list is already sorted newest first (when the company's part of the locator was read): filter and cut one page, nothing is copied but that page
+        let courts: BTreeMap<String, usize> = sh.courts.iter().map(|(k, n)| (k.to_string(), *n)).collect();
         let q = q.trim();
-        list.retain(|r| (court.is_empty() || r.1 == court) && (q.is_empty() || r.0.contains(q)));
-        // newest first: registration year, then the running number
-        let tail = |k: &str| k.rsplit('/').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
-        list.sort_by(|a, b| b.2.cmp(&a.2).then(tail(&b.0).cmp(&tail(&a.0))).then(b.0.cmp(&a.0)));
-        let total = list.len();
-        let rows = list.into_iter().skip(offset).take(limit).map(|r| CaseRef { key: r.0, court: r.1, year: r.2 }).collect();
+        let mut total = 0;
+        let mut rows = Vec::new();
+        for c in sh.cases.iter().filter(|c| (court.is_empty() || c.court == court) && (q.is_empty() || c.key.contains(q))) {
+            if total >= offset && rows.len() < limit {
+                rows.push(CaseRef { key: c.key.to_string(), court: c.court.to_string(), year: u32::from(c.yy) });
+            }
+            total += 1;
+        }
         CasePage { total, rows, courts }
     }
 
@@ -334,7 +395,8 @@ impl Shared {
             }
         }
         let mut bills = Vec::new();
-        for year in [2000 + e.yy, 2001 + e.yy, (2000 + e.yy).saturating_sub(1)] {
+        let yy = u32::from(e.yy);
+        for year in [2000 + yy, 2001 + yy, (2000 + yy).saturating_sub(1)] {
             if let Some(t) = self.bucket_text(&format!("bills:{}:{}", e.tin, year)).await.map_err(Self::upstream)? {
                 bills.extend(rows(&t).into_iter().filter(|r| str_at(r, 14) == num).map(|r| bill_of(&r)));
             }
@@ -348,7 +410,7 @@ impl Shared {
             let src = if g.is_object() { g } else { &row };
             side = side_by_aliases(&self.aliases_of(&e.tin).await, &js(src, "plaintiff"), &js(src, "defendant"));
         }
-        Ok(CaseView { num: num.to_string(), court: e.court.clone(), tin: e.tin.clone(), year: e.yy, detail, row, bills, companies: entries.iter().map(|x| x.tin.clone()).collect(), company_name, role: side.role, counterparty: side.counterparty })
+        Ok(CaseView { num: num.to_string(), court: e.court.to_string(), tin: e.tin.to_string(), year: u32::from(e.yy), detail, row, bills, companies: entries.iter().map(|x| x.tin.to_string()).collect(), company_name, role: side.role, counterparty: side.counterparty })
     }
 
     /// A case no company's list holds (the index is built from the companies' lists, found cases and bills) but whose full page the app has stored: the app's «Tomonlar» job
@@ -369,6 +431,11 @@ impl Shared {
     /// The hearings from `from` to `to` (yyyymmdd, both included) over every company of the backup, by date and time. Each company's hearings are ONE
     /// small bucket, so this is a few downloads on a cold start and none afterwards.
     pub async fn hearings(&self, from: u32, to: u32) -> AppResult<Vec<Hearing>> {
+        Ok(self.derived().await?.hearings_between(from, to).to_vec())
+    }
+
+    /// Every hearing of every company, read from the `hearings:<tin>` buckets with each row's side worked out (one bucket per company, small): what `derived` keeps.
+    async fn read_hearings(&self) -> AppResult<Vec<Hearing>> {
         let names: Vec<(String, String)> = {
             let s = self.st.read().await;
             s.manifest.iter().flat_map(|m| m.buckets.iter()).filter_map(|b| b.name.strip_prefix("hearings:").map(|t| (b.name.clone(), t.to_string()))).collect()
@@ -380,14 +447,10 @@ impl Shared {
             let company = self.name_of(&tin).await;
             for r in rows(&t) {
                 let day = r.get(2).and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                if day < from || day > to {
-                    continue;
-                }
                 let Side { role, counterparty } = side_by_aliases(&aliases, str_at(&r, 6), str_at(&r, 7));
                 out.push(Hearing { tin: tin.clone(), company: company.clone(), case_number: str_at(&r, 0).into(), court: str_at(&r, 1).into(), day, time: str_at(&r, 3).into(), stage: str_at(&r, 4).into(), status: str_at(&r, 5).into(), plaintiff: str_at(&r, 6).into(), defendant: str_at(&r, 7).into(), role, counterparty });
             }
         }
-        out.sort_by(|a, b| a.day.cmp(&b.day).then(a.time.cmp(&b.time)).then(a.case_number.cmp(&b.case_number)));
         Ok(out)
     }
 
@@ -396,12 +459,14 @@ impl Shared {
     /// hundred rows from a handful of buckets, cached), so the filters run in memory; only `limit` rows travel to the phone.
     pub async fn hearing_page(&self, today: u32, days: u32, tin: &str, q: &str, offset: usize, limit: usize) -> AppResult<HearingPage> {
         let days = days.clamp(1, MAX_HEARING_DAYS);
-        let all = self.hearings(today, add_days(today, i64::from(MAX_HEARING_DAYS) - 1)).await?;
+        let d = self.derived().await?;
+        let (from, to) = (today, add_days(today, i64::from(MAX_HEARING_DAYS) - 1));
         let q = crate::translit::to_latin(q.trim()).to_lowercase();
-        let wanted = |h: &Hearing| q.is_empty() || [&h.case_number, &h.plaintiff, &h.defendant].iter().any(|f| crate::translit::to_latin(f).to_lowercase().contains(&q));
-        let matching: Vec<Hearing> = all.into_iter().filter(wanted).collect();
+        // the window by day is a slice, and the typed text is looked for in the text prepared for each hearing
+        let start = d.hearings.partition_point(|h| h.day < from);
+        let matching: Vec<&Hearing> = d.hearings_between(from, to).iter().enumerate().filter(|(i, _)| q.is_empty() || d.hearing_hay[start + i].contains(&q)).map(|(_, h)| h).collect();
         let last = add_days(today, i64::from(days) - 1);
-        let in_range: Vec<&Hearing> = matching.iter().filter(|h| h.day <= last).collect();
+        let in_range: Vec<&Hearing> = matching.iter().copied().filter(|h| h.day <= last).collect();
 
         let mut companies: Vec<HearingCompany> = Vec::new();
         for h in &in_range {
@@ -412,7 +477,7 @@ impl Shared {
         }
         companies.sort_by(|a, b| b.count.cmp(&a.count).then(a.tin.cmp(&b.tin)));
 
-        let scoped: Vec<&Hearing> = matching.iter().filter(|h| tin.is_empty() || h.tin == tin).collect();
+        let scoped: Vec<&Hearing> = matching.iter().copied().filter(|h| tin.is_empty() || h.tin == tin).collect();
         let ranges = [1u32, 7, 14, 30, 60, MAX_HEARING_DAYS].into_iter().map(|d| (d, scoped.iter().filter(|h| h.day <= add_days(today, i64::from(d) - 1)).count())).collect();
         let rows_all: Vec<&Hearing> = scoped.into_iter().filter(|h| h.day <= last).collect();
         let total = rows_all.len();
@@ -448,14 +513,10 @@ impl Shared {
         v
     }
 
-    /// Every found order of ONE case (downloaded or not): all its instances (first, appeal, cassation, …) and every order within an instance, first instance first.
-    /// They are `orders:<yy>` records of the case's registration year; empty when the app has downloaded none.
+    /// Every found order of ONE case (downloaded or not): all its instances (first, appeal, cassation, …) and every order within an instance, first instance first. Empty when the app has downloaded none.
     pub async fn orders_of_case(&self, num: &str) -> AppResult<Vec<Order>> {
         let n = orders::norm(num);
-        let Some(yy) = orders::year_of(&n) else { return Ok(Vec::new()) };
-        let Some(t) = self.bucket_text(&format!("orders:{yy}")).await.map_err(Self::upstream)? else { return Ok(Vec::new()) };
-        let found: Vec<Order> = orders::parse(&t).into_iter().filter(|o| orders::norm(&o.case) == n).collect();
-        Ok(orders::sorted(self.with_parties(found, Some(&std::collections::BTreeSet::from([yy]))).await))
+        Ok(self.derived().await?.orders_of_case(&n))
     }
 
     /// When the app checked this case and found no published order (ms), if it did: the bot says «tekshirilgan, qaror eʼlon qilinmagan» instead of «unknown».
@@ -466,129 +527,23 @@ impl Shared {
         orders::parse_checks(&t).into_iter().find(|(c, _)| orders::norm(c) == n).map(|(_, at)| at)
     }
 
-    /// The downloaded orders of every case the company has (by case number, so one case's several instances stay together), newest case first.
+    /// The downloaded orders of every case the company has (by case number, so one case's several instances stay together), newest case first, and the orders of cases where it is only a PARTY
+    /// (the app's «Tomonlar»), which neither its court lists nor its bills show: typically the cases it is the defendant in.
     pub async fn orders_of_company(&self, tin: &str) -> AppResult<Vec<Order>> {
-        let cases: Vec<(String, String, u32)> = { self.st.read().await.index.shard_cases(tin) };
-        let wanted: std::collections::HashSet<String> = cases.iter().map(|(n, _, _)| orders::norm(n)).collect();
-        let years: std::collections::BTreeSet<u32> = wanted.iter().filter_map(|n| orders::year_of(n)).collect();
-        let mut out = Vec::new();
-        for yy in years {
-            if let Some(t) = self.bucket_text(&format!("orders:{yy}")).await.map_err(Self::upstream)? {
-                out.extend(orders::parse(&t).into_iter().filter(|o| wanted.contains(&orders::norm(&o.case))));
-            }
+        let d = self.derived().await?;
+        let mut idx: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        if let Some(ci) = d.company_by_tin.get(tin) {
+            idx.extend(d.company_orders[*ci].iter().map(|i| *i as usize));
         }
-        let mut out = self.with_parties(out, Some(&{ let ys: std::collections::BTreeSet<u32> = wanted.iter().filter_map(|n| orders::year_of(n)).collect(); ys })).await;
-        // and the orders of cases where the company is a PARTY (the app's «Tomonlar»), which neither its court lists nor its bills show: typically the cases it is the defendant in
-        let have: std::collections::HashSet<String> = out.iter().map(|o| o.id.clone()).collect();
-        for o in self.orders_all().await? {
-            if !have.contains(&o.id) && o.parties.iter().any(|p| orders::party_matches(p, tin)) {
-                out.push(o);
-            }
+        if let Some(v) = d.by_party_tin.get(tin) {
+            idx.extend(v.iter().copied().filter(|i| orders::role_in(&d.orders[*i], tin).is_some()));
         }
-        Ok(orders::newest_case_first(out))
+        Ok(orders::newest_case_first(idx.into_iter().map(|i| d.orders[i].clone()).collect()))
     }
 
-    /// Every order the backup knows, the newest case first (the Qarorlar tab). The `orders:<yy>` buckets are small (one per registration year) and cached.
-    pub async fn orders_all(&self) -> AppResult<Vec<Order>> {
-        let mut names: Vec<String> = { self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.starts_with("orders:")).map(|b| b.name.clone()).collect()).unwrap_or_default() };
-        names.sort_by(|a, b| b.cmp(a));
-        let mut out = Vec::new();
-        for n in names {
-            if let Some(t) = self.bucket_text(&n).await.map_err(Self::upstream)? {
-                out.extend(orders::parse(&t));
-            }
-        }
-        Ok(orders::newest_case_first(self.with_parties(out, None).await))
-    }
-
-    /// One page of the filtered orders, with the counts behind the filter chips (of everything that matches the other filters).
+    /// One page of the filtered orders, with the counts behind the filter chips (of everything that matches the other filters). Counted once per query (see `derived.rs`): turning a page is a slice.
     pub async fn orders_page(&self, q: &orders::Query, tin: &str, offset: usize, limit: usize) -> AppResult<Value> {
-        let all = self.orders_all().await?;
-        // each company's cases (normalised): for the company filter and for the per-company counts
-        let companies = self.companies().await;
-        let mut sets: Vec<(String, String, std::collections::HashSet<String>)> = Vec::new();
-        for c in &companies {
-            let cs: std::collections::HashSet<String> = { self.st.read().await.index.shard_cases(&c.tin) }.into_iter().map(|(n, _, _)| orders::norm(&n)).collect();
-            sets.push((c.tin.clone(), c.name.clone(), cs));
-        }
-        let mut q = q.clone();
-        if !tin.is_empty() {
-            let mut cases = sets.iter().find(|(t, _, _)| t == tin).map(|(_, _, cs)| cs.clone()).unwrap_or_default();
-            // and the cases where the company is only a PARTY (the app's «Tomonlar», a sure STIR): typically the defendant, in none of its lists
-            for o in all.iter().filter(|o| orders::role_in(o, tin).is_some()) {
-                cases.insert(orders::norm(&o.case));
-            }
-            q.cases = Some(cases);
-        }
-        // a facet counts what the OTHER filters leave, so a choice never promises an empty list
-        let without = |f: &dyn Fn(&mut orders::Query)| { let mut c = q.clone(); f(&mut c); c };
-        let q_court = without(&|c| c.court.clear());
-        let q_result = without(&|c| c.result.clear());
-        let q_inst = without(&|c| c.instance.clear());
-        let q_year = without(&|c| c.year = None);
-        let q_saved = without(&|c| c.saved = None);
-        let q_company = without(&|c| c.cases = None);
-        let q_cname = without(&|c| c.court_name.clear());
-        let q_category = without(&|c| c.category.clear());
-        let q_judge = without(&|c| c.judge.clear());
-        let q_party = without(&|c| c.party.clear());
-        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
-        let mut results: BTreeMap<String, usize> = BTreeMap::new(); // by OUTCOME key (every spelling of «rad etildi» is one), else by the raw value
-        let mut instances: BTreeMap<String, usize> = BTreeMap::new();
-        let mut years: BTreeMap<u32, usize> = BTreeMap::new();
-        let (mut saved, mut unsaved) = (0usize, 0usize);
-        for o in &all {
-            if q_court.matches(o) {
-                *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
-            }
-            if q_result.matches(o) && !o.result.is_empty() {
-                *results.entry(orders::outcome(&o.result).map_or_else(|| o.result.to_uppercase(), |g| g.key.to_string())).or_default() += 1;
-            }
-            if q_inst.matches(o) && !o.instance.is_empty() {
-                *instances.entry(o.instance.to_lowercase()).or_default() += 1;
-            }
-            if q_year.matches(o) {
-                if let Some(y) = orders::year_of(&o.case) {
-                    *years.entry(y).or_default() += 1;
-                }
-            }
-            if q_saved.matches(o) {
-                if o.saved { saved += 1 } else { unsaved += 1 }
-            }
-        }
-        let by_company: Vec<Value> = sets
-            .iter()
-            .filter_map(|(t, name, cs)| {
-                let n = all.iter().filter(|o| q_company.matches(o) && cs.contains(&orders::norm(&o.case))).count();
-                (n > 0 || t == tin).then(|| serde_json::json!({ "tin": t, "name": name, "count": n }))
-            })
-            .collect();
-        let all_companies = all.iter().filter(|o| q_company.matches(o)).count();
-        // the named court, the category and the judge: the commonest values of what the OTHER filters leave (a long list: the Mini App searches it)
-        const TOP: usize = 200;
-        let court_names = orders::top_values(all.iter().filter(|o| q_cname.matches(o)).map(|o| o.court.as_str()), TOP);
-        let categories = orders::top_values(all.iter().filter(|o| q_category.matches(o)).map(|o| o.category.as_str()), TOP);
-        let judges = orders::top_values(all.iter().filter(|o| q_judge.matches(o)).map(|o| o.judge.as_str()), TOP);
-        let party_list: Vec<Value> = orders::party_values(all.iter().filter(|o| q_party.matches(o)), TOP).into_iter().map(|(value, label, tin, n)| serde_json::json!({ "value": value, "label": label, "tin": tin, "count": n })).collect();
-        let values = |v: Vec<(String, usize)>| v.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "count": n })).collect::<Vec<_>>();
-        let rows: Vec<&Order> = all.iter().filter(|o| q.matches(o)).collect();
-        let mut years: Vec<(u32, usize)> = years.into_iter().collect();
-        years.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-        let results_json: Vec<serde_json::Value> = {
-            let mut v: Vec<_> = results.into_iter().collect();
-            v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            v.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::result_word(&k), "tone": orders::outcome(&k).map_or("void", |g| g.tone), "count": n })).collect()
-        };
-        Ok(serde_json::json!({
-            "total": rows.len(), "saved": saved, "unsaved": unsaved, "allCompanies": all_companies,
-            "years": years.into_iter().map(|(y, n)| serde_json::json!({ "value": y, "count": n })).collect::<Vec<_>>(),
-            "courts": courts,
-            "results": results_json,
-            "instances": instances.into_iter().map(|(k, n)| serde_json::json!({ "value": k, "word": orders::instance_word(&k), "count": n })).collect::<Vec<_>>(),
-            "courtNames": values(court_names), "categories": values(categories), "judges": values(judges), "parties": party_list,
-            "companies": by_company,
-            "rows": rows.iter().skip(offset).take(limit).map(|o| orders::to_json(o)).collect::<Vec<_>>(),
-        }))
+        Ok(self.derived().await?.orders_page(q, tin, offset, limit))
     }
 
     /// Ask the app to download one order that was found but never downloaded (the same queue as `/refresh`). Only an id the backup's own records know is queued.
@@ -611,7 +566,7 @@ impl Shared {
         if !n.is_empty() {
             return n;
         }
-        self.party_companies().await.into_iter().find(|c| c.tin == tin).map(|c| c.name).unwrap_or_default()
+        self.derived().await.ok().and_then(|d| d.party_by_tin.get(tin).map(|i| d.party_companies[*i].name.clone())).unwrap_or_default()
     }
 
     /// a person's short name for a message («ali»), else their id
@@ -649,17 +604,10 @@ impl Shared {
         ("off", false)
     }
 
-    /// The record of an order by its file id (the buckets `orders:*` the backup names are small), for a caption.
+    /// The record of an order by its file id, for a caption.
     pub async fn order_meta(&self, pdf_id: &str) -> Option<Order> {
-        let names: Vec<String> = { self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.starts_with("orders:")).map(|b| b.name.clone()).collect()).unwrap_or_default() };
-        for n in names {
-            if let Ok(Some(t)) = self.bucket_text(&n).await {
-                if let Some(o) = orders::parse(&t).into_iter().find(|o| o.pdf_id == pdf_id) {
-                    return Some(o);
-                }
-            }
-        }
-        None
+        let d = self.derived().await.ok()?;
+        d.orders.iter().find(|o| o.pdf_id == pdf_id).cloned()
     }
 
     /// The bytes of an order's PDF, opened in memory (hash, authentication tag and keyed id are checked). None = the backup has no such file.

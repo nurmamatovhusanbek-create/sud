@@ -9,6 +9,7 @@ mod backup;
 mod chat;
 mod config;
 mod crypto;
+mod derived;
 mod domain;
 mod format;
 mod error;

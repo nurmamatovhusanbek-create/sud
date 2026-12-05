@@ -5,7 +5,7 @@ use crate::crypto::{bucket_aad, bucket_id, open, open_manifest, sha256_hex, Buck
 use crate::telegram::Source;
 use std::{collections::{HashMap, VecDeque}, io::Read, sync::Arc};
 
-pub const CACHE_BYTES: usize = 120 * 1024 * 1024;
+pub const CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub enum BackupError {
@@ -105,6 +105,14 @@ impl BucketCache {
                     self.bytes -= t.len();
                 }
             }
+        }
+    }
+
+    /// forget one text (what the screens need from it is held in `derived.rs`, in a form that is not parsed again)
+    pub fn remove(&mut self, id: &str) {
+        if let Some(t) = self.map.remove(id) {
+            self.bytes -= t.len();
+            self.order.retain(|x| x != id);
         }
     }
 

@@ -29,6 +29,12 @@ pub async fn keep_synced(sh: Arc<Shared>) {
                 s.error = Some(e.to_string());
             }
         }
+        // what the screens are answered from is built right after a backup is read, so no person waits for it (a no-op when nothing changed)
+        if sh.st.read().await.ready {
+            if let Err(e) = sh.derived().await {
+                eprintln!("[bot] ekranlar uchun maʼlumot tayyor emas: {}", e.message());
+            }
+        }
         // people whose `/refresh` this backup answered are told now, once the bot has looked (read or not)
         crate::link::deliver(&sh).await;
         let failures = sh.st.read().await.failures;

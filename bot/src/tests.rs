@@ -2364,3 +2364,103 @@ mod access_control {
         let _ = VIEW;
     }
 }
+
+/// Speed of the screens on a backup the size of the owner's (about 12 000 orders, 24 000 parties, thousands of files). Not part of the normal run:
+/// `cargo test --release perf_ -- --ignored --nocapture` prints the milliseconds of each call the Mini App makes.
+mod perf {
+    use super::*;
+    use crate::testkit::{publish, MAIN};
+
+    fn big_backup(orders_n: usize, companies_n: usize) -> Backup {
+        let cfg = Config::for_tests();
+        let channel = std::sync::Arc::new(crate::telegram::MemoryChannel::default());
+        let mut content = crate::testkit::buckets(false);
+        let courts: Vec<String> = (0..30).map(|i| format!("Toshkent {i}-tumanlararo iqtisodiy sudi")).collect();
+        let judges: Vec<String> = (0..200).map(|i| format!("JUDGE{i} SURNAME{i} OTCHESTVO{i}")).collect();
+        let cats: Vec<String> = (0..40).map(|i| format!("Category of the claim number {i}")).collect();
+        let pool: Vec<(String, String)> = (0..companies_n).map(|i| (format!("{}", 300_000_000 + i), format!("\"COMPANY{i} TRADE\" MCHJ"))).collect();
+        let mut by_year: std::collections::BTreeMap<u32, (Vec<String>, Vec<String>)> = Default::default();
+        let mut files = Vec::new();
+        for n in 0..orders_n {
+            let yy = 24 + (n % 3) as u32;
+            let case = format!("4-1001-{yy}{:02}/{}", n % 12 + 1, 1000 + n);
+            let pdf = format!("{:08x}-1111-2222-3333-{:012x}", n, n * 7);
+            let inst = if n % 5 == 0 { "APPEAL" } else { "FIRST" };
+            let result = ["FULFILLED", "REFUSED", "RETURNED", "CASE_ENDED"][n % 4];
+            let saved_at: i64 = if n % 3 == 0 { 0 } else { 1_774_000_000_000 };
+            let (court, judge, cat) = (courts[n % 30].clone(), judges[n % 200].clone(), cats[n % 40].clone());
+            let row = json!([format!("id{n}"), case, inst, result, court, judge, cat, pdf, "order.pdf", 5000, "ECONOMIC", saved_at]);
+            let e = by_year.entry(yy).or_default();
+            e.0.push(format!("{row}\n"));
+            let (p, d) = (&pool[n % companies_n], &pool[(n * 7 + 3) % companies_n]);
+            e.1.push(format!("{}\n", json!([case, "economic", 1, [["plaintiff", p.1, p.0, "exact", "company", "orginfo", p.1], ["defendant", d.1, d.0, "exact", "company", "orginfo", d.1]]])));
+            if n % 3 != 0 {
+                files.push((format!("pdf:{pdf}"), format!("%PDF-1.4 {n}")));
+            }
+        }
+        for (yy, (o, p)) in by_year {
+            content.push((format!("orders:{yy}"), o.concat()));
+            content.push((format!("parties:{yy}"), p.concat()));
+        }
+        content.extend(files);
+        // the locator of ten big companies (the owner's holds about 376 000 records), and a few hundred hearings each
+        let t = crate::date::today(crate::state::now());
+        for c in 0..10u32 {
+            let tin = format!("30000000{c}");
+            let mut idx = Vec::new();
+            let mut hearings = Vec::new();
+            for k in 0..37_000u32 {
+                let yy = 21 + k % 6;
+                let court = ["economic", "civil", "administrative"][(k % 3) as usize];
+                let case = format!("{}-1001-{yy}{:02}/{}", k % 4 + 1, k % 12 + 1, 1000 + k + c * 100_000);
+                idx.push(format!("{}\n", json!(["c", case, court, yy])));
+                if k % 100 == 0 {
+                    hearings.push(format!("{}\n", json!([case, court, crate::date::add_days(t, i64::from(k % 60)), "10:00", "first", "Tayinlash", "Plaintiff MCHJ", "Defendant MCHJ", 1])));
+                }
+            }
+            content.push((format!("index:{tin}"), idx.concat()));
+            content.push((format!("hearings:{tin}"), hearings.concat()));
+        }
+        publish(&channel, MAIN, &cfg.pass, 1, &content);
+        Backup { channel, pass: cfg.pass }
+    }
+
+    async fn timed(label: &str, sh: &std::sync::Arc<crate::state::Shared>, uri: &str) {
+        let who = signed(4242);
+        for round in 0..3 {
+            let t = std::time::Instant::now();
+            let (st, body) = get(sh, uri, Some(&who)).await;
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            let size = body.to_string().len();
+            println!("{label:<34} round {round}: {ms:>8.1} ms  status {st}  {:>7} bytes", size);
+        }
+    }
+
+    #[tokio::test]
+    #[ignore]
+    async fn perf_screens_on_a_big_backup() {
+        let b = big_backup(12_000, 3_000);
+        let sh = bot(&b);
+        let t = std::time::Instant::now();
+        sh.sync().await.expect("sync");
+        println!("sync (cold): {:.0} ms", t.elapsed().as_secs_f64() * 1000.0);
+        let rss = || std::fs::read_to_string("/proc/self/status").ok().and_then(|t| t.lines().find(|l| l.starts_with("VmRSS")).map(|l| l.to_string())).unwrap_or_default();
+        println!("memory after sync: {}", rss());
+        let _ = sh.derived().await;
+        println!("memory after derived: {}", rss());
+        timed("companies (every tab)", &sh, "/api/companies").await;
+        timed("orders tab, no filter", &sh, "/api/orders?limit=20").await;
+        timed("orders tab, typed text", &sh, "/api/orders?q=company12&limit=20").await;
+        timed("orders tab, year filter", &sh, "/api/orders?year=25&limit=20").await;
+        timed("search by name", &sh, "/api/search?q=company12").await;
+        timed("search by STIR", &sh, "/api/search?q=3000001").await;
+        timed("party companies page", &sh, "/api/party-companies?q=trade&limit=30").await;
+        timed("company screen", &sh, "/api/overview?tin=300000007").await;
+        timed("company: cases page", &sh, "/api/company/cases?tin=300000007&limit=20").await;
+        timed("company: cases typed", &sh, "/api/company/cases?tin=300000007&q=1001-2&limit=20").await;
+        timed("search case number", &sh, "/api/search?q=1-1001-2103").await;
+        timed("hearings tab", &sh, "/api/hearings?days=30&limit=20").await;
+        timed("orders of a company", &sh, "/api/orders?tin=300000007&limit=20").await;
+        timed("me", &sh, "/api/me").await;
+    }
+}

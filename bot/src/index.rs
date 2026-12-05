@@ -4,32 +4,73 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The courts' kinds are a handful of words: one copy of each for the whole index (a case entry holds a pointer, not its own string).
+fn intern_court(c: &str) -> &'static str {
+    match c {
+        "economic" => "economic",
+        "civil" => "civil",
+        "administrative" => "administrative",
+        "criminal" => "criminal",
+        "" => "",
+        other => {
+            // an unknown kind (a new one the app starts to write): kept once; a bug that writes endless distinct ones cannot grow it (past 32 they all read as «»)
+            static OTHER: OnceLock<Mutex<Vec<&'static str>>> = OnceLock::new();
+            let mut v = OTHER.get_or_init(Default::default).lock().unwrap();
+            if let Some(k) = v.iter().find(|k| **k == other) {
+                return k;
+            }
+            if v.len() >= 32 {
+                return "";
+            }
+            let k: &'static str = Box::leak(other.to_string().into_boxed_str());
+            v.push(k);
+            k
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct CaseEntry {
-    pub tin: String,
-    pub court: String,
-    pub yy: u32,
+    pub tin: Arc<str>,
+    pub court: &'static str,
+    pub yy: u8,
 }
 
 #[derive(Clone, Debug)]
 pub struct BillEntry {
-    pub tin: String,
+    pub tin: Arc<str>,
     pub year: u32,
     pub case: String,
 }
 
-struct Shard {
+/// one case of one company, as its page lists it
+#[derive(Clone, Debug)]
+pub struct ShardCase {
+    pub key: Arc<str>,
+    pub court: &'static str,
+    pub yy: u8,
+}
+
+/// a company's part of the locator: its cases newest first (sorted ONCE, when the shard is read), and the counts the company screen shows
+pub struct Shard {
     id: String,
-    cases: Vec<String>,
-    bills: Vec<String>,
+    pub cases: Vec<ShardCase>,
+    bills: Vec<Arc<str>>,
+    /// cases per court kind, over all of them
+    pub courts: BTreeMap<&'static str, usize>,
+    /// cases per registration year (two digits)
+    pub years: BTreeMap<u32, usize>,
 }
 
 #[derive(Default)]
 pub struct Index {
-    shards: HashMap<String, Shard>,
-    cases: BTreeMap<String, Vec<CaseEntry>>,
-    bills: BTreeMap<String, BillEntry>,
+    shards: HashMap<Arc<str>, Shard>,
+    cases: BTreeMap<Arc<str>, Vec<CaseEntry>>,
+    bills: BTreeMap<Arc<str>, BillEntry>,
+    /// how many case entries the map holds (kept up to date, so counting is not a walk over every entry)
+    n_cases: usize,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -43,29 +84,44 @@ pub struct Hit {
     pub case_number: String,
 }
 
+/// newest first: registration year, then the running number, then the number as text
+fn newest_first(a: &ShardCase, b: &ShardCase) -> std::cmp::Ordering {
+    let tail = |k: &str| k.rsplit('/').next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    b.yy.cmp(&a.yy).then(tail(&b.key).cmp(&tail(&a.key))).then(b.key.cmp(&a.key))
+}
+
 impl Index {
     pub fn shard_id(&self, tin: &str) -> Option<&str> {
         self.shards.get(tin).map(|s| s.id.as_str())
     }
     pub fn tins(&self) -> Vec<String> {
-        self.shards.keys().cloned().collect()
+        self.shards.keys().map(|k| k.to_string()).collect()
+    }
+    pub fn tin_count(&self) -> usize {
+        self.shards.len()
     }
     pub fn rows(&self) -> usize {
-        self.cases.values().map(|v| v.len()).sum::<usize>() + self.bills.len()
+        self.n_cases + self.bills.len()
+    }
+    /// a company's part, when the backup holds one
+    pub fn shard(&self, tin: &str) -> Option<&Shard> {
+        self.shards.get(tin)
     }
 
     pub fn remove(&mut self, tin: &str) {
         if let Some(s) = self.shards.remove(tin) {
-            for k in s.cases {
-                if let Some(v) = self.cases.get_mut(&k) {
-                    v.retain(|e| e.tin != tin);
+            for c in s.cases {
+                if let Some(v) = self.cases.get_mut(&c.key) {
+                    let before = v.len();
+                    v.retain(|e| &*e.tin != tin);
+                    self.n_cases -= before - v.len();
                     if v.is_empty() {
-                        self.cases.remove(&k);
+                        self.cases.remove(&c.key);
                     }
                 }
             }
             for k in s.bills {
-                if self.bills.get(&k).map(|e| e.tin == tin).unwrap_or(false) {
+                if self.bills.get(&k).map(|e| &*e.tin == tin).unwrap_or(false) {
                     self.bills.remove(&k);
                 }
             }
@@ -75,34 +131,45 @@ impl Index {
     /// `text` = the bucket's lines: `["c", number, court, yy]` and `["b", number, year, case]`
     pub fn replace(&mut self, tin: &str, id: &str, text: &str) {
         self.remove(tin);
-        let mut shard = Shard { id: id.to_string(), cases: Vec::new(), bills: Vec::new() };
+        let tin_key: Arc<str> = Arc::from(tin);
+        let mut shard = Shard { id: id.to_string(), cases: Vec::new(), bills: Vec::new(), courts: BTreeMap::new(), years: BTreeMap::new() };
         for line in text.lines().filter(|l| !l.is_empty()) {
             let Ok(r) = serde_json::from_str::<Vec<Value>>(line) else { continue };
             if r.len() < 4 {
                 continue;
             }
-            let key = r[1].as_str().unwrap_or("").to_string();
-            if key.is_empty() {
-                continue;
-            }
+            let Some(key) = r[1].as_str().filter(|k| !k.is_empty()) else { continue };
             match r[0].as_str() {
                 Some("c") => {
-                    self.cases.entry(key.clone()).or_default().push(CaseEntry { tin: tin.to_string(), court: r[2].as_str().unwrap_or("").to_string(), yy: r[3].as_u64().unwrap_or(0) as u32 });
-                    shard.cases.push(key);
+                    let (court, yy) = (intern_court(r[2].as_str().unwrap_or("")), r[3].as_u64().unwrap_or(0).min(255) as u8);
+                    // the same case number in another company's shard shares one copy of the text
+                    let key: Arc<str> = match self.cases.get_key_value(key) {
+                        Some((k, _)) => k.clone(),
+                        None => Arc::from(key),
+                    };
+                    self.cases.entry(key.clone()).or_default().push(CaseEntry { tin: tin_key.clone(), court, yy });
+                    self.n_cases += 1;
+                    *shard.courts.entry(court).or_default() += 1;
+                    *shard.years.entry(u32::from(yy)).or_default() += 1;
+                    shard.cases.push(ShardCase { key, court, yy });
                 }
                 Some("b") => {
-                    self.bills.insert(key.clone(), BillEntry { tin: tin.to_string(), year: r[2].as_u64().unwrap_or(0) as u32, case: r[3].as_str().unwrap_or("").to_string() });
+                    let key: Arc<str> = Arc::from(key);
+                    self.bills.insert(key.clone(), BillEntry { tin: tin_key.clone(), year: r[2].as_u64().unwrap_or(0) as u32, case: r[3].as_str().unwrap_or("").to_string() });
                     shard.bills.push(key);
                 }
                 _ => {}
             }
         }
-        self.shards.insert(tin.to_string(), shard);
+        // a case listed twice in one shard keeps both lines in the locator but is ONE case of the company
+        shard.cases.sort_by(newest_first);
+        shard.cases.dedup_by(|a, b| a.key == b.key);
+        self.shards.insert(tin_key, shard);
     }
 
     pub fn search_cases(&self, prefix: &str, limit: usize) -> Vec<Hit> {
         let mut out = Vec::new();
-        for (k, v) in self.cases.range(prefix.to_string()..) {
+        for (k, v) in self.cases.range::<str, _>((std::ops::Bound::Included(prefix), std::ops::Bound::Unbounded)) {
             if !k.starts_with(prefix) {
                 break;
             }
@@ -110,7 +177,7 @@ impl Index {
                 if out.len() >= limit {
                     return out;
                 }
-                out.push(Hit { kind: "case", key: k.clone(), tin: e.tin.clone(), court: e.court.clone(), year: e.yy, case_number: k.clone() });
+                out.push(Hit { kind: "case", key: k.to_string(), tin: e.tin.to_string(), court: e.court.to_string(), year: u32::from(e.yy), case_number: k.to_string() });
             }
         }
         out
@@ -118,27 +185,19 @@ impl Index {
 
     pub fn search_bills(&self, prefix: &str, limit: usize) -> Vec<Hit> {
         let mut out = Vec::new();
-        for (k, e) in self.bills.range(prefix.to_string()..) {
+        for (k, e) in self.bills.range::<str, _>((std::ops::Bound::Included(prefix), std::ops::Bound::Unbounded)) {
             if !k.starts_with(prefix) || out.len() >= limit {
                 break;
             }
-            out.push(Hit { kind: "bill", key: k.clone(), tin: e.tin.clone(), court: String::new(), year: e.year, case_number: e.case.clone() });
+            out.push(Hit { kind: "bill", key: k.to_string(), tin: e.tin.to_string(), court: String::new(), year: e.year, case_number: e.case.clone() });
         }
         out
     }
 
-    /// every case number of a company with its court and registration year (the company page lists them)
+    /// every case number of a company with its court and registration year, newest first (for tests and small callers; the company screen reads `shard` and slices)
+    #[cfg(test)]
     pub fn shard_cases(&self, tin: &str) -> Vec<(String, String, u32)> {
-        let Some(sh) = self.shards.get(tin) else { return Vec::new() };
-        let mut out = Vec::with_capacity(sh.cases.len());
-        for k in &sh.cases {
-            if let Some(v) = self.cases.get(k) {
-                if let Some(e) = v.iter().find(|e| e.tin == tin) {
-                    out.push((k.clone(), e.court.clone(), e.yy));
-                }
-            }
-        }
-        out
+        self.shard(tin).map(|s| s.cases.iter().map(|c| (c.key.to_string(), c.court.to_string(), u32::from(c.yy))).collect()).unwrap_or_default()
     }
 
     pub fn bill(&self, number: &str) -> Option<&BillEntry> {
