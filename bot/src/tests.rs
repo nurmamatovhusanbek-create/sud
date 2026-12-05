@@ -956,6 +956,29 @@ mod reminders {
     }
 
     #[tokio::test]
+    async fn on_monday_morning_the_last_weeks_downloads_are_told_and_on_other_days_they_are_not() {
+        // the orders fixture: six files saved on 2026-03-20; Monday 2026-03-23 08:00 and Tuesday 2026-03-24 08:00 in Uzbekistan
+        let b = backup();
+        let mut all = buckets(false);
+        all.extend(orders_buckets());
+        publish(&b.channel, MAIN, &b.pass, 2, &all);
+        let sh = bot(&b);
+        sh.sync().await.unwrap();
+        let (monday, tuesday) = (1_774_234_800_i64, 1_774_321_200_i64);
+        assert_eq!(crate::date::weekday(today(monday)), "dushanba");
+        let mut sent = Sent::default();
+        tick(&sh, monday, &mut sent).await;
+        let weekly: Vec<_> = sh.outbox.captured().into_iter().filter(|s| s.text.starts_with("🗓")).collect();
+        assert_eq!(weekly.len(), 1, "{:?}", sh.outbox.captured().iter().map(|s| &s.text).collect::<Vec<_>>());
+        let t = &weekly[0].text;
+        assert!(t.contains("Yuklangan qarorlar: <b>6 ta</b> · 4 ta ish"), "{t}");
+        assert!(t.contains("Qanoatlantirildi: <b>3</b>"), "{t}");
+        // the next morning: the hearings message may come, the week's summary does not
+        tick(&sh, tuesday, &mut sent).await;
+        assert_eq!(sh.outbox.captured().iter().filter(|s| s.text.starts_with("🗓")).count(), 1);
+    }
+
+    #[tokio::test]
     async fn a_restart_or_wake_up_inside_the_hour_does_not_send_the_same_reminder_again() {
         let (sh, b) = ready_bot().await;
         let mut sent = Sent::default();

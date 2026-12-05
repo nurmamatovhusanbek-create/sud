@@ -559,6 +559,12 @@ impl Shared {
         Ok((bytes, n, total))
     }
 
+    /// what the app downloaded over the last seven days, for the companies a person's reminders are about (all of them when the list is empty)
+    pub async fn week_orders(&self, now_secs: i64, p: &crate::prefs::Prefs) -> AppResult<crate::derived::WeekOrders> {
+        let d = self.derived().await?;
+        Ok(d.saved_since((now_secs - 7 * 86_400) * 1000, p.tins.is_empty(), &|tin| p.wants(tin)))
+    }
+
     pub async fn orders_page(&self, q: &orders::Query, tin: &str, offset: usize, limit: usize) -> AppResult<Value> {
         Ok(self.derived().await?.orders_page(q, tin, offset, limit))
     }

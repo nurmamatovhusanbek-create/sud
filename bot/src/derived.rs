@@ -197,6 +197,15 @@ impl<'a> Prep<'a> {
     }
 }
 
+/// the orders downloaded in a period (`Derived::saved_since`)
+#[derive(Default, Debug, PartialEq)]
+pub struct WeekOrders {
+    pub total: usize,
+    pub cases: usize,
+    /// the outcome word and how many orders ended that way, the commonest first
+    pub outcomes: Vec<(&'static str, usize)>,
+}
+
 /// The counts behind one query's filter chips and the rows it matches (indexes into `orders`); everything but the page itself, so it is the same for every page.
 pub struct PageMeta {
     meta: Value,
@@ -373,6 +382,32 @@ impl Derived {
         let mut out = page.meta.clone();
         out["total"] = json!(page.matched.len());
         out["rows"] = Value::Array(page.matched.iter().skip(offset).take(limit).map(|i| orders::to_json(&self.orders[*i as usize])).collect());
+        out
+    }
+
+    /// The orders whose file was downloaded since `since_ms` (the app's own clock, milliseconds), for the companies `wants` accepts (an order no company of the backup owns counts only
+    /// when `all` is asked for): how many, in how many cases, and how they ended (the commonest first). The week's summary on Monday morning.
+    pub fn saved_since(&self, since_ms: i64, all: bool, wants: &dyn Fn(&str) -> bool) -> WeekOrders {
+        let mut out = WeekOrders::default();
+        let mut cases: HashSet<&str> = HashSet::new();
+        let mut by: HashMap<&'static str, usize> = HashMap::new();
+        for (i, o) in self.orders.iter().enumerate() {
+            if !o.saved || o.saved_at < since_ms {
+                continue;
+            }
+            if !(all || self.order_owners[i].iter().any(|c| wants(&self.companies[*c as usize].tin))) {
+                continue;
+            }
+            out.total += 1;
+            cases.insert(&self.ix[i].case.norm);
+            if let Some(k) = self.ix[i].outcome {
+                *by.entry(k).or_default() += 1;
+            }
+        }
+        out.cases = cases.len();
+        let mut v: Vec<(&'static str, usize)> = by.into_iter().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        out.outcomes = v.into_iter().filter_map(|(k, n)| orders::OUTCOMES.iter().find(|o| o.key == k).map(|o| (o.word, n))).collect();
         out
     }
 
@@ -581,6 +616,33 @@ mod tests {
                 mine.iter().for_each(|c| f(&orders::norm(c)));
             }
         })
+    }
+
+    #[test]
+    fn the_weeks_downloads_count_what_was_saved_since_and_only_for_the_companies_asked_for() {
+        let mut d = derived(60);
+        let (old, recent) = (1_000_000_000_000_i64, 2_000_000_000_000_i64);
+        for (i, o) in d.orders.iter_mut().enumerate() {
+            o.saved = true;
+            o.saved_at = if i % 5 == 0 { old } else { recent };
+        }
+        let since = 1_500_000_000_000_i64;
+        let expect = d.orders.iter().filter(|o| o.saved && o.saved_at >= since).count();
+        assert!(expect > 0);
+        let all = d.saved_since(since, true, &|_| true);
+        assert_eq!(all.total, expect);
+        assert!(all.cases > 0 && all.cases <= expect);
+        assert_eq!(all.outcomes.iter().map(|(_, n)| n).sum::<usize>() <= expect, true);
+        // one company: only the orders of ITS cases
+        let mine = d.saved_since(since, false, &|t| t == "300000003");
+        let owned = d.company_by_tin["300000003"];
+        let want = d.company_orders[owned].iter().filter(|i| d.orders[**i as usize].saved && d.orders[**i as usize].saved_at >= since).count();
+        assert_eq!(mine.total, want);
+        assert!(mine.total > 0 && mine.total < all.total);
+        // nobody asked for: nothing
+        assert_eq!(d.saved_since(since, false, &|_| false).total, 0);
+        // a later cut-off: nothing
+        assert_eq!(d.saved_since(recent + 1, true, &|_| true).total, 0);
     }
 
     /// the prepared filter and `Query::matches` are one rule written twice: they must agree on every order for every kind of query

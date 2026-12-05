@@ -63,6 +63,20 @@ pub fn evening_text(hearings: &[crate::domain::Hearing], today: u32, backup_at: 
     Some(out)
 }
 
+/// Monday's addition to the morning message: what came in over the last week (the court orders the app downloaded, and how they ended). None when nothing was downloaded.
+pub fn week_text(w: &crate::derived::WeekOrders) -> Option<String> {
+    if w.total == 0 {
+        return None;
+    }
+    let mut out = format!("🗓 <b>Oʻtgan hafta</b>
+Yuklangan qarorlar: <b>{} ta</b> · {} ta ish", w.total, w.cases);
+    for (word, n) in w.outcomes.iter().take(5) {
+        out.push_str(&format!("
+· {}: <b>{n}</b>", crate::format::esc(word)));
+    }
+    Some(out)
+}
+
 /// who got which reminder for which day (so a person gets each once a day)
 #[derive(Default)]
 pub struct Sent {
@@ -81,15 +95,28 @@ pub async fn tick(sh: &Arc<Shared>, n: i64, sent: &mut Sent) {
         let p = sh.prefs_of(*user).await;
         if let Some(d) = p.morning.and_then(|m| due_at(n, sent.morning.get(user).copied().unwrap_or(0).max(p.sent_m), i64::from(m) * 60)) {
             sent.morning.insert(*user, d);
+            let mut sent_any = false;
             match sh.hearings(d, add_days(d, i64::from(p.days) - 1)).await {
                 Ok(l) => {
                     let l: Vec<_> = l.into_iter().filter(|h| p.wants(&h.tin)).collect();
                     if let Some(body) = text_for(&l, d, info.backup_at.as_deref(), p.days) {
                         sh.outbox.send_html(*user, &body, button.clone()).await;
-                        crate::chat::persist_sent(sh, *user, false, d).await;
+                        sent_any = true;
                     }
                 }
                 Err(e) => eprintln!("[bot] ertalabki xabar: {}", e.message()),
+            }
+            // on Monday the same morning message also says what came in over the last week (no new setting: whoever has the morning message has this)
+            if crate::date::weekday(d) == "dushanba" {
+                if let Ok(w) = sh.week_orders(n, &p).await {
+                    if let Some(body) = week_text(&w) {
+                        sh.outbox.send_html(*user, &body, None).await;
+                        sent_any = true;
+                    }
+                }
+            }
+            if sent_any {
+                crate::chat::persist_sent(sh, *user, false, d).await;
             }
         }
         if let Some(d) = p.evening.and_then(|m| due_at(n, sent.evening.get(user).copied().unwrap_or(0).max(p.sent_e), i64::from(m) * 60)) {
@@ -166,6 +193,16 @@ mod tests {
         println!("{}", text(&[a, b, c], 20_261_124, Some("2026-11-24T05:30:00.000Z")).unwrap());
         println!("-----");
         println!("{}", evening_text(&tomorrow, 20_261_124, Some("2026-11-24T05:30:00.000Z")).unwrap());
+    }
+
+    #[test]
+    fn the_weeks_summary_names_the_count_and_the_commonest_outcomes_and_is_silent_when_nothing_came() {
+        use crate::derived::WeekOrders;
+        assert_eq!(week_text(&WeekOrders::default()), None);
+        let w = WeekOrders { total: 14, cases: 9, outcomes: vec![("Qanoatlantirildi", 8), ("Rad etildi", 4), ("Qisman qanoatlantirildi", 2)] };
+        let t = week_text(&w).unwrap();
+        assert!(t.starts_with("🗓 <b>Oʻtgan hafta</b>\nYuklangan qarorlar: <b>14 ta</b> · 9 ta ish"), "{t}");
+        assert!(t.contains("· Qanoatlantirildi: <b>8</b>") && t.contains("· Rad etildi: <b>4</b>"), "{t}");
     }
 
     #[test]
