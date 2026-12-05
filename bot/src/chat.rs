@@ -798,7 +798,41 @@ async fn menu_press(sh: &Arc<Shared>, me: &Access, chat: i64, msg_id: i64, what:
     }
 }
 
+/// «@bot text» in any chat: the same search as the chat's, as small cards a person can post (the line only: the case number, the court, the year; nothing more leaves the bot).
+/// Only a member sees anything, and only what their functions allow; anyone else gets an empty answer (nothing says the bot exists for them).
+async fn inline_answer(sh: &Arc<Shared>, iq: &Value) {
+    let id = iq["id"].as_str().unwrap_or("");
+    let uid = iq["from"]["id"].as_i64().unwrap_or(0);
+    let q = iq["query"].as_str().unwrap_or("").trim();
+    let me = sh.access(uid).await;
+    let mut results: Vec<Value> = Vec::new();
+    if me.member() && sh.limiter.allow(uid) && q.chars().count() >= 3 {
+        for h in sh.search(q, 10).await.into_iter().filter(|h| me.sees_hit(h["kind"].as_str().unwrap_or(""))) {
+            let (kind, key) = (h["kind"].as_str().unwrap_or(""), h["key"].as_str().unwrap_or(""));
+            let (title, icon) = match kind {
+                "company" => (match h["name"].as_str().filter(|n| !n.is_empty()) { Some(n) => lat(n), None => format!("STIR {key}") }, "🏢"),
+                "bill" => (key.to_string(), "🧾"),
+                _ => (key.to_string(), "⚖️"),
+            };
+            let line = hit_line(&h);
+            results.push(json!({
+                "type": "article",
+                // an id is at most 64 bytes: the kind and the key
+                "id": format!("{}:{}", &kind.chars().take(1).collect::<String>(), key).chars().take(60).collect::<String>(),
+                "title": format!("{icon} {title}"),
+                "description": line.trim_start_matches(['🏢', '🧾', '⚖', '\u{fe0f}', ' ']).to_string(),
+                "input_message_content": { "message_text": line },
+            }));
+        }
+    }
+    sh.outbox.answer_inline(id, &results).await;
+}
+
 pub async fn handle_update(sh: Arc<Shared>, u: Value) {
+    if let Some(iq) = u.get("inline_query") {
+        inline_answer(&sh, iq).await;
+        return;
+    }
     if let Some(cb) = u.get("callback_query") {
         let uid = cb["from"]["id"].as_i64().unwrap_or(0);
         let chat = cb["message"]["chat"]["id"].as_i64().unwrap_or(uid);

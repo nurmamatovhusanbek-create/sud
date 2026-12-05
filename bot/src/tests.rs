@@ -1316,6 +1316,32 @@ mod orders {
         assert_eq!(get(&sh, "/api/orders/opponent?tin=202858483", None).await.0, StatusCode::UNAUTHORIZED);
     }
 
+    fn inline(user: i64, query: &str) -> Value {
+        json!({ "inline_query": { "id": "iq1", "from": { "id": user }, "query": query, "offset": "" } })
+    }
+
+    #[tokio::test]
+    async fn an_inline_query_gets_cards_for_a_member_and_nothing_for_anyone_else() {
+        let (sh, _b) = with_orders().await;
+        // a member: the case and the company, as small articles whose message is the one line
+        handle_update(sh.clone(), inline(4242, "2-1004-25")).await;
+        let a = sh.outbox.inline_answers();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].0, "iq1");
+        assert!(!a[0].1.is_empty(), "{:?}", a[0].1);
+        let first = &a[0].1[0];
+        assert_eq!(first["type"], "article");
+        assert!(first["title"].as_str().unwrap().contains("2-1004-25"), "{first}");
+        assert!(first["input_message_content"]["message_text"].as_str().unwrap().contains("2-1004-25"));
+        assert!(first["id"].as_str().unwrap().len() <= 64);
+        // a stranger, and a too short text: an answer with no results (the query is always answered, or the client waits)
+        handle_update(sh.clone(), inline(999, "2-1004-25")).await;
+        handle_update(sh.clone(), inline(4242, "2-")).await;
+        let a = sh.outbox.inline_answers();
+        assert_eq!(a.len(), 3);
+        assert!(a[1].1.is_empty() && a[2].1.is_empty());
+    }
+
     #[tokio::test]
     async fn the_export_sends_the_filtered_orders_as_a_csv_to_the_askers_chat() {
         let (sh, _b) = with_orders().await;

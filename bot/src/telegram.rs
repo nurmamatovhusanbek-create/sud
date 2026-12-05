@@ -214,8 +214,13 @@ impl Tg {
         let _ = self.call::<Value>("answerCallbackQuery", &json!({ "callback_query_id": id })).await;
     }
 
+    /// the answer to «@bot text» typed in any chat: the results as small articles (a person who is not allowed gets none)
+    pub async fn answer_inline(&self, id: &str, results: &[Value]) {
+        let _ = self.call::<Value>("answerInlineQuery", &json!({ "inline_query_id": id, "results": results, "cache_time": 20, "is_personal": true })).await;
+    }
+
     pub async fn set_webhook(&self, url: &str, secret: &str) -> Result<(), String> {
-        self.call::<Value>("setWebhook", &json!({ "url": url, "secret_token": secret, "allowed_updates": ["message", "callback_query"], "max_connections": 4 })).await.map(|_| ())
+        self.call::<Value>("setWebhook", &json!({ "url": url, "secret_token": secret, "allowed_updates": ["message", "callback_query", "inline_query"], "max_connections": 4 })).await.map(|_| ())
     }
 
     /// Telegram allows either a webhook or getUpdates, never both: the app's «Kanalni topish» reads getUpdates, so while the operator tests it the webhook is taken off.
@@ -363,6 +368,8 @@ pub struct CaptureBox {
     pub sent: Mutex<Vec<Sent>>,
     pub edited: Mutex<Vec<Sent>>,
     pub pinned: Mutex<HashMap<i64, (i64, String)>>,
+    /// the answers to inline queries: the query id and its results
+    pub inline: Mutex<Vec<(String, Vec<Value>)>>,
     /// the files sent (`send_document`): chat, name, bytes, caption
     pub docs: Mutex<Vec<(i64, String, Vec<u8>, String)>>,
     /// every pin call made (chat, message id): a test checks that pinning is not repeated
@@ -452,6 +459,19 @@ impl Outbox {
     pub async fn answer_callback(&self, id: &str) {
         if let Outbox::Telegram(t) = self {
             t.answer_callback(id).await;
+        }
+    }
+    pub async fn answer_inline(&self, id: &str, results: &[Value]) {
+        match self {
+            Outbox::Telegram(t) => t.answer_inline(id, results).await,
+            Outbox::Capture(c) => c.inline.lock().unwrap().push((id.to_string(), results.to_vec())),
+        }
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn inline_answers(&self) -> Vec<(String, Vec<Value>)> {
+        match self {
+            Outbox::Capture(c) => c.inline.lock().unwrap().clone(),
+            _ => Vec::new(),
         }
     }
     #[cfg_attr(not(test), allow(dead_code))]
