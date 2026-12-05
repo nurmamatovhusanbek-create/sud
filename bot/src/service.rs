@@ -551,6 +551,14 @@ impl Shared {
         Ok(crate::profile::opponent(&*self.derived().await?, tin))
     }
 
+    /// the orders a query matches as a CSV file: (the file, rows in it, rows the query matched)
+    pub async fn export_orders(&self, q: &orders::Query, tin: &str) -> AppResult<(Vec<u8>, usize, usize)> {
+        let d = self.derived().await?;
+        let total = d.matched_orders(q, tin).count();
+        let (bytes, n) = crate::export::orders_csv(d.matched_orders(q, tin));
+        Ok((bytes, n, total))
+    }
+
     pub async fn orders_page(&self, q: &orders::Query, tin: &str, offset: usize, limit: usize) -> AppResult<Value> {
         Ok(self.derived().await?.orders_page(q, tin, offset, limit))
     }

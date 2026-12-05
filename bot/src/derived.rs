@@ -369,6 +369,21 @@ impl Derived {
     /// the page of the Qarorlar tab: the counts behind the filter chips (of everything the OTHER filters leave) and the rows of one page. `tin` narrows to one company (its cases, and the
     /// cases where it is only a PARTY with a sure STIR).
     pub fn orders_page(&self, q: &Query, tin: &str, offset: usize, limit: usize) -> Value {
+        let page = self.page_for(q, tin);
+        let mut out = page.meta.clone();
+        out["total"] = json!(page.matched.len());
+        out["rows"] = Value::Array(page.matched.iter().skip(offset).take(limit).map(|i| orders::to_json(&self.orders[*i as usize])).collect());
+        out
+    }
+
+    /// every order a query matches, in the list's order (the export of the Qarorlar tab)
+    pub fn matched_orders<'a>(&'a self, q: &Query, tin: &str) -> impl Iterator<Item = &'a Order> + 'a {
+        let page = self.page_for(q, tin);
+        (0..page.matched.len()).map(move |k| &self.orders[page.matched[k] as usize])
+    }
+
+    /// the counts and matched rows of a query: from the small cache, or worked out (and kept)
+    fn page_for(&self, q: &Query, tin: &str) -> Arc<PageMeta> {
         let key = page_key(q, tin);
         let cached = self.pages.lock().unwrap().get(&key).cloned();
         let page = match cached {
@@ -384,10 +399,7 @@ impl Derived {
                 p
             }
         };
-        let mut out = page.meta.clone();
-        out["total"] = json!(page.matched.len());
-        out["rows"] = Value::Array(page.matched.iter().skip(offset).take(limit).map(|i| orders::to_json(&self.orders[*i as usize])).collect());
-        out
+        page
     }
 
     fn compute_page(&self, q: &Query, tin: &str) -> PageMeta {

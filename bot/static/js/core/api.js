@@ -112,6 +112,8 @@ export const api = {
   orderProfile: (p, o) => get(`/api/orders/profile?${q(p)}`, o),
   /** a company's file across the orders: { tin } → { opponent } (null when no order names it) */
   orderOpponent: (p, o) => get(`/api/orders/opponent?${q(p)}`, o),
+  /** «CSV yuborish»: the orders the filters match (the list's own fields) go to the person's chat as a CSV file → { rows, total } */
+  ordersExport: (p, o) => post('/api/orders/export', p, o),
   /** «Botga yuborish»: the bot sends the order's PDF to the person's chat */
   ordersSend: (pdfId, o) => post('/api/orders/send', { pdfId }, o),
   /** «Yuklash»: ask the app to download an order that was found but not downloaded → { status, message } */

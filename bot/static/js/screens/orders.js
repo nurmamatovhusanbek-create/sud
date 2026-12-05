@@ -7,7 +7,8 @@ import { go, remember } from '../core/router.js'
 import { num } from '../core/format.js'
 import { d } from '../core/text.js'
 import { pageSize, setPageSize } from '../core/page-size.js'
-import { COURT } from './common.js'
+import { Action, COURT } from './common.js'
+import { can } from '../core/me.js'
 
 const debounce = (fn, ms = 300) => { let t = 0; return (v) => { clearTimeout(t); t = setTimeout(() => fn(v), ms) } }
 
@@ -97,7 +98,12 @@ export function ordersTab(route, { signal }, opts = {}) {
         h('div', { class: 'section-label' }, `${num(r.total)} ta qaror`),
         pager(),
         h('div', { class: 'list' }, ...r.rows.map((o) => orderRow(o))),
-        pager(true))
+        pager(true),
+        // the whole filtered list (not this page) as a CSV file in the person's own chat; the same function as sending one PDF
+        can('files') && Action({ label: 'CSV yuborish (botga)', busy: 'Fayl tayyorlanmoqda…', variant: 'tonal', run: async () => {
+          const j = await api.ordersExport({ ...st }, { signal })
+          return { message: j.total > j.rows ? `${num(j.rows)} ta qaror (jami ${num(j.total)}) botning chatiga yuborildi.` : `${num(j.rows)} ta qaror botning chatiga yuborildi: Telegramda botni oching.`, again: true }
+        } }))
     } catch (e) {
       if (e?.name === 'AbortError') return
       results.replaceChildren(ErrorBox(e.message, () => load(facets)))

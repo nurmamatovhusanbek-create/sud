@@ -1317,6 +1317,30 @@ mod orders {
     }
 
     #[tokio::test]
+    async fn the_export_sends_the_filtered_orders_as_a_csv_to_the_askers_chat() {
+        let (sh, _b) = with_orders().await;
+        let me = signed(4242);
+        let (st, j) = post_json(&sh, "/api/orders/export", json!({ "category": "Qarz" }), Some(&me)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["rows"], 8);
+        let docs = sh.outbox.docs();
+        assert_eq!(docs.len(), 1);
+        let (chat, name, bytes, caption) = &docs[0];
+        assert_eq!(*chat, 4242);
+        assert!(name.starts_with("qarorlar-") && name.ends_with(".csv"), "{name}");
+        assert!(caption.contains("8 ta qaror"), "{caption}");
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert_eq!(text.trim_end().split("\r\n").count(), 9, "the header and eight orders");
+        // the filters narrow it: one named court, one order
+        let (_, one) = post_json(&sh, "/api/orders/export", json!({ "courtName": "andijon viloyat sudi" }), Some(&me)).await;
+        assert_eq!(one["rows"], 1);
+        // nothing matches: nothing is sent, and the person is told why
+        let before = sh.outbox.docs().len();
+        let (st, _) = post_json(&sh, "/api/orders/export", json!({ "category": "Boshqa" }), Some(&me)).await;
+        assert_eq!((st, sh.outbox.docs().len()), (StatusCode::BAD_REQUEST, before));
+    }
+
+    #[tokio::test]
     async fn the_api_filters_by_named_court_category_and_judge_and_offers_their_values() {
         let (sh, _b) = with_orders().await;
         let me = signed(4242);

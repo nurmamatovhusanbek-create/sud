@@ -171,6 +171,25 @@ pub async fn order_opponent(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<
     Ok(Json(json!({ "ok": true, "opponent": file })))
 }
 
+/// «CSV yuborish»: the orders the Qarorlar filters match (the same fields as the list, in a JSON body) go to the person's chat as a CSV file Excel opens.
+pub async fn orders_export(u: AuthUser, sh: Sh, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    u.need(Feat::Orders)?;
+    u.need(Feat::Files)?;
+    // the body carries the list's own parameters (strings or numbers), read as the query string is
+    let q: HashMap<String, String> = body.as_object().map(|o| o.iter().filter_map(|(k, v)| match v { Value::String(s) => Some((k.clone(), s.clone())), Value::Number(n) => Some((k.clone(), n.to_string())), _ => None }).collect()).unwrap_or_default();
+    let t = if get(&q, "tin").is_empty() { String::new() } else { tin(&q)? };
+    let (bytes, rows, total) = sh.export_orders(&order_query(&q), &t).await?;
+    if rows == 0 {
+        return Err(AppError::BadRequest("Bu filtr boʻyicha qaror yoʻq: yuboriladigan narsa yoʻq".into()));
+    }
+    let name = format!("qarorlar-{}.csv", crate::date::today(crate::state::now()));
+    let caption = if total > rows { format!("{rows} ta qaror (jami {total}: birinchi {rows} tasi)") } else { format!("{rows} ta qaror") };
+    if !sh.outbox.send_document(u.id, &name, &bytes, &caption).await {
+        return Err(AppError::Upstream("Faylni yuborib boʻlmadi: Telegram qabul qilmadi. Birozdan soʻng qayta urining.".into()));
+    }
+    Ok(Json(json!({ "ok": true, "rows": rows, "total": total })))
+}
+
 fn pdf_id_of(body: &Value) -> AppResult<String> {
     let id = body["pdfId"].as_str().unwrap_or("");
     if crate::orders::is_pdf_id(id) {
