@@ -1,0 +1,46 @@
+# STATE — what the app is and what is true right now (5 Dec 2026)
+
+Update this file when a feature ships, a field result changes the picture, or a decision is taken. Keep it short: STRUCTURE is in [MAP.md](./MAP.md), RUN-TIME STEPS in [FLOWS.md](./FLOWS.md), WHY in [design-notes.md](./design-notes.md), the Rust question in [RUST-PLAN.md](./RUST-PLAN.md).
+
+## 1. What it is, and the owner's scale
+
+Private localhost tool of ONE operator on Windows (`Sud.bat` → `bun run dev`): looks up Uzbek companies, their court cases and bills, collects the court's PUBLISHED decisions («Qarorlar») with their PDF files, finds the parties of each decision, fills legal documents, and mirrors everything encrypted into the operator's own Telegram channel, from which the Rust bot (Render) serves a Mini App and chat to the operator's team.
+
+Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDFs on disk, ≈ 38 700 parties found, one court type has ≈ 200 000 orders still to read; the captcha base held ≈ 21 000 solved pictures when only 4 000 were kept (limit now 30 000); 10 Cloudflare workers on 5 accounts; Gemini keys ×4–5 for the picture reader.
+
+## 2. Shipped features and how far each is confirmed
+
+| Area | State | Confirmed how |
+|---|---|---|
+| Company lookup, cases, bills, profile, report PDF, documents (.docx), talabnoma | stable | in daily use |
+| Kuzatuv, auto backup, Telegram bot + Mini App, reminders, watchdog | stable | in daily use; bot deployed |
+| Remote control of downloads/parties from the phone (admin, biometric or password) | shipped and deployed | the password path works; the fingerprint path needs Telegram's biometry permission for the bot (the screen says how); not confirmed on the owner's phone |
+| Orders: company job, filter search, **«Yangilarini olish»** (new pages only) | shipped | tests; not yet seen on a 200 k court |
+| Orders: download all, journal («Jurnal»), stall guard, batch + schedule | shipped | owner ran 682 downloads in one run (2 problems) |
+| **Parallel downloads** (`DOWNLOAD_LANES` 1..10, per-route file gates, read-ahead) | shipped 5 Dec, default 1 | tests only. **Next field step: set 3, watch the journal, then raise.** |
+| **Captcha: reader first, model second** (Settings › Captcha, default 5 pictures) | shipped 5 Dec | tests only. First field log (before restart, old build) showed model 54 % of pictures; expect ≈ 5 % |
+| **Reader hourly cap scales with answers; late model answers dropped** | shipped 5 Dec | tests; the owner's log showed the cap pausing the reader at «80/20» |
+| Parties: orginfo name matching (head office, same-name groups, exact-name page reading), «Nega aniqlanmadi» | shipped | owner's examples encoded as tests; real-data effect unverified |
+| Telegram list seeded with existing companies; Mini App watch button follows real state | seeded: shipped. **Button fix (`8caffb8`) is NOT deployed** to Render; owner said skip unless he says «deploy» | – |
+
+## 3. Known problems and open decisions
+
+1. **Orders live in the JS heap** (`store.allOrders`, 512 JSONL shards) and each page turn rescans them; `downloads.jsonl` is re-parsed in full and the PDF folder re-read after every saved file. Fine at 33 k; at 200 k ≈ +370 MB and seconds per request. See RUST-PLAN §3–4 (first fix: incremental, in TypeScript; then SQLite).
+2. **Proof-of-work blocks the event loop** ≈ 125 ms per picture (difficulty 16); with 10 lanes ≈ 0.3 s per file. Candidate for the first Rust/WASM module.
+3. **Gemini timeouts** appear in bursts (all keys at once, then answers together); each timeout rests that key 30 s. With reader first the models should be rare; if timeouts persist, add a per-key in-flight limit.
+4. **The order PDFs are never opened.** Parties are guessed from names. Whether the civil/economic PDFs carry a text layer is unchecked (owner: select text in one downloaded PDF). If yes, reading parties from the decision itself is the best accuracy win and the best Rust job.
+5. The captcha site never hands out a token without a picture (0 % on every route).
+6. Cloudflare free plan ≈ 100 000 requests/day/account; a file costs ≈ 5–7 requests now (reader-first adds ≈ 2 per extra picture). 5 accounts ⇒ ≈ 500 k/day.
+7. Live scraping cannot be tested from the sandbox (public.sud.uz, billing, my.sud.uz blocked); `recaptcha.sud.uz` answers a neutral PoW call (difficulty 16), `jadvalapi.sud.uz`, `sud.uz`, `orginfo.uz`, `admin.chamber.uz` answer plain GETs.
+
+## 4. What the owner still has to do (not in code)
+
+* Restart the PC app after each update (the old build keeps running until then; the captcha numbers pasted on 5 Dec came from the old build).
+* Set `ADMIN_PASSWORD` (Render) for remote control; tick «Masofaviy boshqaruv» in Settings › Telegram.
+* Run «Aniqlanmaganlarni qayta tekshirish» once after the parties changes.
+* Try parallel downloads at 3 lanes; compare «model:» in Settings › Captcha before/after a day.
+* Decide: is an extra Rust module wanted now (RUST-PLAN §4 order), and send one downloaded PDF's text-selectability answer.
+
+## 5. Gates and workflow (short; AGENTS.md has the rules)
+
+`bun run typecheck` · `bun run lint` · `bun test src/core src/lib src/server` · `bun run map` + `bun run map:check` · `cd bot && cargo test` — run each separately and read the real exit code (twice a green-looking chain hid a failing test). Commit with the two trailers, push the branch AND `branch:main`; never open a PR; deploy the bot only when the owner says «deploy».
