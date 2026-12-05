@@ -127,7 +127,7 @@ Layers (imports point down): `telegram` → `backup`/`crypto` → `state` → `i
 | `main.rs`, `config.rs`, `state.rs` | start-up, settings from the environment (never logged), shared state |
 | `telegram.rs`, `pacing.rs`, `http/webhook.rs` | Bot API in two halves; Telegram's own send limits kept before it says `429`; the webhook (secret in path + header) |
 | `backup.rs`, `crypto.rs`, `sync.rs` | read the pinned manifest and buckets (byte-compatible with `lib/backup-crypto.ts`), keep the locator fresh |
-| `index.rs`, `derived.rs`, `date.rs`, `translit.rs`, `party.rs` | locator by prefix, per-backup derived tables, Uzbek-time dates, Cyrillic→Latin (= `core/translit.ts`), who is plaintiff/defendant |
+| `index.rs`, `derived.rs`, `date.rs`, `translit.rs`, `party.rs` | locator by prefix (per company one string + small records, `Shard::build` / `Index::insert`), per-backup derived tables (`RowIx` = `CaseIx` + `ComboIx` shared; memory numbers: `membench.rs`, test build only), Uzbek-time dates, Cyrillic→Latin (= `core/translit.ts`), who is plaintiff/defendant |
 | `service.rs`, `orders.rs`, `domain.rs`, `format.rs`, `error.rs` | typed answers (the Mini App's schema), court orders, Telegram-HTML messages |
 | `http/{mod,api,assets,link}.rs`, `auth.rs`, `ratelimit.rs` | Mini App JSON API, embedded static files (touch `http/assets.rs` before `cargo build` after changing `static/`), signed `initData`, per-person limiter, the two signed doors for the app |
 | `chat.rs`, `admin.rs`, `access.rs`, `order_menu.rs`, `notices.rs`, `prefs.rs`, `digest.rs` | chat commands/buttons, admin panel and requests, who may do what, notification inbox, reminder settings, morning/evening messages |

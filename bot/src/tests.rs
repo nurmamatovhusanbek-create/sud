@@ -301,7 +301,7 @@ mod names {
         let sh = bot(&b);
         sh.sync().await.unwrap();
         let c = sh.case_view(ORDER_ONLY).await.unwrap();
-        assert_eq!((c.court.as_str(), c.year, c.tin.as_str(), c.role), ("civil", 25, "", ""));
+        assert_eq!((&*c.court, c.year, c.tin.as_str(), c.role), ("civil", 25, "", ""));
         assert_eq!(c.detail["general"]["caseStatus"], "Ko‘rilmoqda");
         assert!(c.bills.is_empty() && c.companies.is_empty());
         // a case with no page anywhere is still «not in the backup»

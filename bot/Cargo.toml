@@ -8,7 +8,7 @@ description = "Sud tizimi: standalone Telegram bot and Mini App that searches th
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 axum = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 aes-gcm = "0.10"
 scrypt = "0.11"
@@ -29,7 +29,8 @@ tower = { version = "0.5", features = ["util"] }
 opt-level = 3
 
 [profile.release]
-opt-level = 2
-codegen-units = 8
+opt-level = 3
+lto = "fat"
+codegen-units = 1
 panic = "abort"
 strip = true

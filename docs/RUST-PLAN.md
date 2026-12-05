@@ -11,6 +11,7 @@ Written Dec 2026 after measuring the real code (`scripts/bench/`). Rule for this
 | 2b | The readers that want the whole archive: the backup's `orders:<yy>` buckets, the party job's case list, the download schedule's pick, purge, restore, HAR import, the filter crawl's known ids, the data map | **done** (same module; `orders-buckets.ts`, `party-job-real.ts`, `download-schedule-real.ts`, `purge-hidden.ts`, `orders-restore.ts`, `import-har/route.ts`, `data-map.ts`) | no copy of the archive as JS objects any more: Rust renders each year's bucket (byte for byte what the TypeScript renders: tested on text with quotes, escapes, emoji, U+2028, capitals, fractional file times, tombstones) when the backup asks for it; the others ask the index a question (by id, by file ids, the distinct cases, which cases have an order…) |
 | 2c | Index speed and size | **done** | text borrowed from each line instead of copied, FxHash for the id maps, one-pass ASCII fold, **file ids stored as 16 raw bytes**, **court + judge + category interned together** (a few hundred combinations; their folded text is searched once per combination, not once per order; the file name is searched on its own and across the joining space, tested against the folded whole), the rare «id as written» moved out of the row, a deep page taken with two selections instead of a sort of everything: **200 000 orders: 384 bytes an order (was 527), ingest 310–350 ms native / ≈ 650 ms WASM; 1 000 000 orders: 394 bytes an order = 375 MB (was ≈ 630), first page 45–90 ms (the machine's timings vary by half between runs), deep page ≈ 120 ms (was 320)** (`native/orders/examples/ingest.rs`) |
 | 3 | Backup bucket gzip / gunzip on the event loop | **done, no Rust needed** (`zlib` is native C already; it was the SYNC calls that froze every lane for a second) | `backup.ts` / `telegram-index.ts` use the thread pool (`zlib.gzip` / `gunzip`); `scryptSync` (≈ 100 ms once per backup or restore) is left |
+| 3b | The bot's own memory (Render, 512 MB): locator, derived tables, bucket opening | **done, committed, not deployed** (`bot/src/{index,derived,orders,backup,state}.rs`, measured by `bot/src/membench.rs`) | locator 255 → 36 MB per 1 M rows, Derived 267-350 → 154 MB per 200 k orders, first page 85 → 46 ms; list of cuts in design-notes 26 |
 | 4 | Party name matching | not done | irrelevant (network-bound) |
 | 5 | Reading the order PDFs (parties from the decision text) | **owner said: not wanted** | – |
 
@@ -18,7 +19,7 @@ What is still linear in the archive (known, measured, acceptable): `allOrders()`
 
 ## 1. Where Rust lives
 
-`bot/` (Render): the Telegram bot and Mini App, 12 900 lines, own crate, `cargo test` (230 tests). Layout: [MAP.md](./MAP.md) §7. `native/` (the owner's PC): two WebAssembly modules, `pow` and `orders`, see §7 below. The app (Next.js, Bun/Node) is TypeScript; the captcha reader is `onnxruntime-node` (already native).
+`bot/` (Render): the Telegram bot and Mini App, 12 900 lines, own crate, `cargo test` (228 tests). Layout: [MAP.md](./MAP.md) §7. `native/` (the owner's PC): two WebAssembly modules, `pow` and `orders`, see §7 below. The app (Next.js, Bun/Node) is TypeScript; the captcha reader is `onnxruntime-node` (already native).
 
 ## 2. The honest picture: what limits the app (analysis that preceded the work; §0 has the outcome)
 

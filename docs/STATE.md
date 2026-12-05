@@ -22,6 +22,7 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 | **Reader hourly cap scales with answers; late model answers dropped** | shipped 5 Dec | tests; the owner's log showed the cap pausing the reader at «80/20» |
 | **Rust modules in the app: proof-of-work and the orders index** (`native/`, `docs/RUST-PLAN.md` §7) | shipped 5 Dec, on by default (`SUD_NATIVE=0` = off) | cargo tests, differential tests against the TypeScript, a real standalone server on a seeded 60 k-order folder (answers identical), the dev server under Node 22. NOT yet seen on the owner's real archive and Windows disk: **first thing to check after the restart: Qarorlar opens, the numbers equal yesterday's, and the server log has no «[native] … plain way» line** |
 | Parties: orginfo name matching (head office, same-name groups, exact-name page reading), «Nega aniqlanmadi» | shipped | owner's examples encoded as tests; real-data effect unverified |
+| **Bot memory/speed pass** (locator 268 → 37 bytes a row, Derived 267-350 → 154 MB at 200 k orders, ≤ 2 buckets opened at once, 2 workers, LTO) | done 5 Dec, committed, **NOT deployed** (owner says «deploy») | `cargo test` 228, `membench` numbers in design-notes 26; not yet seen on Render |
 | Telegram list seeded with existing companies; Mini App watch button follows real state | seeded: shipped. **Button fix (`8caffb8`) is NOT deployed** to Render; owner said skip unless he says «deploy» | – |
 
 ## 3. Known problems and open decisions

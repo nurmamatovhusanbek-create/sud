@@ -183,7 +183,7 @@ impl Shared {
             crate::derived::Derived::build(gen, all, companies, hearings, &|tin, f| {
                 if let Some(sh) = s.index.shard(tin) {
                     for c in &sh.cases {
-                        f(&c.key);
+                        f(sh.key(c));
                     }
                 }
             })
@@ -336,9 +336,9 @@ impl Shared {
         let q = q.trim();
         let mut total = 0;
         let mut rows = Vec::new();
-        for c in sh.cases.iter().filter(|c| (court.is_empty() || c.court == court) && (q.is_empty() || c.key.contains(q))) {
+        for c in sh.cases.iter().filter(|c| (court.is_empty() || c.court() == court) && (q.is_empty() || sh.key(c).contains(q))) {
             if total >= offset && rows.len() < limit {
-                rows.push(CaseRef { key: c.key.to_string(), court: c.court.to_string(), year: u32::from(c.yy) });
+                rows.push(CaseRef { key: sh.key(c).to_string(), court: c.court().to_string(), year: u32::from(c.yy) });
             }
             total += 1;
         }
@@ -366,9 +366,8 @@ impl Shared {
 
     /// One case: its stored detail, its list row, and its bills (the registration year and the years around it).
     pub async fn case_view(&self, num: &str) -> AppResult<CaseView> {
-        let found = { self.st.read().await.index.case(num).cloned() };
-        let Some(entries) = found else { return self.case_from_details(num).await };
-        let e = entries.first().cloned().ok_or_else(|| AppError::NotFound("Bunday ish raqami zaxirada yoʻq".into()))?;
+        let entries = { self.st.read().await.index.case_holders(num) };
+        let Some(e) = entries.first().cloned() else { return self.case_from_details(num).await };
         let mut detail = Value::Null;
         if let Some(t) = self.bucket_text(&format!("details:{}:{}", e.court, e.yy)).await.map_err(Self::upstream)? {
             for r in rows(&t).into_iter().filter(|r| str_at(r, 1) == num) {
@@ -486,7 +485,7 @@ impl Shared {
     }
 
     /// The parties of the cases of these registration years (all years when `None`), from the `parties:<yy>` buckets the app's «Tomonlar» job writes: normalised case number → parties.
-    async fn parties_of_years(&self, years: Option<&std::collections::BTreeSet<u32>>) -> std::collections::HashMap<String, Vec<orders::Party>> {
+    async fn parties_of_years(&self, years: Option<&std::collections::BTreeSet<u32>>) -> std::collections::HashMap<String, orders::Parties> {
         let names: Vec<String> = {
             self.st.read().await.manifest.as_ref().map(|m| m.buckets.iter().filter(|b| b.name.strip_prefix("parties:").and_then(|y| y.parse::<u32>().ok()).is_some_and(|y| years.is_none_or(|ys| ys.contains(&y)))).map(|b| b.name.clone()).collect()).unwrap_or_default()
         };
@@ -555,7 +554,7 @@ impl Shared {
         if o.saved {
             return Ok((crate::link::Queued::Recent(0), o)); // it has been downloaded since: nothing to ask
         }
-        let what = crate::link::What::Order { pdf_id: pdf_id.to_string(), case: o.case.clone(), instance: o.instance.clone() };
+        let what = crate::link::What::Order { pdf_id: pdf_id.to_string(), case: o.case.clone(), instance: o.instance.to_string() };
         let asked = self.link.lock().unwrap().ask(what, chat, crate::state::now());
         Ok((asked, o))
     }
@@ -619,7 +618,7 @@ impl Shared {
     }
 
     pub async fn bill_view(&self, number: &str) -> AppResult<Bill> {
-        let e = { self.st.read().await.index.bill(number).cloned() }.ok_or_else(|| AppError::NotFound("Bunday kvitansiya zaxirada yoʻq".into()))?;
+        let e = { self.st.read().await.index.bill(number) }.ok_or_else(|| AppError::NotFound("Bunday kvitansiya zaxirada yoʻq".into()))?;
         let t = self.bucket_text(&format!("bills:{}:{}", e.tin, e.year)).await.map_err(Self::upstream)?.ok_or_else(|| AppError::NotFound("Kvitansiya boʻlagi zaxirada yoʻq".into()))?;
         rows(&t).into_iter().find(|r| str_at(r, 1) == number).map(|r| bill_of(&r)).ok_or_else(|| AppError::NotFound("Kvitansiya topilmadi".into()))
     }

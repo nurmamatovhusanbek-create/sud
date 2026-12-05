@@ -17,27 +17,47 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-/// per order: what a filter compares, computed once
+/// per order: what a filter compares. The long texts are SHARED: every order of one case holds ONE pointer to the case's texts and party lists, every order of one court + judge +
+/// category ONE pointer to the lower-case texts (a few hundred combinations in a whole archive), so an order costs two pointers and two small values, not a few hundred bytes.
 #[derive(Debug, Default, Clone)]
 pub struct RowIx {
-    /// the normalised case number (`orders::norm`)
-    pub norm: String,
-    pub case_lc: String,
-    /// «court judge category» in Latin, lower case (the text filter's haystack)
-    pub hay: String,
+    pub case: Arc<CaseIx>,
+    pub combo: Arc<ComboIx>,
     /// the outcome key of the result («rejected»), when the result is one we know
     pub outcome: Option<&'static str>,
     pub year: Option<u32>,
-    pub court_lc: String,
-    pub cat_lc: String,
-    pub judge_lc: String,
+}
+
+/// what is worked out once per case (all its instances share it)
+#[derive(Debug, Default)]
+pub struct CaseIx {
+    /// the normalised case number (`orders::norm`)
+    pub norm: String,
+    pub case_lc: String,
     /// `fold_name` of each party's name (for the party filter and the text filter)
     pub pfold: Vec<String>,
     /// the keys of the non-person parties of the order's case (`t:<STIR>` or `n:<folded name>`), once each, with the party they came from
     pub pkeys: Vec<(String, u16)>,
 }
 
-fn row_ix(o: &Order) -> RowIx {
+/// what is worked out once per court + judge + category
+#[derive(Debug, Default)]
+pub struct ComboIx {
+    /// «court judge category» in Latin, lower case (the text filter's haystack)
+    pub hay: String,
+    pub court_lc: String,
+    pub cat_lc: String,
+    pub judge_lc: String,
+}
+
+/// what is worked out once per case / per court-judge-category combination, for `row_ix`
+#[derive(Default)]
+struct Shares<'a> {
+    cases: HashMap<(&'a str, usize), Arc<CaseIx>>,
+    combos: HashMap<(&'a str, &'a str, &'a str), Arc<ComboIx>>,
+}
+
+fn case_share(o: &Order) -> Arc<CaseIx> {
     let mut once = HashSet::new();
     let mut pkeys = Vec::new();
     let pfold: Vec<String> = o.parties.iter().map(|p| fold_name(&p.name)).collect();
@@ -50,18 +70,23 @@ fn row_ix(o: &Order) -> RowIx {
             pkeys.push((key, i as u16));
         }
     }
-    RowIx {
-        norm: orders::norm(&o.case),
-        case_lc: o.case.to_lowercase(),
+    Arc::new(CaseIx { norm: orders::norm(&o.case), case_lc: o.case.to_lowercase(), pfold, pkeys })
+}
+
+fn combo_share(o: &Order) -> Arc<ComboIx> {
+    Arc::new(ComboIx {
         hay: crate::translit::to_latin(&format!("{} {} {}", o.court, o.judge, o.category)).to_lowercase(),
-        outcome: orders::outcome(&o.result).map(|g| g.key),
-        year: orders::year_of(&o.case),
         court_lc: o.court.trim().to_lowercase(),
         cat_lc: o.category.trim().to_lowercase(),
         judge_lc: o.judge.trim().to_lowercase(),
-        pfold,
-        pkeys,
-    }
+    })
+}
+
+fn row_ix<'a>(o: &'a Order, sh: &mut Shares<'a>) -> RowIx {
+    // the parties of a case are ONE shared list (`Parties`), so the case text plus that list's address says «the same case with the same parties»
+    let case = sh.cases.entry((o.case.as_str(), Arc::as_ptr(&o.parties) as usize)).or_insert_with(|| case_share(o)).clone();
+    let combo = sh.combos.entry((&*o.court, &*o.judge, &*o.category)).or_insert_with(|| combo_share(o)).clone();
+    RowIx { case, combo, outcome: orders::outcome(&o.result).map(|g| g.key), year: orders::year_of(&o.case) }
 }
 
 /// a party filter as it is compared: a STIR exactly, or a folded name that is at least three letters (`orders::party_matches`, with the name folded once)
@@ -83,7 +108,7 @@ fn want_of(s: &str) -> Want {
 fn want_hits(w: &Want, o: &Order, ix: &RowIx) -> bool {
     match w {
         Want::Tin(t) => o.parties.iter().any(|p| &p.tin == t),
-        Want::Fold(f) => ix.pfold.iter().any(|n| n.contains(f.as_str())),
+        Want::Fold(f) => ix.case.pfold.iter().any(|n| n.contains(f.as_str())),
         Want::Never => false,
     }
 }
@@ -147,13 +172,13 @@ impl<'a> Prep<'a> {
         if self.cases.as_ref().is_some_and(|c| !c[i]) {
             f |= CASES;
         }
-        if !self.court_name.is_empty() && ix.court_lc != self.court_name {
+        if !self.court_name.is_empty() && *ix.combo.court_lc != *self.court_name {
             f |= CNAME;
         }
-        if !self.category.is_empty() && ix.cat_lc != self.category {
+        if !self.category.is_empty() && *ix.combo.cat_lc != *self.category {
             f |= CATEGORY;
         }
-        if !self.judge.is_empty() && ix.judge_lc != self.judge {
+        if !self.judge.is_empty() && *ix.combo.judge_lc != *self.judge {
             f |= JUDGE;
         }
         if !q.party.is_empty() && !want_hits(&self.party, o, ix) {
@@ -165,7 +190,7 @@ impl<'a> Prep<'a> {
         if q.year.is_some_and(|y| ix.year != Some(y)) {
             f |= YEAR;
         }
-        if !self.text_lc.is_empty() && !(ix.case_lc.contains(&self.text_lc) || ix.hay.contains(&self.text_lat) || want_hits(&self.text_want, o, ix)) {
+        if !self.text_lc.is_empty() && !(ix.case.case_lc.contains(self.text_lc.as_str()) || ix.combo.hay.contains(self.text_lat.as_str()) || want_hits(&self.text_want, o, ix)) {
             f |= TEXT;
         }
         f
@@ -184,19 +209,35 @@ fn page_key(q: &Query, tin: &str) -> String {
 }
 
 /// the commonest values of a text field (spelling kept from the first seen, blank ones left out), commonest first, equal counts alphabetical; at most `n`
-fn top_counts<'a>(items: impl Iterator<Item = (&'a str, &'a str)>, n: usize) -> Vec<(String, usize)> {
-    let mut seen: HashMap<&str, (&str, usize)> = HashMap::new();
-    for (lc, shown) in items {
+#[derive(Default)]
+struct TopCounter<'a> {
+    seen: HashMap<&'a str, (&'a str, usize)>,
+}
+
+impl<'a> TopCounter<'a> {
+    /// counted as the rows go by (no list of every row's pair is built first: at 200 000 rows that list alone was 6 MB per facet)
+    fn add(&mut self, lc: &'a str, shown: &'a str) {
         let t = shown.trim();
         if lc.is_empty() || t.is_empty() {
-            continue;
+            return;
         }
-        seen.entry(lc).or_insert((t, 0)).1 += 1;
+        self.seen.entry(lc).or_insert((t, 0)).1 += 1;
     }
-    let mut out: Vec<(String, usize)> = seen.into_values().map(|(t, c)| (t.to_string(), c)).collect();
-    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    out.truncate(n);
-    out
+    fn top(self, n: usize) -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = self.seen.into_values().map(|(t, c)| (t.to_string(), c)).collect();
+        out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        out.truncate(n);
+        out
+    }
+}
+
+#[cfg(test)]
+fn top_counts<'a>(items: impl Iterator<Item = (&'a str, &'a str)>, n: usize) -> Vec<(String, usize)> {
+    let mut c = TopCounter::default();
+    for (lc, shown) in items {
+        c.add(lc, shown);
+    }
+    c.top(n)
 }
 
 pub struct Derived {
@@ -232,17 +273,21 @@ pub struct Derived {
 
 /// how many queries' counts are kept (each holds at most one index per matching order)
 const PAGES_KEPT: usize = 48;
+/// the most matched-row indexes the cached pages hold together (3 million = 12 MB)
+const PAGES_ROWS: usize = 3_000_000;
 const TOP: usize = 200;
 
 impl Derived {
     /// Build from what the service has read: the orders (parties attached), the companies, and `cases_of`, which calls back with each case number of a company's list (the locator's).
     pub fn build(gen: String, orders: Vec<Order>, companies: Vec<Company>, mut hearings: Vec<Hearing>, cases_of: &dyn Fn(&str, &mut dyn FnMut(&str))) -> Derived {
         let orders = orders::newest_case_first(orders);
-        let ix: Vec<RowIx> = orders.iter().map(row_ix).collect();
+        let mut shares = Shares::default();
+        let ix: Vec<RowIx> = orders.iter().map(|o| row_ix(o, &mut shares)).collect();
+        drop(shares);
         let mut by_case: HashMap<String, Vec<usize>> = HashMap::new();
         let mut by_party_tin: HashMap<String, Vec<usize>> = HashMap::new();
         for (i, (o, x)) in orders.iter().zip(&ix).enumerate() {
-            by_case.entry(x.norm.clone()).or_default().push(i);
+            by_case.entry(x.case.norm.clone()).or_default().push(i);
             let mut seen: HashSet<&str> = HashSet::new();
             for p in o.parties.iter().filter(|p| p.tin.len() == 9 && orders::is_sure(&p.conf)) {
                 if seen.insert(p.tin.as_str()) {
@@ -331,7 +376,8 @@ impl Derived {
             None => {
                 let p = Arc::new(self.compute_page(q, tin));
                 let mut m = self.pages.lock().unwrap();
-                if m.len() >= PAGES_KEPT {
+                // by count AND by size: a page keeps the index of every row it matched (4 bytes each), and 48 pages of a 200 000-order list are 38 MB
+                if m.len() >= PAGES_KEPT || m.values().map(|p| p.matched.len()).sum::<usize>() + p.matched.len() > PAGES_ROWS {
                     m.clear();
                 }
                 m.insert(key, p.clone());
@@ -358,7 +404,7 @@ impl Derived {
             if let Some(rows) = self.by_party_tin.get(tin) {
                 // the cases where it is only a party count with every instance of the case (the parties belong to the case)
                 for i in rows.iter().filter(|i| orders::role_in(&self.orders[**i], tin).is_some()) {
-                    for j in &self.by_case[&self.ix[*i].norm] {
+                    for j in &self.by_case[&self.ix[*i].case.norm] {
                         mask[*j] = true;
                     }
                 }
@@ -366,15 +412,15 @@ impl Derived {
             Some(mask)
         };
         let prep = Prep::new(q, cases);
-        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
-        let mut results: BTreeMap<String, usize> = BTreeMap::new();
-        let mut instances: BTreeMap<String, usize> = BTreeMap::new();
+        // counted by the text as it is held (no new String per row), folded to lower/upper case once at the end
+        let mut courts_raw: HashMap<&str, usize> = HashMap::new();
+        let mut outcomes: HashMap<&str, usize> = HashMap::new();
+        let mut results_raw: HashMap<&str, usize> = HashMap::new();
+        let mut instances_raw: HashMap<&str, usize> = HashMap::new();
         let mut years: BTreeMap<u32, usize> = BTreeMap::new();
         let (mut saved, mut unsaved, mut all_companies) = (0usize, 0usize, 0usize);
         let mut by_company = vec![0usize; self.companies.len()];
-        let mut cname: Vec<(&str, &str)> = Vec::new();
-        let mut cats: Vec<(&str, &str)> = Vec::new();
-        let mut judges: Vec<(&str, &str)> = Vec::new();
+        let (mut cname, mut cats, mut judges) = (TopCounter::default(), TopCounter::default(), TopCounter::default());
         let mut party_seen: HashMap<&str, (usize, usize, u16)> = HashMap::new(); // key → (count, order index of the first, its party index)
         let mut matched: Vec<u32> = Vec::new();
         // a facet counts what the OTHER filters leave, so a choice never promises an empty list: a row counts for a facet when it fails at most that facet's own filter
@@ -385,13 +431,16 @@ impl Derived {
                 matched.push(i as u32);
             }
             if only(f, COURT) {
-                *courts.entry(o.court_type.to_lowercase()).or_default() += 1;
+                *courts_raw.entry(&*o.court_type).or_default() += 1;
             }
             if only(f, RESULT) && !o.result.is_empty() {
-                *results.entry(x.outcome.map_or_else(|| o.result.to_uppercase(), str::to_string)).or_default() += 1;
+                match x.outcome {
+                    Some(g) => *outcomes.entry(g).or_default() += 1,
+                    None => *results_raw.entry(&*o.result).or_default() += 1,
+                }
             }
             if only(f, INSTANCE) && !o.instance.is_empty() {
-                *instances.entry(o.instance.to_lowercase()).or_default() += 1;
+                *instances_raw.entry(&*o.instance).or_default() += 1;
             }
             if only(f, YEAR) {
                 if let Some(y) = x.year {
@@ -408,19 +457,34 @@ impl Derived {
                 }
             }
             if only(f, CNAME) {
-                cname.push((x.court_lc.as_str(), o.court.as_str()));
+                cname.add(&x.combo.court_lc, &o.court);
             }
             if only(f, CATEGORY) {
-                cats.push((x.cat_lc.as_str(), o.category.as_str()));
+                cats.add(&x.combo.cat_lc, &o.category);
             }
             if only(f, JUDGE) {
-                judges.push((x.judge_lc.as_str(), o.judge.as_str()));
+                judges.add(&x.combo.judge_lc, &o.judge);
             }
             if only(f, PARTY) {
-                for (k, pi) in &x.pkeys {
+                for (k, pi) in x.case.pkeys.iter() {
                     party_seen.entry(k.as_str()).or_insert((0, i, *pi)).0 += 1;
                 }
             }
+        }
+        let mut courts: BTreeMap<String, usize> = BTreeMap::new();
+        for (k, n) in courts_raw {
+            *courts.entry(k.to_lowercase()).or_default() += n;
+        }
+        let mut instances: BTreeMap<String, usize> = BTreeMap::new();
+        for (k, n) in instances_raw {
+            *instances.entry(k.to_lowercase()).or_default() += n;
+        }
+        let mut results: BTreeMap<String, usize> = BTreeMap::new();
+        for (k, n) in outcomes {
+            *results.entry(k.to_string()).or_default() += n;
+        }
+        for (k, n) in results_raw {
+            *results.entry(k.to_uppercase()).or_default() += n;
         }
         let values = |v: Vec<(String, usize)>| v.into_iter().map(|(k, n)| json!({ "value": k, "count": n })).collect::<Vec<_>>();
         let mut party_list: Vec<(String, String, String, usize)> = party_seen
@@ -446,7 +510,7 @@ impl Derived {
             "courts": courts,
             "results": results_json,
             "instances": instances.into_iter().map(|(k, n)| json!({ "value": k, "word": orders::instance_word(&k), "count": n })).collect::<Vec<_>>(),
-            "courtNames": values(top_counts(cname.into_iter(), TOP)), "categories": values(top_counts(cats.into_iter(), TOP)), "judges": values(top_counts(judges.into_iter(), TOP)),
+            "courtNames": values(cname.top(TOP)), "categories": values(cats.top(TOP)), "judges": values(judges.top(TOP)),
             "parties": party_list.into_iter().map(|(value, label, tin, n)| json!({ "value": value, "label": label, "tin": tin, "count": n })).collect::<Vec<_>>(),
             "companies": companies_json,
         });
@@ -486,10 +550,10 @@ mod tests {
             saved: n % 3 != 0,
             court_type: ["ECONOMIC", "CIVIL", "ADMINISTRATIVE"][n % 3].into(),
             saved_at: 0,
-            parties: vec![
+            parties: std::sync::Arc::new(vec![
                 party("plaintiff", &format!("«COMPANY{} TRADE» MCHJ", n % 7), &format!("30000000{}", n % 7), "company"),
                 party("defendant", if n % 2 == 0 { "Karimov Anvar Olimovich" } else { "ABC Servis" }, "", if n % 2 == 0 { "person" } else { "company" }),
-            ],
+            ]),
         }
     }
 
@@ -512,7 +576,7 @@ mod tests {
     fn the_prepared_filter_agrees_with_the_plain_query_on_every_order() {
         let d = derived(120);
         let sets: HashSet<String> = d.orders.iter().step_by(4).map(|o| orders::norm(&o.case)).collect();
-        let mask: Vec<bool> = d.ix.iter().map(|x| sets.contains(&x.norm)).collect();
+        let mask: Vec<bool> = d.ix.iter().map(|x| sets.contains(x.case.norm.as_str())).collect();
         let queries: Vec<Query> = vec![
             Query::default(),
             Query { q: "company3".into(), ..Default::default() },

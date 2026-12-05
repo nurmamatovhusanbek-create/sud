@@ -109,7 +109,7 @@ pub fn screen(all: &[Order], p: &Pick) -> (String, Value) {
     }
     for (i, o) in rows.iter().enumerate() {
         text.push_str(&format!("\n{}. <code>{}</code> · <b>{}</b>{}\n", offset + i + 1, crate::format::esc(&o.case), orders::instance_word(&o.instance), if o.saved { "" } else { " · ⏳ yuklanmagan" }));
-        let who = [o.court.as_str(), o.category.as_str()].iter().filter(|s| !s.is_empty()).map(|s| crate::format::esc(s)).collect::<Vec<_>>().join(" · ");
+        let who = [&*o.court, &*o.category].iter().filter(|s| !s.is_empty()).map(|s| crate::format::esc(s)).collect::<Vec<_>>().join(" · ");
         if !who.is_empty() {
             text.push_str(&format!("   {who}\n"));
         }
@@ -155,7 +155,7 @@ mod tests {
     use super::*;
 
     fn o(n: usize, court: &str, inst: &str, saved: bool) -> Order {
-        Order { id: format!("o{n}"), case: format!("2-1004-2603/{n}"), instance: inst.into(), result: "FULFILLED".into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{n}"), pdf_name: String::new(), size: 2048, saved, court_type: court.into(), saved_at: i64::from(saved), parties: Vec::new() }
+        Order { id: format!("o{n}"), case: format!("2-1004-2603/{n}"), instance: inst.into(), result: "FULFILLED".into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{n}"), pdf_name: String::new(), size: 2048, saved, court_type: court.into(), saved_at: i64::from(saved), parties: orders::no_parties() }
     }
 
     #[test]

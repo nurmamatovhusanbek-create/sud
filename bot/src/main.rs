@@ -37,9 +37,15 @@ mod watchdog;
 #[cfg(test)]
 mod testkit;
 #[cfg(test)]
+mod membench;
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: membench::Counting = membench::Counting;
+#[cfg(test)]
 mod tests;
 
-#[tokio::main]
+// two worker threads: the machine has a fraction of a CPU, and every extra thread brings its own stack and its own allocator arena
+#[tokio::main(worker_threads = 2)]
 async fn main() {
     let cfg = match config::Config::from_env() {
         Ok(c) => c,

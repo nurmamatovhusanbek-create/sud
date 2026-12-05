@@ -57,14 +57,19 @@ pub async fn open_pinned(source: &Source, chat: &str, pass: &str, known: Option<
 }
 
 fn gunzip(b: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
+    // a gzip ends with the length of what it holds (mod 2^32): one allocation of the right size, not a Vec that doubles (a doubling Vec peaks at up to 2x)
+    let hint = b.len().checked_sub(4).map(|i| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize).unwrap_or(0);
+    let mut out = Vec::with_capacity(if hint <= 256 * 1024 * 1024 { hint } else { 0 });
     flate2::read::GzDecoder::new(b).read_to_end(&mut out).map_err(|_| "Siqilgan boʻlak ochilmadi".to_string())?;
     Ok(out)
 }
 
 /// Download, check, open and unpack one bucket. Each piece is checked against its hash and its authentication tag, the whole against its keyed id.
 pub async fn fetch_bucket(source: &Source, key: &Key, b: &BucketRef) -> Result<Vec<u8>, String> {
-    let mut gz = Vec::new();
+    // at most two buckets are opened at the same time: a screen that asks for ten of them must not hold ten downloads, ten unpacked texts in the 512 MB
+    static OPENING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let _turn = OPENING.acquire().await.map_err(|_| "Zaxira yuklash toʻxtatildi".to_string())?;
+    let mut gz = Vec::with_capacity(b.parts.iter().map(|p| p.size).sum());
     for (i, p) in b.parts.iter().enumerate() {
         let f = source.file_bytes(&p.file_id).await?;
         if f.len() != p.size || sha256_hex(&f) != p.sha256 {

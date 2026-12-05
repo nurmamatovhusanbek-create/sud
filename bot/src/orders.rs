@@ -8,27 +8,37 @@
 
 use crate::format::esc;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Order {
     pub id: String,
     pub case: String,
-    pub instance: String,
-    pub result: String,
-    pub court: String,
-    pub judge: String,
-    pub category: String,
+    pub instance: Arc<str>,
+    pub result: Arc<str>,
+    pub court: Arc<str>,
+    pub judge: Arc<str>,
+    pub category: Arc<str>,
     pub pdf_id: String,
     pub pdf_name: String,
     pub size: u64,
     /// the PDF is in the backup (`pdf:<id>`); false = found, not downloaded
     pub saved: bool,
     /// ECONOMIC | CIVIL | ADMINISTRATIVE | CRIMINAL, as the app stored it
-    pub court_type: String,
+    pub court_type: Arc<str>,
     /// when the PDF was saved on the computer (ms); 0 = not downloaded
     pub saved_at: i64,
     /// the parties of the order's case (the app's «Tomonlar» job: `parties:<yy>` buckets); empty when the app has not looked at the case
-    pub parties: Vec<Party>,
+    pub parties: Parties,
+}
+
+/// The parties of a case, shared by every order of that case (one copy, not one per order); empty = the app has not looked at the case
+pub type Parties = std::sync::Arc<Vec<Party>>;
+
+/// the shared empty list (an order of a case nobody looked at holds a pointer to it, not an allocation of its own)
+pub fn no_parties() -> Parties {
+    static EMPTY: std::sync::OnceLock<Parties> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(Default::default).clone()
 }
 
 /// One party of a case. `tin` is empty when no company could be chosen (`conf` says why: `ambiguous` / `none`) or the party is a person.
@@ -45,7 +55,7 @@ pub struct Party {
 }
 
 /// the parties of one `parties:<yy>` bucket: normalised case number → its parties (a line is `[case, court, looked at, [[role, name, STIR, conf, kind, source, orginfo name]]]`; a damaged one is skipped)
-pub fn parse_parties(bytes: &[u8]) -> Vec<(String, Vec<Party>)> {
+pub fn parse_parties(bytes: &[u8]) -> Vec<(String, Parties)> {
     String::from_utf8_lossy(bytes)
         .lines()
         .filter_map(|l| serde_json::from_str::<Vec<Value>>(l).ok())
@@ -61,7 +71,7 @@ pub fn parse_parties(bytes: &[u8]) -> Vec<(String, Vec<Party>)> {
                     (!party.name.is_empty() && matches!(party.role.as_str(), "plaintiff" | "defendant" | "third") && (party.tin.is_empty() || (party.tin.len() == 9 && party.tin.chars().all(|c| c.is_ascii_digit())))).then_some(party)
                 })
                 .collect();
-            (!case.is_empty() && !ps.is_empty()).then_some((case, ps))
+            (!case.is_empty() && !ps.is_empty()).then_some((case, Parties::new(ps)))
         })
         .collect()
 }
@@ -121,7 +131,7 @@ pub fn party_values<'a>(orders: impl Iterator<Item = &'a Order>, n: usize) -> Ve
     let mut seen: std::collections::HashMap<String, (String, String, String, usize)> = std::collections::HashMap::new();
     for o in orders {
         let mut once = std::collections::HashSet::new();
-        for p in &o.parties {
+        for p in o.parties.iter() {
             if p.kind == "person" {
                 continue;
             }
@@ -147,9 +157,20 @@ pub fn parse(bytes: &[u8]) -> Vec<Order> {
     let rows: Vec<Vec<Value>> = String::from_utf8_lossy(bytes).lines().filter_map(|l| serde_json::from_str::<Vec<Value>>(l).ok()).collect();
     // tombstones: ["x", pdf id, when, case]: an order the app removed because its file can never be downloaded; it is in no list any more
     let gone: std::collections::HashSet<String> = rows.iter().filter(|r| r.first().and_then(Value::as_str) == Some("x") && r.get(4).and_then(Value::as_i64) != Some(1)).filter_map(|r| r.get(1).and_then(Value::as_str)).map(str::to_lowercase).collect();
+    // the courts, judges, categories, instances and results repeat across thousands of orders: one copy of each text
+    let mut seen: std::collections::HashMap<String, Arc<str>> = std::collections::HashMap::new();
+    let mut share = |r: &[Value], i: usize| -> Arc<str> {
+        let t = r.get(i).and_then(Value::as_str).unwrap_or("");
+        if let Some(a) = seen.get(t) {
+            return a.clone();
+        }
+        let a: Arc<str> = Arc::from(t);
+        seen.insert(t.to_string(), a.clone());
+        a
+    };
     rows.into_iter()
         .filter_map(|r| {
-            let o = Order { id: text(&r, 0), case: text(&r, 1), instance: text(&r, 2), result: text(&r, 3), court: text(&r, 4), judge: text(&r, 5), category: text(&r, 6), pdf_id: text(&r, 7), pdf_name: text(&r, 8), size: r.get(9).and_then(Value::as_u64).unwrap_or(0), saved: r.get(11).and_then(Value::as_i64).unwrap_or(1) > 0, court_type: text(&r, 10), saved_at: r.get(11).and_then(Value::as_i64).unwrap_or(0).max(0) , parties: Vec::new() };
+            let o = Order { id: text(&r, 0), case: text(&r, 1), instance: share(&r, 2), result: share(&r, 3), court: share(&r, 4), judge: share(&r, 5), category: share(&r, 6), pdf_id: text(&r, 7), pdf_name: text(&r, 8), size: r.get(9).and_then(Value::as_u64).unwrap_or(0), saved: r.get(11).and_then(Value::as_i64).unwrap_or(1) > 0, court_type: share(&r, 10), saved_at: r.get(11).and_then(Value::as_i64).unwrap_or(0).max(0) , parties: no_parties() };
             (!o.id.is_empty() && is_pdf_id(&o.pdf_id) && !o.case.is_empty() && !gone.contains(&o.pdf_id.to_lowercase())).then_some(o)
         })
         .collect()
@@ -502,7 +523,7 @@ fn line(o: &Order, label: &str, with_case: bool) -> String {
     }
     let r = result_word(&o.result);
     out.push_str(&format!("<b>{}</b>{}\n", esc(label), if r.is_empty() { String::new() } else { format!(" · {}", esc(&r)) }));
-    let who = [o.court.as_str(), o.judge.as_str()].iter().filter(|s| !s.is_empty()).map(|s| esc(s)).collect::<Vec<_>>().join(" · ");
+    let who = [&*o.court, &*o.judge].iter().filter(|s| !s.is_empty()).map(|s| esc(s)).collect::<Vec<_>>().join(" · ");
     if !who.is_empty() {
         out.push_str(&format!("{who}\n"));
     }
@@ -580,7 +601,7 @@ mod tests {
     use super::*;
 
     fn o(id: &str, case: &str, inst: &str, result: &str) -> Order {
-        Order { id: id.into(), case: case.into(), instance: inst.into(), result: result.into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{id}"), pdf_name: "qaror.pdf".into(), size: 412 * 1024, saved: true, court_type: "ECONOMIC".into(), saved_at: 1, parties: Vec::new() }
+        Order { id: id.into(), case: case.into(), instance: inst.into(), result: result.into(), court: "Andijon iqtisodiy sudi".into(), judge: "J. J.".into(), category: "Qarz".into(), pdf_id: format!("pdf-{id}"), pdf_name: "qaror.pdf".into(), size: 412 * 1024, saved: true, court_type: "ECONOMIC".into(), saved_at: 1, parties: no_parties() }
     }
 
     #[test]
@@ -603,10 +624,10 @@ mod tests {
     #[test]
     fn the_filter_and_the_search_box_use_the_parties_and_the_choice_list_skips_people() {
         let mut a = o("1", "2-1004-2503/8020", "FIRST", "FULFILLED");
-        a.parties = vec![
+        a.parties = Parties::new(vec![
             Party { role: "plaintiff".into(), name: "IPOTEKA BANK AJ".into(), tin: "202858483".into(), conf: "exact".into(), kind: "company".into() },
             Party { role: "defendant".into(), name: "KARIMOV A.".into(), tin: String::new(), conf: String::new(), kind: "person".into() },
-        ];
+        ]);
         let mut b = o("2", "2-1004-2503/8020", "APPEAL", "REFUSED");
         b.parties = a.parties.clone();
         let c = o("3", "2-1004-2503/8021", "FIRST", "FULFILLED"); // not looked at
@@ -695,7 +716,7 @@ mod tests {
     #[test]
     fn the_list_names_instance_result_and_court_and_the_buttons_open_the_pdfs() {
         let v = sorted(vec![o("b", "2-1004-2603/8020", "APPEAL", "REFUSED"), o("a", "2-1004-2603/8020", "FIRST", "FULFILLED")]);
-        assert_eq!(v[0].instance, "FIRST", "first instance first");
+        assert_eq!(&*v[0].instance, "FIRST", "first instance first");
         let t = list_text("<code>2-1004-2603/8020</code>", &v, false, 10);
         assert!(t.contains("<b>2</b> ta yuklangan") && t.contains("<b>Birinchi instansiya</b> · Qanoatlantirildi") && t.contains("<b>Apellyatsiya</b> · Rad etildi") && t.contains("Andijon iqtisodiy sudi · J. J."), "{t}");
         let k = keyboard(&v, 10).to_string();
@@ -758,7 +779,7 @@ mod tests {
     }
 
     fn order_of(id: &str, case: &str, parties: Vec<Party>) -> Order {
-        Order { id: id.into(), case: case.into(), instance: "FIRST".into(), result: String::new(), court: String::new(), judge: String::new(), category: String::new(), pdf_id: String::new(), pdf_name: String::new(), size: 0, saved: false, court_type: "ECONOMIC".into(), saved_at: 0, parties }
+        Order { id: id.into(), case: case.into(), instance: "FIRST".into(), result: "".into(), court: "".into(), judge: "".into(), category: "".into(), pdf_id: String::new(), pdf_name: String::new(), size: 0, saved: false, court_type: "ECONOMIC".into(), saved_at: 0, parties: parties.into() }
     }
     fn party(role: &str, name: &str, tin: &str, conf: &str) -> Party {
         Party { role: role.into(), name: name.into(), tin: tin.into(), conf: conf.into(), kind: "company".into() }

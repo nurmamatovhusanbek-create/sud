@@ -248,22 +248,24 @@ impl Shared {
         };
         let Opened { manifest: m, key, salt, pin_file_id } = opened;
 
-        let mut fresh: Vec<(String, String, String)> = Vec::new();
-        let mut alive = Vec::new();
+        // each changed company's part is built as soon as its text is read (compact, about 40 bytes a row) and the text is dropped: never every text at once
+        let mut fresh: Vec<(String, crate::index::Shard)> = Vec::new();
+        let mut alive: std::collections::HashSet<String> = std::collections::HashSet::new();
         for b in m.buckets.iter().filter(|b| b.name.starts_with("index:")) {
             let tin = b.name["index:".len()..].to_string();
-            alive.push(tin.clone());
+            alive.insert(tin.clone());
             // a shard of the same id is the same bytes, whichever channel it came from (the id is a keyed hash of the content)
             if self.st.read().await.index.shard_id(&tin) == Some(b.id.as_str()) {
                 continue;
             }
             let text = fetch_bucket(&self.source, &key, b).await.map_err(BackupError::Source)?;
-            fresh.push((tin, b.id.clone(), String::from_utf8_lossy(&text).into_owned()));
+            let shard = crate::index::Shard::build(&b.id, &String::from_utf8_lossy(&text));
+            fresh.push((tin, shard));
         }
         let downloaded = fresh.len();
         let mut s = self.st.write().await;
-        for (tin, id, text) in fresh {
-            s.index.replace(&tin, &id, &text);
+        for (tin, shard) in fresh {
+            s.index.insert(&tin, shard);
         }
         for tin in s.index.tins() {
             if !alive.contains(&tin) {
@@ -317,13 +319,18 @@ impl Shared {
         if let Some(hit) = self.cache.lock().unwrap().get(&b.id) {
             return Ok(Some(hit));
         }
-        let text = match fetch_bucket(&self.source, &key, &b).await {
-            Ok(t) => Arc::new(t),
-            Err(e) => Arc::new(self.from_mirrors(name).await.ok_or(e)?),
+        let got = match fetch_bucket(&self.source, &key, &b).await {
+            Ok(t) => Ok(t),
+            Err(e) => self.from_mirrors(name).await.ok_or(e),
         };
-        self.cache.lock().unwrap().insert(&b.id, text.clone(), CACHE_BYTES);
+        let text = got.map(|t| {
+            let t = Arc::new(t);
+            self.cache.lock().unwrap().insert(&b.id, t.clone(), CACHE_BYTES);
+            t
+        });
+        // the gate goes on every way out, AFTER the text is cached (a failed bucket used to leave its entry for good)
         self.inflight.lock().unwrap().remove(&b.id);
-        Ok(Some(text))
+        Ok(Some(text?))
     }
 
     pub async fn info(&self) -> Info {
