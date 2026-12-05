@@ -1277,6 +1277,22 @@ mod orders {
     }
 
     #[tokio::test]
+    async fn the_profile_api_answers_for_a_judge_and_a_court_and_refuses_bad_asks() {
+        let (sh, _b) = with_orders().await;
+        let me = signed(4242);
+        let (st, j) = get(&sh, "/api/orders/profile?kind=judge&value=j.+j.", Some(&me)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["profile"]["value"], "J. J.");
+        assert_eq!(j["profile"]["total"], 7);
+        let (_, c) = get(&sh, "/api/orders/profile?kind=court&value=Andijon+viloyat+sudi", Some(&me)).await;
+        assert_eq!(c["profile"]["total"], 1);
+        assert_eq!(get(&sh, "/api/orders/profile?kind=judge&value=Nobody", Some(&me)).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(get(&sh, "/api/orders/profile?kind=party&value=x", Some(&me)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get(&sh, "/api/orders/profile?kind=judge&value=", Some(&me)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get(&sh, "/api/orders/profile?kind=judge&value=j.+j.", None).await.0, StatusCode::UNAUTHORIZED, "no signature, no answer");
+    }
+
+    #[tokio::test]
     async fn the_api_filters_by_named_court_category_and_judge_and_offers_their_values() {
         let (sh, _b) = with_orders().await;
         let me = signed(4242);

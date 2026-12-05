@@ -36,6 +36,9 @@ export function partiesCard(parties) {
     h('span', { class: 'kv__v' }, d(p.name), p.tin ? h('span', { class: 'kv__sub mono', title: weak(p) ? 'Nomi toʻliq mos emas: taxminiy' : undefined }, `STIR ${p.tin}${weak(p) ? ' ≈' : ''}`) : null))))
 }
 
+/** the court's or the judge's name; a tap opens how they have decided (the profile) */
+const who = (kind, value) => (String(value || '').replace(/[-–\s]/g, '') ? h('button', { type: 'button', class: 'kv__link', on: { click: () => go({ name: 'profile', kind, value }) } }, d(value)) : '')
+
 export async function orderScreen(route, { signal }) {
   const { orders: set } = await api.orders({ case: route.case }, { signal })
   const o = set.rows.find((x) => x.pdfId === route.key)
@@ -49,7 +52,7 @@ export async function orderScreen(route, { signal }) {
     TopBar(Button({ label: 'Ish ›', size: 'small', onClick: () => go({ name: 'case', key: o.caseNumber }) })),
     Hero({ caption: `${o.instanceWord} · ${courtName(o.courtType)} ish`, id: o.caseNumber, aside: CopyButton(o.caseNumber, 'Ish raqamini') }, h('div', { class: 'screen__status' }, o.resultWord ? OutcomePill(o.resultTone, o.resultWord) : h('span', { class: 'hero__line' }, 'Natija maʼlum emas'))),
     Card({ title: o.saved ? 'Qaror fayli' : 'Qaror topilgan, fayl yuklanmagan' },
-      Kv('Sud', d(o.court)), Kv('Sudya', d(o.judge)), Kv('Turkum', d(o.category)),
+      Kv('Sud', who('court', o.court), { raw: true }), Kv('Sudya', who('judge', o.judge), { raw: true }), Kv('Turkum', d(o.category)),
       o.saved && Kv('Hajmi', o.sizeLabel, { raw: true }), o.saved && o.savedAt > 1e11 && Kv('Yuklangan', dmy(o.savedAt), { raw: true }),
       action),
     partiesCard(o.parties),

@@ -150,6 +150,18 @@ pub async fn orders(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> 
     Ok(Json(json!({ "ok": true, "orders": page })))
 }
 
+/// The profile of a judge or of a court: `kind=judge|court&value=<name>`. How the claims were decided, per kind of claim and year, what the higher courts did with the decisions.
+pub async fn order_profile(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
+    u.need(Feat::Orders)?;
+    let by = crate::profile::By::parse(get(&q, "kind")).ok_or_else(|| AppError::BadRequest("kind: judge yoki court".into()))?;
+    let value = get(&q, "value");
+    if value.trim().is_empty() || value.len() > 200 {
+        return Err(AppError::BadRequest("Ism yoki sud nomi kerak".into()));
+    }
+    let p = sh.order_profile(by, value).await?.ok_or_else(|| AppError::NotFound("Bu nom boʻyicha qaror topilmadi".into()))?;
+    Ok(Json(json!({ "ok": true, "profile": p })))
+}
+
 fn pdf_id_of(body: &Value) -> AppResult<String> {
     let id = body["pdfId"].as_str().unwrap_or("");
     if crate::orders::is_pdf_id(id) {

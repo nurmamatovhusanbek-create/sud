@@ -127,3 +127,7 @@
   .card__title { font-size: var(--text-md); }
   .hero__id--name { font-size: clamp(17px, 5.4vw, var(--text-title)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 }
+
+/* a name in a detail row that opens its own screen (the judge, the court) */
+.kv__link { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: right; text-decoration: underline; text-decoration-color: var(--border-strong, currentColor); text-underline-offset: 3px; }
+.kv__link:active { color: var(--brand-ink); }

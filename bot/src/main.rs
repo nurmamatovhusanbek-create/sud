@@ -17,6 +17,7 @@ mod http;
 mod index;
 mod order_menu;
 mod orders;
+mod profile;
 mod pacing;
 mod link;
 mod notices;

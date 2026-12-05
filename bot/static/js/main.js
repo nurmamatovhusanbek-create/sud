@@ -16,6 +16,7 @@ import { caseScreen } from './screens/case.js'
 import { bill } from './screens/bill.js'
 import { company } from './screens/company.js'
 import { orderScreen } from './screens/order.js'
+import { profileScreen } from './screens/profile.js'
 import { adminScreen } from './screens/admin.js'
 import { adminUserScreen } from './screens/admin-user.js'
 import { remoteScreen } from './screens/remote.js'
@@ -70,6 +71,7 @@ async function boot() {
   register('bill', bill)
   register('company', company)
   register('order', orderScreen)
+  register('profile', profileScreen)
   await start(main, launchRoute())
   splashDone()
 }

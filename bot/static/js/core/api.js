@@ -108,6 +108,8 @@ export const api = {
   companyBills: (p, o) => get(`/api/company/bills?${q(p)}`, o),
   /** court orders: `{ case }` one case, `{ tin, offset, limit }` a company, or the filtered page `{ q, court, result, saved, year, offset, limit }` → { orders } */
   orders: (p, o) => get(`/api/orders?${q(p)}`, o),
+  /** a judge's or a court's profile: { kind: 'judge' | 'court', value } → { profile } */
+  orderProfile: (p, o) => get(`/api/orders/profile?${q(p)}`, o),
   /** «Botga yuborish»: the bot sends the order's PDF to the person's chat */
   ordersSend: (pdfId, o) => post('/api/orders/send', { pdfId }, o),
   /** «Yuklash»: ask the app to download an order that was found but not downloaded → { status, message } */

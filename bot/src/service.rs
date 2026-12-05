@@ -541,6 +541,11 @@ impl Shared {
     }
 
     /// One page of the filtered orders, with the counts behind the filter chips (of everything that matches the other filters). Counted once per query (see `derived.rs`): turning a page is a slice.
+    /// the profile of a judge or of a court (`profile.rs`); None = no order carries that name
+    pub async fn order_profile(&self, by: crate::profile::By, value: &str) -> AppResult<Option<Value>> {
+        Ok(crate::profile::profile(&*self.derived().await?, by, value))
+    }
+
     pub async fn orders_page(&self, q: &orders::Query, tin: &str, offset: usize, limit: usize) -> AppResult<Value> {
         Ok(self.derived().await?.orders_page(q, tin, offset, limit))
     }
