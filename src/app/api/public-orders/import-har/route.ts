@@ -61,7 +61,8 @@ export const POST = guard(
       const fresh = found.orders.filter((o) => stored.get(o.id) !== JSON.stringify(o))
       await appendOrders(fresh)
       added = fresh.length
-    } catch {
+    } catch (e) {
+      console.error(`[orders-har] could not store: ${e instanceof Error ? e.message : String(e)}`)
       return jsonFail('Faylni saqlab boʻlmadi', 'write_failed', 500)
     }
     // handing an order over AGAIN is a deliberate act: one the person cleared («Tozalash») comes back onto the lists (its record never left the store)

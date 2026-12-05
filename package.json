@@ -16,7 +16,9 @@
     "audit": "bun audit",
     "diag": "bun scripts/diag.mjs",
     "guide": "bun scripts/gen-guide.ts",
-    "ui:shots": "node scripts/ui-shots.mjs"
+    "ui:shots": "node scripts/ui-shots.mjs",
+    "native:build": "node scripts/native.mjs",
+    "native:check": "node scripts/native.mjs --check"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.2.3",

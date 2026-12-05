@@ -2,15 +2,27 @@
 
 Written Dec 2026 after measuring the real code (`scripts/bench/`). Rule for this file: **a function goes to Rust only with a number in this table**; re-run the bench before and after, and put both numbers in the commit message.
 
-## 1. What already is Rust
+## 0. Status (5 Dec 2026): done, measured, and what is next
 
-`bot/` (Render): the Telegram bot and Mini App, 12 900 lines, own crate, `cargo test` (230 tests). Layout: [MAP.md](./MAP.md) §4 «Rust bot». The app (Next.js, Bun) is TypeScript; the captcha reader is `onnxruntime-node` (already native).
+| # | Job | State | Result |
+|---|---|---|---|
+| 1 | Captcha proof-of-work | **done** (`native/pow`, `src/lib/native/pow.ts`, used by `solvePow` in `lib/billing.ts`) | the SAME nonce as the JS loop (tested on 18 challenge/difficulty pairs), ≈ 20–30 ms instead of ≈ 125 ms at the site's difficulty 16; checked with `crypto` before it is used; JS loop is the fallback |
+| 2 | Orders in memory + the Qarorlar page (`allOrders`, `searchLibrary`, `listPdfs`, `downloads.jsonl`) | **done** (`native/orders`, `src/lib/native/orders-index.ts`, `public-orders/{store,pdf-store,library-index}.ts`) | at 200 000 orders: page 6–50 ms (JS 50–470 ms), ≈ 450 bytes an order (JS ≈ 1.8 KB); during a download run, a page after each saved PDF: **6 ms median vs 208 ms** (100 k orders, 50 k files) and no longer growing with the archive; production server RSS 171 MB vs 244 MB at 60 k orders; answers identical on 7 real HTTP queries |
+| 3 | Backup bucket gzip / scrypt on the event loop | not done | async zlib in TypeScript is enough |
+| 4 | Party name matching | not done | irrelevant (network-bound) |
+| 5 | Reading the order PDFs (parties from the decision text) | **owner said: not wanted** | – |
 
-## 2. The honest picture: what limits the app
+What is still linear in the archive (known, measured, acceptable for now): the whole-list readers (`allOrders()` for the backup, the schedule, the party job, a purge, a restore, a HAR import, the filter job's «known» set) build a copy on demand (≈ 0.3 s and ≈ 150 MB transient at 200 k) and drop it 30 s later; `listPdfs()` the same; a whole read of the PDF folder happens once a minute at most while downloads run (`REVALIDATE_MS`), and at start. The next steps if the archive goes far past 1 M: page the whole-list readers through `ix.dump()` instead of building arrays, intern the court/judge/category haystack part (≈ 80 bytes an order), and move the party table (`order_parties`, SQL today) next to the index.
+
+## 1. Where Rust lives
+
+`bot/` (Render): the Telegram bot and Mini App, 12 900 lines, own crate, `cargo test` (230 tests). Layout: [MAP.md](./MAP.md) §7. `native/` (the owner's PC): two WebAssembly modules, `pow` and `orders`, see §7 below. The app (Next.js, Bun/Node) is TypeScript; the captcha reader is `onnxruntime-node` (already native).
+
+## 2. The honest picture: what limits the app (analysis that preceded the work; §0 has the outcome)
 
 * **Throughput of downloads / searches is NOT CPU.** It is the pacing on purpose (10 s per search, 4 s rest per file per route), the captcha, and Cloudflare's request quota. A faster language does not make 200 000 files arrive sooner; more routes and fewer captcha calls do (done: lanes, reader first).
 * What a faster language CAN fix: (a) the **event loop blocked** by CPU work while 10 lanes wait (PoW, sync gzip, scrypt), (b) **memory that grows with the archive** (all orders in the JS heap), (c) **work repeated on every page turn** that is linear in the archive (log re-parse, folder listing, full scan).
-* Several of those are fixed better by a **plain algorithm change in TypeScript** (incremental log, SQLite instead of an in-memory array, `async` zlib, a worker thread). Rust is listed only where it beats those.
+* Several of those could also be fixed by a plain algorithm change in TypeScript (incremental log, SQLite, `async` zlib, a worker thread). The owner's decision: go to Rust for the archive-sized jobs, because 200 000 orders is only the bar of one week and the archive will go beyond what TypeScript can hold.
 
 ## 3. Measurements (this sandbox, Bun 1.4, x86-64; owner's PC is Windows, expect the same ratios)
 
@@ -25,7 +37,7 @@ Written Dec 2026 after measuring the real code (`scripts/bench/`). Rule for this
 | 7 | Party name matching (`matchOrginfo`, 30 hits) | 1.6 ms per call; 38 k parties ≈ 1 min CPU in total | 0.05–0.1 ms | irrelevant (network-bound) | `scripts/bench/names.ts` |
 | 8 | Captcha reader (decode PNG, resize, ONNX) | ≈ 10 ms, ONNX already native | – | none | `lib/captcha-ocr` |
 
-## 4. Recommended order (biggest win per effort first)
+## 4. The order that was recommended (historic: the owner chose «Rust, not TypeScript fixes, because the archive will outgrow them»; §0 says what was done)
 
 1. **Incremental logs and listings in TypeScript (rows 4 and 5, no Rust).** Remember the byte offset of `downloads.jsonl` and parse only the new tail; keep the PDF list in memory and update it from the app's own writes (`noteFile` already exists); full re-read only on the 60 s revalidation. Cost: small; removes the linear-per-request cost that grows with every download. Test: extend `pdf-store` tests.
 2. **PoW → Rust/WASM (row 1).** A 30 KB `.wasm` built from a 40-line crate (`scripts/bench/pow-wasm/`), committed with its SHA-256 pinned in the loader, exactly like `models/captcha` (nothing downloaded at run time, **no Rust toolchain needed on the owner's PC**; the build step is documented and runs here/CI). Fallback: if the module fails to load, the current JS solver runs (same answer: the nonce is verified with `crypto` before it is sent). Then optionally move it to a worker thread so even 30 ms never blocks. Test: nonce verified for difficulties 1..22 against the JS function; timing in the bench.
@@ -54,3 +66,29 @@ Layout when the first module lands: `native/<module>/` (own crate, `Cargo.toml`,
 4. Pin the artifact by SHA-256; never download code at run time; never turn off any certificate check.
 5. `cargo test` for the crate must be in the gates list (AGENTS.md §2) once one exists.
 6. Keep `bot/` (Render) and `native/` (PC) separate crates; share nothing by path, only by documented formats.
+
+## 7. The `native/` modules (how they are built, loaded, fed and checked)
+
+```
+native/Cargo.toml            workspace (pow, orders); release profile: opt-level 3, lto, panic=abort, strip
+native/pow/src/lib.rs        pow_solve(len, difficulty, max_tries) -> nonce | -1       (C ABI, challenge in a fixed input buffer)
+native/orders/src/
+  fold.rs                    `fold` of core/public-orders (Cyrillic -> Latin, lower case, one apostrophe, one space): the haystack is folded HERE, once, per order
+  index.rs                   the index: rows (text of all rows in ONE buffer, repeated strings interned), per-PDF state (32 bytes: saved / in the download log / cleared / purged),
+                             search + counts + order + window (= `searchLibrary`), dump, by_pdf, by_cases, files table diff, download-log ingest
+  lib.rs                     the ABI: ox_* functions, JSON in / JSON out in an output buffer; every export is prefixed (a bare `free` clashes with libc in the host tests)
+  tests.rs, fold tests       cd native && cargo test   (18 tests)
+native/dist/{pow,orders}.wasm   the COMMITTED artifacts (26 KB, 230 KB)
+src/lib/native/pins.ts       GENERATED SHA-256 of each .wasm (scripts/native.mjs); load.ts refuses a file that does not match
+src/lib/native/load.ts       loadNative(name): read, check the pin, instantiate; null on any problem; SUD_NATIVE=0 = off
+src/lib/native/pow.ts        solvePowNative: nonce or null (verified with crypto before it is returned)
+src/lib/native/orders-index.ts   OrdersIndex: typed wrapper; every export guarded (a trap sets `broken`, `ordersIndex()` answers null from then on);
+                                 process-wide singleton on globalThis; `slot` (what the feeders remember), `rev` (changes), `generation` (resets)
+```
+**Feeding** (the app owns the files): `store.syncNative` (shards: the same stat/revalidate/touched rules as before; a changed shard is read whole and handed over; the purge list) · `pdf-store.syncFilesIndex` (the PDF folder: folder time + the app's own writes; whole read at most once a minute while downloading) · `pdf-store.syncLogNative` (`downloads.jsonl` from the last whole line, the bytes before the offset compared first; a replaced, shrunk or deleted log is read again) · `library-index.libraryNative` (hidden ids + the three syncs + the search). **Asking:** the library route (`libraryNative`), `orderByPdfId`, `ordersOfCases`, `cacheStats`. The old paths stay, untouched, as the fallback.
+
+**Order of equal rows** is the app's: saved first (newest first), then gone, then never; ties by case number (byte order, which is what `localeCompare` gives for digits, capitals, `-` and `/`; only Cyrillic letters inside a case number could sort differently), instance, then list order (shard, then line).
+
+**Known, accepted differences from the TypeScript:** (1) `\p{L}` is Rust's `is_alphabetic` minus numerics (only the mixed-script look-alike rule uses it); (2) a field that is not a string in a stored line becomes empty (JS would keep it); (3) a copy of an order id in an EARLIER shard never replaces one in a later shard (same as the sorted-shard read; the loser is not brought back if the later shard goes); (4) file sizes are kept in 32 bits.
+
+**Checks that stand guard:** `cargo test` (native), `orders-index.test.ts` (5 random archives × 75 query combinations compared item by item with `searchLibrary`, the whole list, lookups, 400 fold strings), `library-native.test.ts` (the ROUTE answered both ways from nothing and after an appended order / saved PDF / hand deletion / clearing / purge, the own-write path reads no folder), `log-native.test.ts` (log offsets, half lines, replaced / shrunk / deleted logs, a trapping module), `pow.test.ts` (same nonce as JS, wrong pin refused, switched off), `scripts/bench/*` (numbers), and a real standalone server run on a seeded folder with the module on and off (7 queries, identical but for the file times of the two copies).

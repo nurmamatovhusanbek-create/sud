@@ -17,6 +17,9 @@ const file = () => path.join(dataDir(), 'hidden.json')
 
 const G = globalThis as typeof globalThis & { __sudHidden?: { dir: string; set: Set<string> } }
 let chain: Promise<unknown> = Promise.resolve()
+/** moves whenever the set of cleared ids changes or is read from disk again: whoever copied the set (the orders index) copies it again */
+let epoch = 0
+export const hiddenEpoch = (): number => epoch
 
 /** The cleared ids (lower case). Re-read when the data folder changed (tests, a moved folder). */
 export async function readHidden(): Promise<Set<string>> {
@@ -30,6 +33,7 @@ export async function readHidden(): Promise<Set<string>> {
     /* none yet, or unreadable: nothing is cleared */
   }
   G.__sudHidden = { dir, set }
+  epoch++
   return set
 }
 
@@ -57,7 +61,10 @@ export function setHidden(action: 'hide' | 'restore', ids: string[]): Promise<{ 
         }
       } else if (set.delete(id)) changed++
     }
-    if (changed) await persist(set)
+    if (changed) {
+      epoch++
+      await persist(set)
+    }
     return { changed, total: set.size }
   }
   const next = chain.then(run, run)

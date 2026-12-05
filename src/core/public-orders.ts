@@ -413,7 +413,7 @@ export interface LibraryQuery {
 }
 
 /** Cyrillic court names and Latin queries meet in one folded form: Latin, lower case, one kind of apostrophe. */
-const fold = (s: string): string => uzCyrToLat(s).toLowerCase().replace(/[ʻʼ’‘`´]/g, "'").replace(/\s+/g, ' ').trim()
+export const fold = (s: string): string => uzCyrToLat(s).toLowerCase().replace(/[ʻʼ’‘`´]/g, "'").replace(/\s+/g, ' ').trim()
 const hayOf = new WeakMap<StoredOrder, string>()
 const haystack = (o: StoredOrder): string => {
   let h = hayOf.get(o)

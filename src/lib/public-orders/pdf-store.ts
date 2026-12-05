@@ -4,6 +4,7 @@ import path from 'node:path'
 import { dataDir } from './data-dir'
 import { isOrderFileId } from '@/core/public-orders'
 import { scheduleMetaBackup } from './meta-backup-runner'
+import { ordersIndex, type FileEntry, type OrdersIndex } from '@/lib/native/orders-index'
 
 /**
  * Downloaded order PDFs, one file per order: `<data dir>/files/<pdf id>.pdf` (default `~/.sud-tizimi/public-orders/files`).
@@ -179,6 +180,13 @@ function appendDownloads(rs: DownloadRecord[]): Promise<void> {
 }
 
 export async function readDownloads(): Promise<Map<string, DownloadRecord>> {
+  const ix = ordersIndex()
+  if (ix) {
+    await syncLogNative(ix)
+    const m = new Map<string, DownloadRecord>()
+    for (const page of ix.history()) for (const r of page) m.set(r.pdfId, { pdfId: r.pdfId, size: r.size, savedAt: r.savedAt, name: r.name, via: r.via })
+    return m
+  }
   return new Map(await loadDownloads())
 }
 
@@ -195,7 +203,10 @@ export async function syncDownloads(onDisk: Map<string, { size: number; savedAt:
     history.set(id, rec)
     unseen.push(rec)
   }
-  if (unseen.length) await appendDownloads(unseen).catch(() => {}) // one write for all of them (it used to be one write each)
+  if (unseen.length) {
+    await appendDownloads(unseen).catch(() => {}) // one write for all of them (it used to be one write each)
+    ordersIndex()?.historyIngest(new TextEncoder().encode(unseen.map((r) => JSON.stringify(r)).join('\n') + '\n')) // the index knows them at once
+  }
   return history
 }
 
@@ -222,6 +233,13 @@ function noteFile(id: string): void {
 export function resetPdfList(): void {
   listMemo = null
   listTouched.clear()
+  const ix = ordersIndex()
+  if (ix) {
+    delete ix.slot.files
+    delete ix.slot.log
+    ix.filesDiff([], []) // the file table starts again from the folder
+    ix.historyClear()
+  }
 }
 
 async function statPdf(id: string): Promise<PdfInfo | null> {
@@ -233,8 +251,172 @@ async function statPdf(id: string): Promise<PdfInfo | null> {
   }
 }
 
+// ---- the Rust index (native/orders) holds the file table and the download log's view: the same decisions as `listPdfs` / `loadDownloads`, with no JS map of the archive ----------
+
+let syncChain: Promise<unknown> = Promise.resolve()
+/** one sync at a time (two folder reads at once would only do the work twice, and a late one must not undo an early one) */
+function serialSync<T>(job: () => Promise<T>): Promise<T> {
+  const run = syncChain.then(job, job)
+  syncChain = run.catch(() => undefined)
+  return run
+}
+
+/** `cheap`: the last update looked only at the files the app itself wrote (no folder read); `fullAt`: when the folder was last read whole */
+interface FilesSync { dir: string; dirMtime: number; takenAt: number; epoch: number; cheap: boolean; fullAt: number }
+const REVALIDATE_MS = 60_000
+interface LogSync { file: string; offset: number; size: number; mtime: number; tail: Uint8Array }
+interface MapCopy { rev: number; map: Map<string, PdfInfo>; timer: ReturnType<typeof setTimeout> | null }
+const STAT_AT_ONCE = 128
+
+/** the file table follows the folder: the folder's own time says whether anything changed; if so it is read once and only the NEW names (and the ones the app rewrote) are stat'ed */
+export function syncFilesIndex(ix: OrdersIndex): Promise<void> {
+  return serialSync(async () => {
+    const d = dir()
+    const takenAt = Date.now()
+    const dst = await fs.stat(d).catch(() => null)
+    let nfiles = (ix.slot.files as FilesSync | undefined) ?? null
+    if (nfiles && nfiles.dir !== d) {
+      ix.filesDiff([], []) // another folder: what was known of the old one goes
+      nfiles = null
+      delete ix.slot.files
+    }
+    if (!dst) {
+      if (nfiles) ix.filesDiff([], [])
+      delete ix.slot.files
+      return
+    }
+    // nothing changed since: the folder's time is what it was (a time that is only just old is not trusted, unless the app's own writes explain it) and the app wrote nothing
+    if (nfiles && nfiles.epoch === listEpoch && nfiles.dirMtime === dst.mtimeMs && (nfiles.cheap || nfiles.takenAt - dst.mtimeMs > RACY_MS) && !(nfiles.cheap && takenAt - nfiles.fullAt >= REVALIDATE_MS)) return
+    const ep = listEpoch
+    // the folder's time moved because the APP wrote or deleted files (it says which: `listTouched`) and the folder was read whole less than a minute ago: look at those files only.
+    // (At 200 000 files a read of the whole folder after every saved order is what made the page slower with every download.) A change by hand shows at the next whole read.
+    if (nfiles && nfiles.epoch !== ep && takenAt - nfiles.fullAt < REVALIDATE_MS && listTouched.size > 0) {
+      const ids = [...listTouched]
+      listTouched.clear()
+      const found: FileEntry[] = []
+      const lost: string[] = []
+      for (let i = 0; i < ids.length; i += STAT_AT_ONCE) {
+        await Promise.all(
+          ids.slice(i, i + STAT_AT_ONCE).map(async (key) => {
+            const info = await statPdf(key)
+            if (info) found.push({ id: key, size: info.size, savedAt: info.savedAt })
+            else lost.push(key)
+          }),
+        )
+      }
+      ix.filesSet(found)
+      ix.filesDel(lost)
+      ix.slot.files = { dir: d, dirMtime: dst.mtimeMs, takenAt, epoch: ep, cheap: true, fullAt: nfiles.fullAt } satisfies FilesSync
+      return
+    }
+    const names = await fs.readdir(d)
+    const redo = [...listTouched] // the app rewrote these: look at them again
+    listTouched.clear()
+    const asWritten = new Map<string, string>() // lower case → the name as it is on disk
+    for (const n of names) {
+      if (!n.endsWith('.pdf')) continue
+      const id = n.slice(0, -4)
+      if (isOrderFileId(id)) asWritten.set(id.toLowerCase(), id) // temp files and strangers are not orders
+    }
+    const need = ix.filesDiff([...asWritten.keys()], redo)
+    const found: FileEntry[] = []
+    const lost: string[] = []
+    for (let i = 0; i < need.length; i += STAT_AT_ONCE) {
+      await Promise.all(
+        need.slice(i, i + STAT_AT_ONCE).map(async (key) => {
+          const info = await statPdf(asWritten.get(key) ?? key)
+          if (info) found.push({ id: key, size: info.size, savedAt: info.savedAt })
+          else lost.push(key)
+        }),
+      )
+    }
+    ix.filesSet(found)
+    ix.filesDel(lost)
+    ix.slot.files = { dir: d, dirMtime: dst.mtimeMs, takenAt, epoch: ep, cheap: false, fullAt: takenAt } satisfies FilesSync
+  })
+}
+
+const TAIL = 64
+
+/**
+ * The download log (`downloads.jsonl`) is append-only, so the index reads only what was added since last time. Before trusting the old offset the bytes just before it are compared
+ * with what was seen there (a log replaced or rewritten by hand shows as a difference): then the whole file is read again.
+ */
+export function syncLogNative(ix: OrdersIndex): Promise<void> {
+  return serialSync(async () => {
+    const f = logFile()
+    const st = await fs.stat(f).catch(() => null)
+    const nlog = (ix.slot.log as LogSync | undefined) ?? null
+    const same = !!nlog && nlog.file === f
+    if (!st) {
+      if (nlog && nlog.offset > 0) ix.historyClear()
+      ix.slot.log = { file: f, offset: 0, size: -1, mtime: 0, tail: new Uint8Array(0) } satisfies LogSync
+      return
+    }
+    if (nlog && same && st.size === nlog.size && st.mtimeMs === nlog.mtime) return // nothing happened to the file
+    let from = 0
+    let before: Uint8Array = Buffer.alloc(0)
+    const fh = await fs.open(f, 'r')
+    try {
+      if (nlog && same && st.size >= nlog.offset && nlog.offset > 0) {
+        const t = nlog.tail
+        const check = Buffer.alloc(t.length)
+        if (t.length) await fh.read(check, 0, t.length, nlog.offset - t.length)
+        if (check.equals(t) && !(st.size === nlog.size && st.mtimeMs !== nlog.mtime)) {
+          from = nlog.offset
+          before = t
+        }
+      }
+      const bytes = Buffer.alloc(Math.max(0, st.size - from))
+      for (let got = 0; got < bytes.length; ) {
+        const { bytesRead } = await fh.read(bytes, got, bytes.length - got, from + got)
+        if (!bytesRead) break
+        got += bytesRead
+      }
+      if (from === 0) ix.historyClear()
+      ix.historyIngest(bytes)
+      const nl = bytes.lastIndexOf(10)
+      const used = nl >= 0 ? nl + 1 : 0 // only whole lines move the offset: a half-written last line is read again next time
+      const seen = Buffer.concat([before, bytes.subarray(0, used)])
+      ix.slot.log = { file: f, offset: from + used, size: st.size, mtime: st.mtimeMs, tail: seen.subarray(Math.max(0, seen.length - TAIL)) } satisfies LogSync
+    } finally {
+      await fh.close()
+    }
+  })
+}
+
+/** the log is read; files on disk it does not know get a `seen` line (as `syncDownloads` does) so deleting them later is recognised */
+export async function syncHistoryIndex(ix: OrdersIndex): Promise<void> {
+  await syncLogNative(ix)
+  const unseen = ix.filesUnseen()
+  if (!unseen.length) return
+  const recs: DownloadRecord[] = unseen.map((f) => ({ pdfId: f.id, size: f.size, savedAt: f.savedAt, name: '', via: 'seen' }))
+  await appendDownloads(recs).catch(() => {})
+  ix.historyIngest(new TextEncoder().encode(recs.map((r) => JSON.stringify(r)).join('\n') + '\n'))
+}
+
 /** Every PDF on disk: order id → size and when it was saved (the Qarorlar search shows «Yuklangan» from this). The map is shared: read it, never change it. */
 export async function listPdfs(): Promise<Map<string, PdfInfo>> {
+  const nix = ordersIndex()
+  if (nix) {
+    await syncFilesIndex(nix)
+    let a = nix.slot.fileMap as MapCopy | undefined
+    if (!a || a.rev !== nix.rev) {
+      if (a?.timer) clearTimeout(a.timer)
+      const map = new Map<string, PdfInfo>()
+      for (const page of nix.files()) for (const e of page) map.set(e.id, { size: e.size, savedAt: e.savedAt })
+      a = { rev: nix.rev, map, timer: null }
+      nix.slot.fileMap = a
+    }
+    // built when asked and dropped a little after the last ask: the heap holds the archive's file list only while somebody uses it
+    const mine = a
+    if (mine.timer) clearTimeout(mine.timer)
+    mine.timer = setTimeout(() => {
+      if (nix.slot.fileMap === mine) delete nix.slot.fileMap
+    }, 30_000)
+    mine.timer.unref?.()
+    return mine.map
+  }
   const d = dir()
   const takenAt = Date.now()
   const dst = await fs.stat(d).catch(() => null)

@@ -46,6 +46,7 @@ import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/ca
 import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readerRestUntil, readLocal, recordLive, recordShadow } from './captcha-reader'
 import { challengeExpired, READER_MISSED } from '@/core/captcha-notes'
 import { readerFirstTries } from './captcha-policy'
+import { solvePowNative } from './native/pow'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -102,6 +103,9 @@ function countLeadingZeroBits(buf: Buffer): number {
 function solvePow(challenge: string, difficulty: number): { nonce: string; solveTimeMs: number } {
   let nonce = 0
   const start = Date.now()
+  // the Rust module (native/pow) first: ≈ 20 ms instead of ≈ 125 ms of a blocked event loop; null = not there / not trusted, then the loop below runs as it always did
+  const fast = solvePowNative(challenge, difficulty)
+  if (fast !== null) return { nonce: fast.toString(), solveTimeMs: Date.now() - start }
   while (true) {
     const hash = crypto.createHash('sha256').update(challenge + nonce.toString()).digest()
     if (countLeadingZeroBits(hash) >= difficulty) {

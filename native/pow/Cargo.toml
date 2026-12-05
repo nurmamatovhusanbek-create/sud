@@ -1,0 +1,11 @@
+[package]
+name = "sud-pow"
+version = "0.1.0"
+edition = "2021"
+description = "Proof-of-work solver of the captcha (SHA-256, leading zero bits), as WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false }

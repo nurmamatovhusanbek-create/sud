@@ -96,8 +96,8 @@ const nextConfig: NextConfig & { agentRules?: boolean } = {
   // request time. Trace them into the standalone build so the route can find
   // them in production (dev reads straight from the project tree).
   outputFileTracingIncludes: {
-    // the local captcha reader's model (read by lib/captcha-ocr from models/captcha); every route that can ask for a captcha token needs it
-    "/api/**/*": ["./models/captcha/*.onnx"],
+    // the local captcha reader's model (read by lib/captcha-ocr from models/captcha) and the Rust modules (read by lib/native/load from native/dist); every route that can ask for a captcha token or open the orders needs them
+    "/api/**/*": ["./models/captcha/*.onnx", "./native/dist/*.wasm"],
     "/api/documents/generate": ["./src/lib/documents/templates/*.docx"],
     "/api/documents/generate-bulk": ["./src/lib/documents/templates/*.docx"],
     "/api/pretenzia/generate": [

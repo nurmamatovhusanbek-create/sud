@@ -4,7 +4,7 @@ import { StirQuery } from '@/core/schemas'
 import { summarizeParty, type PartyHistoryRow } from '@/core/party-history'
 import { SURE_CONFS, type PartyRoleKey } from '@/core/order-parties'
 import { getDb } from '@/lib/db'
-import { allOrders } from '@/lib/public-orders/store'
+import { ordersOfCases } from '@/lib/public-orders/store'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -22,6 +22,6 @@ export const GET = guard(async (req) => {
     .map((r) => ({ caseNumber: String(r.case_number), role: String(r.role) as PartyRoleKey, sure: (SURE_CONFS as readonly string[]).includes(String(r.conf)) }))
   if (!rows.length) return jsonOk(summarizeParty([], []))
   const cases = new Set(rows.map((r) => r.caseNumber))
-  const orders = (await allOrders()).filter((o) => cases.has(o.caseNumber))
+  const orders = await ordersOfCases(cases)
   return jsonOk(summarizeParty(rows, orders))
 }, { rateLimit: false })

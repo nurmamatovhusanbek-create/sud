@@ -20,15 +20,16 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 | **Parallel downloads** (`DOWNLOAD_LANES` 1..10, per-route file gates, read-ahead) | shipped 5 Dec, default 1 | tests only. **Next field step: set 3, watch the journal, then raise.** |
 | **Captcha: reader first, model second** (Settings › Captcha, default 5 pictures) | shipped 5 Dec | tests only. First field log (before restart, old build) showed model 54 % of pictures; expect ≈ 5 % |
 | **Reader hourly cap scales with answers; late model answers dropped** | shipped 5 Dec | tests; the owner's log showed the cap pausing the reader at «80/20» |
+| **Rust modules in the app: proof-of-work and the orders index** (`native/`, `docs/RUST-PLAN.md` §7) | shipped 5 Dec, on by default (`SUD_NATIVE=0` = off) | cargo tests, differential tests against the TypeScript, a real standalone server on a seeded 60 k-order folder (answers identical), the dev server under Node 22. NOT yet seen on the owner's real archive and Windows disk: **first thing to check after the restart: Qarorlar opens, the numbers equal yesterday's, and the server log has no «[native] … plain way» line** |
 | Parties: orginfo name matching (head office, same-name groups, exact-name page reading), «Nega aniqlanmadi» | shipped | owner's examples encoded as tests; real-data effect unverified |
 | Telegram list seeded with existing companies; Mini App watch button follows real state | seeded: shipped. **Button fix (`8caffb8`) is NOT deployed** to Render; owner said skip unless he says «deploy» | – |
 
 ## 3. Known problems and open decisions
 
-1. **Orders live in the JS heap** (`store.allOrders`, 512 JSONL shards) and each page turn rescans them; `downloads.jsonl` is re-parsed in full and the PDF folder re-read after every saved file. Fine at 33 k; at 200 k ≈ +370 MB and seconds per request. See RUST-PLAN §3–4 (first fix: incremental, in TypeScript; then SQLite).
-2. **Proof-of-work blocks the event loop** ≈ 125 ms per picture (difficulty 16); with 10 lanes ≈ 0.3 s per file. Candidate for the first Rust/WASM module.
+1. ~~Orders live in the JS heap…~~ **fixed 5 Dec** by the Rust orders index (RUST-PLAN §0). What is left linear in the archive: the whole-list readers (backup, schedule, party job…) build a copy on demand; a whole read of the PDF folder once a minute while downloading; the first request after a start reads every shard (≈ 0.4 s per 60 k orders here).
+2. ~~Proof-of-work blocks the event loop~~ **fixed 5 Dec** (Rust/WASM ≈ 20 ms). Watch: the `solveTimeMs` the site is told is now ≈ 20 ms instead of ≈ 125 ms; if `challengeRequired` ever changes or tokens get refused after the update, set `SUD_NATIVE=0` and tell me.
 3. **Gemini timeouts** appear in bursts (all keys at once, then answers together); each timeout rests that key 30 s. With reader first the models should be rare; if timeouts persist, add a per-key in-flight limit.
-4. **The order PDFs are never opened.** Parties are guessed from names. Whether the civil/economic PDFs carry a text layer is unchecked (owner: select text in one downloaded PDF). If yes, reading parties from the decision itself is the best accuracy win and the best Rust job.
+4. The order PDFs are never opened (parties are guessed from names). The owner decided: no PDF reading.
 5. The captcha site never hands out a token without a picture (0 % on every route).
 6. Cloudflare free plan ≈ 100 000 requests/day/account; a file costs ≈ 5–7 requests now (reader-first adds ≈ 2 per extra picture). 5 accounts ⇒ ≈ 500 k/day.
 7. Live scraping cannot be tested from the sandbox (public.sud.uz, billing, my.sud.uz blocked); `recaptcha.sud.uz` answers a neutral PoW call (difficulty 16), `jadvalapi.sud.uz`, `sud.uz`, `orginfo.uz`, `admin.chamber.uz` answer plain GETs.
@@ -39,8 +40,8 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 * Set `ADMIN_PASSWORD` (Render) for remote control; tick «Masofaviy boshqaruv» in Settings › Telegram.
 * Run «Aniqlanmaganlarni qayta tekshirish» once after the parties changes.
 * Try parallel downloads at 3 lanes; compare «model:» in Settings › Captcha before/after a day.
-* Decide: is an extra Rust module wanted now (RUST-PLAN §4 order), and send one downloaded PDF's text-selectability answer.
+* After the restart: open Qarorlar (search, page turns, a download run) and look at the server log for «[native]» lines (none = fine); if anything looks wrong set `SUD_NATIVE=0` in `.env.local` and restart.
 
 ## 5. Gates and workflow (short; AGENTS.md has the rules)
 
-`bun run typecheck` · `bun run lint` · `bun test src/core src/lib src/server` · `bun run map` + `bun run map:check` · `cd bot && cargo test` — run each separately and read the real exit code (twice a green-looking chain hid a failing test). Commit with the two trailers, push the branch AND `branch:main`; never open a PR; deploy the bot only when the owner says «deploy».
+`bun run typecheck` · `bun run lint` · `bun test src/core src/lib src/server` · `bun run map` + `bun run map:check` · `cd bot && cargo test` (bot/) · `cd native && cargo test` + `bun run native:check` (native/) — run each separately and read the real exit code (twice a green-looking chain hid a failing test). Commit with the two trailers, push the branch AND `branch:main`; never open a PR; deploy the bot only when the owner says «deploy».

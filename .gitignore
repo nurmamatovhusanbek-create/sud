@@ -28,3 +28,4 @@ sud-explore4/
 # Rust bot build output
 bot/target/
 scripts/bench/pow-wasm/target/
+native/target/

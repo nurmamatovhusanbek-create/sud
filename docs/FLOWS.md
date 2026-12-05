@@ -30,7 +30,7 @@ Legend: `lib/x` = `src/lib/x.ts`, `core/x` = `src/core/x.ts` (pure), `bot/x.rs` 
 
 Used by BOTH the bills search (billing.sud.uz) and every order-file download (adolatapi1). One token = one solved picture.
 
-1. `pow/challenge` → **`solvePow`** (JS SHA-256 loop, difficulty 16 on the real site ≈ 65 000 hashes ≈ 0.13 s, **blocks the event loop**; see RUST-PLAN) → `analyze`. The site never answers without a picture today (0 % «rasmsiz token» on every route in the owner's stats).
+1. `pow/challenge` → **`solvePow`** (the Rust module `native/pow` first, ≈ 20 ms, nonce re-checked with `crypto`; the JS SHA-256 loop, ≈ 0.13 s of blocked event loop at the site's difficulty 16, is the fallback; `solveTimeMs` sent to the site is the measured time, so it is now ≈ 20 ms) → `analyze`. The site never answers without a picture today (0 % «rasmsiz token» on every route in the owner's stats).
 2. Picture: **memory** (`lib/captcha-memory` `recall`, exact picture hash; repeats are rare) →
 3. **local reader** (`lib/captcha-ocr` ONNX `models/captcha`, ≈ 10 ms; gate `lib/captcha-reader`): SHADOW (only compared with accepted answers; `MIN_SHADOW` 40, `GO_LIVE` 0.55) → LIVE.
 4. **READER FIRST** (`lib/captcha-policy`, Settings › Captcha, default `READER_FIRST_DEFAULT` 5): while the reader is LIVE, a picture it cannot read, or read wrongly (site refused), gets a NEW picture for the reader (2 cheap calls) — the model is asked only after `tries` pictures. A reader that is not live gets no turns.
@@ -48,7 +48,7 @@ Two ways in, both through `source.ts` `fetchUpstream` (paced by `pace.ts` `order
 * **By company** (`company-job.ts`): the company's cases → per case number 4 instance searches + the pre-2024 search; known/ongoing cases skipped by policy (`checked.jsonl`, `core/public-orders` `planCases`).
 * **By filter** («Filtr bilan qidirish», `filter-job(.real)`): pages of the site's own list (≈ 100 rows per 10 s page); the place reached is saved per filter (`SavedPlace`, `complete`); **«Yangilarini olish»** (`newOnly`) reads only pages from the start until 2 quiet pages in a row (nothing new) after a search that already reached the end.
 * Results → `store.ts` `appendOrders` (512 JSONL shards under `~/.sud-tizimi/public-orders/shards`, `allOrders()` = ALL orders in memory, memo per shard) and `checked.jsonl`.
-* The page «Qarorlar»: `/api/public-orders/library` → `listPdfs()` (PDF folder, memo by folder time) + `syncDownloads()` (`downloads.jsonl`, re-parsed in full when it grows) + `core/public-orders` `searchLibrary` (linear scan, JS).
+* The page «Qarorlar»: `/api/public-orders/library` → **`library-index.libraryNative`** → the Rust index (`native/orders`, see RUST-PLAN §7): `store.syncNative` (shards: only the changed ones are read and handed over), `pdf-store.syncFilesIndex` (the PDF folder), `syncHistoryIndex` (`downloads.jsonl` from the last whole line; files on disk the log does not know get a `seen` line), cleared ids, then `search` (filters, counts, order, window) → the route adds the parties of the page's cases (`party-store`). With `SUD_NATIVE=0`, or if the module is missing or traps, the old path answers: `allOrders()` + `listPdfs()` + `syncDownloads()` + `searchLibrary` (TypeScript, the specification the index is tested against).
 
 ## 3. Published orders: downloading the files — «Barchasini yuklash»
 
@@ -58,7 +58,7 @@ Two ways in, both through `source.ts` `fetchUpstream` (paced by `pace.ts` `order
 2. Reads ahead: with `lanes` (1..10, `download-settings.json`, `DOWNLOAD_LANES`) orders i+1…i+lanes−1 are already downloading while order i is judged; RESULTS are used in order (counts, refusal / outage / quota rules read as with one lane).
 3. One order = `pdf-load.ts` → **`order-pdf.ts`** (deadline `ORDER_DEADLINE_MS` 4 min, semaphore `inLane`, reserved start slots 2 s apart) → **`order-file.ts`** (`fetchOrderFileWith`): the FIRST route rotates over this machine AND every worker (`list` + `rotate`; a route that is «not allowed» / cannot mint a token rests 1 h) → `getCaptchaToken` (flow 1, pinned to that route) → `GET` the PDF through `chainFetch` (certificate chain repair) or the worker.
 4. **File gate per route** (`pace.ts` `ordersFileSlot(route)`): ONE download per route at a time, next starts 4 s after the previous one is DONE (`PUBLIC_ORDERS_FILE_GAP_MS`). So the site sees each address as slow as before; N routes ≈ N× throughput (≈ 8.6 s per file per route).
-5. `pdf-store.writePdf` (tmp + rename, size check) → `downloads.jsonl` line → `scheduleMetaBackup` (the protected 2nd copy of the metadata).
+5. `pdf-store.writePdf` (tmp + rename, size check) → `noteFile` (the index looks at that ONE file next time, not the whole folder) → `downloads.jsonl` line → `scheduleMetaBackup` (the protected 2nd copy of the metadata). `orderByPdfId` (used per order) is a lookup in the index.
 6. Stops/waits: models out + reader paused → waits for `readerRestUntil` (minutes), not the model's day; firewall refusal → ONE lane for the rest of the run; a stalled order never hangs the queue; the journal («Jurnal») says why (`DownloadLogLine`).
 * Tests: `download-job.test.ts`, `order-pdf.test.ts`, `order-file.test.ts`, `pace.test.ts`, `serial-gate.test.ts`.
 * Throughput limits (not CPU): the per-route gate, Cloudflare ≈ 100 000 requests/day/account (≈ 5–7 requests per file), the captcha.
@@ -88,11 +88,11 @@ Two ways in, both through `source.ts` `fetchUpstream` (paced by `pace.ts` `order
 
 ## 8. Where the time and memory go (measured, Dec 2026 — `scripts/bench/`)
 
-| What | Cost | Notes |
+| What | Before (JS) | Now |
 |---|---|---|
-| `solvePow` | ≈ 125 ms of blocked event loop per picture (difficulty 16); ≈ 2.2 pictures per file | Rust native ≈ 4 ms, WASM ≈ 20–30 ms |
-| `allOrders()` + `searchLibrary` | 33 283 orders: +70 MB RSS, 5–50 ms; 200 000 orders: +370 MB RSS, parse 250 ms, 60–400 ms per request | linear in the archive; every page turn |
-| `downloads.jsonl` | re-parsed in full after every appended line | owner's log: «yuklash jurnali 399 ms» at 23 k |
-| `listPdfs` | `readdir` of the whole folder after every saved file | owner's log: «PDF roʻyxati 359 ms» at 23 k |
-| `matchOrginfo` (30 hits) | ≈ 1.6 ms | 38 k parties ≈ 1 min CPU in total: not a problem |
-| network pacing | 10 s per search, 4 s rest per file per route | THE throughput limit of everything above |
+| `solvePow` | ≈ 125 ms of blocked event loop per picture (difficulty 16); ≈ 2.2 pictures per file | ≈ 20 ms (Rust/WASM, `native/pow`) |
+| All orders + the library page, 200 000 orders | +370 MB RSS, 60–400 ms per request | ≈ 450 bytes an order in the module (≈ 90 MB), 6–50 ms (`orders-native.test.ts`) |
+| A page after each saved PDF during a download run (100 k orders, 50 k files) | median 208 ms, growing with the archive (whole PDF folder read, whole log parsed, whole list scanned) | median 6 ms, flat (`downloads-native.test.ts`) |
+| Whole-list readers (backup, schedule, party job, purge, restore, HAR, filter «known») | arrays kept for ever | built on demand, dropped 30 s after the last ask (≈ 0.3 s, ≈ 150 MB transient at 200 k) |
+| `matchOrginfo` (30 hits) | ≈ 1.6 ms | unchanged: 38 k parties ≈ 1 min CPU in total, not a problem |
+| network pacing | 10 s per search, 4 s rest per file per route | unchanged: THE throughput limit of everything above |

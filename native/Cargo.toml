@@ -1,0 +1,12 @@
+[workspace]
+members = ["pow", "orders"]
+resolver = "2"
+
+# Both modules are built for wasm32-unknown-unknown and committed as native/dist/*.wasm with their SHA-256 pinned in src/lib/native/pins.ts.
+# See docs/RUST-PLAN.md. Build: bun run native:build   Check: bun run native:check   Tests: cd native && cargo test
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
