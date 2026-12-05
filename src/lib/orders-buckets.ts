@@ -8,6 +8,8 @@ import { dataDir } from './public-orders/data-dir'
 import { readPdf, listPdfs } from './public-orders/pdf-store'
 import { readPurged } from './public-orders/purged-store'
 import { allChecked, allOrders } from './public-orders/store'
+import { indexWithFiles } from './public-orders/library-index'
+import type { OrdersIndex } from './native/orders-index'
 import { eachPartyCase, partiesFingerprint } from './public-orders/party-store'
 
 /**
@@ -51,8 +53,89 @@ export const purgeLine = (pdfId: string, atMs: number, caseNumber = '', restored
 /** a «checked, nothing published» line */
 export const checkLine = (caseNumber: string, atMs: number): string => JSON.stringify(['k', caseNumber, Math.round(atMs)])
 
-/** Every bucket the orders folder gives, by name, in a fixed order (records by year, then the PDFs by id). */
+/** the parties of the cases, by the case's registration year (one line per case, in case-number order: the order `mergeBucketText` writes) */
+function addPartyBuckets(out: Map<string, ExtraBucket>): void {
+  const partyYears = new Map<number, string[]>()
+  try {
+    for (const c of eachPartyCase()) {
+      const y = orderYear(c.caseNumber)
+      const lines = partyYears.get(y) ?? partyYears.set(y, []).get(y)!
+      lines.push(JSON.stringify([c.caseNumber, c.court, Math.round(c.at), c.parties]))
+    }
+  } catch {
+    /* no database yet: no parties */
+  }
+  for (const y of [...partyYears.keys()].sort((a, b) => a - b)) {
+    const text = Buffer.from(partyYears.get(y)!.join('\n') + '\n')
+    out.set(`parties:${y}`, { rows: partyYears.get(y)!.length, render: async () => text })
+  }
+}
+
+function addPdfBuckets(out: Map<string, ExtraBucket>, pids: Iterable<string>): void {
+  for (const pid of pids) {
+    out.set(pdfBucketName(pid), { rows: 1, render: async () => { const b = await readPdf(pid); return b ? Buffer.from(b) : null } })
+  }
+}
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+/**
+ * Every bucket the orders folder gives, by name, in a fixed order (records by year, then the PDFs by id).
+ * With the Rust index (native/orders) the lines of the orders are rendered THERE, one year at a time, when the bucket is asked for: the app never holds the archive as objects.
+ * The text is byte for byte the same as the plain way's (`orderBucketsPlain`, kept as the fallback and the specification; a bucket's hash decides whether it is uploaded again).
+ */
 export async function orderBuckets(): Promise<Map<string, ExtraBucket>> {
+  const ix = await indexWithFiles().catch(() => null)
+  if (ix) {
+    try {
+      return await orderBucketsNative(ix)
+    } catch (e) {
+      console.error(`[orders-buckets] the Rust index failed (${e instanceof Error ? e.message : String(e)}): the plain way is used`)
+    }
+  }
+  return orderBucketsPlain()
+}
+
+async function orderBucketsNative(ix: OrdersIndex): Promise<Map<string, ExtraBucket>> {
+  const out = new Map<string, ExtraBucket>()
+  const years = new Map<number, { n: number; extra: Array<[string, string]> }>()
+  const slot = (y: number) => years.get(y) ?? years.set(y, { n: 0, extra: [] }).get(y)!
+  for (const [y, n] of ix.orderYears()) slot(y).n = n
+  // a case that was checked and has no order, without a failed attempt: «tekshirilgan, qaror eʼlon qilinmagan»
+  const checks = (await allChecked()).filter((c) => !c.seen.length && !c.error && Number.isFinite(Date.parse(c.at)))
+  const withOrders = ix.casesWithOrders(checks.map((c) => c.caseNumber))
+  for (const c of checks) if (!withOrders.has(c.caseNumber)) slot(orderYear(c.caseNumber)).extra.push([`k:${c.caseNumber}`, checkLine(c.caseNumber, Date.parse(c.at))])
+  // the tombstones of removed orders, in the year of their case
+  for (const p of (await readPurged()).values()) if (p.caseNumber) slot(orderYear(p.caseNumber)).extra.push([`x:${p.pdfId}`, purgeLine(p.pdfId, p.at, p.caseNumber, !!p.restored)])
+  let plain: Promise<Map<string, ExtraBucket>> | null = null
+  const generation = ix.generation
+  for (const y of [...years.keys()].sort((a, b) => a - b)) {
+    const s = years.get(y)!
+    const name = ordersBucketName(y)
+    let text: Buffer | null = null
+    out.set(name, {
+      rows: s.n + s.extra.length,
+      render: async () => {
+        if (text) return text
+        try {
+          if (ix.generation !== generation) throw new Error('the index was reset since the list was made') // (not a half-empty bucket)
+          text = Buffer.from(ix.renderYear(y, s.extra))
+        } catch (e) {
+          // the module failed in the middle of a backup: this bucket is made the plain way (the rest of the run too: the index answers null from now on)
+          console.error(`[orders-buckets] ${name}: the Rust index failed (${e instanceof Error ? e.message : String(e)}): the plain way is used`)
+          plain ??= orderBucketsPlain()
+          return (await (await plain).get(name)?.render()) ?? null
+        }
+        return text
+      },
+    })
+  }
+  addPartyBuckets(out)
+  addPdfBuckets(out, ix.linkedPdfs())
+  return out
+}
+
+export async function orderBucketsPlain(): Promise<Map<string, ExtraBucket>> {
   const out = new Map<string, ExtraBucket>()
   const pdfs = await listPdfs()
   const orders = await allOrders()
@@ -76,7 +159,6 @@ export async function orderBuckets(): Promise<Map<string, ExtraBucket>> {
   }
   // the tombstones of removed orders, in the year of their case
   for (const p of (await readPurged()).values()) if (p.caseNumber) slot(orderYear(p.caseNumber)).gone.push({ p: p.pdfId, line: purgeLine(p.pdfId, p.at, p.caseNumber, !!p.restored) })
-  const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
   for (const y of [...byYear.keys()].sort((a, b) => a - b)) {
     const s = byYear.get(y)!
     // one order of keys, the one `mergeBucketText` sorts by (an order's id, a check's «k:<case>»), so a merged copy and a rendered one are the same bytes
@@ -84,24 +166,8 @@ export async function orderBuckets(): Promise<Map<string, ExtraBucket>> {
     const text = Buffer.from(lines.join('\n') + '\n')
     out.set(ordersBucketName(y), { rows: lines.length, render: async () => text })
   }
-  // the parties of the cases, by the case's registration year (one line per case, in case-number order: the order `mergeBucketText` writes)
-  const partyYears = new Map<number, string[]>()
-  try {
-    for (const c of eachPartyCase()) {
-      const y = orderYear(c.caseNumber)
-      const lines = partyYears.get(y) ?? partyYears.set(y, []).get(y)!
-      lines.push(JSON.stringify([c.caseNumber, c.court, Math.round(c.at), c.parties]))
-    }
-  } catch {
-    /* no database yet: no parties */
-  }
-  for (const y of [...partyYears.keys()].sort((a, b) => a - b)) {
-    const text = Buffer.from(partyYears.get(y)!.join('\n') + '\n')
-    out.set(`parties:${y}`, { rows: partyYears.get(y)!.length, render: async () => text })
-  }
-  for (const pid of [...linked].sort()) {
-    out.set(pdfBucketName(pid), { rows: 1, render: async () => { const b = await readPdf(pid); return b ? Buffer.from(b) : null } })
-  }
+  addPartyBuckets(out)
+  addPdfBuckets(out, [...linked].sort())
   return out
 }
 

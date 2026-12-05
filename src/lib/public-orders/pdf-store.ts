@@ -395,6 +395,20 @@ export async function syncHistoryIndex(ix: OrdersIndex): Promise<void> {
   ix.historyIngest(new TextEncoder().encode(recs.map((r) => JSON.stringify(r)).join('\n') + '\n'))
 }
 
+/** How many PDFs are on disk and how many bytes: from the index when it is there (no list of the archive is built for a number), else from the list. */
+export async function pdfTotals(): Promise<{ count: number; bytes: number }> {
+  const ix = ordersIndex()
+  if (ix) {
+    await syncFilesIndex(ix)
+    const st = ix.stats()
+    return { count: st.files, bytes: st.file_bytes }
+  }
+  const all = await listPdfs()
+  let bytes = 0
+  for (const v of all.values()) bytes += v.size
+  return { count: all.size, bytes }
+}
+
 /** Every PDF on disk: order id → size and when it was saved (the Qarorlar search shows «Yuklangan» from this). The map is shared: read it, never change it. */
 export async function listPdfs(): Promise<Map<string, PdfInfo>> {
   const nix = ordersIndex()

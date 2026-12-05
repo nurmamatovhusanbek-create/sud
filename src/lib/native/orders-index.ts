@@ -35,6 +35,13 @@ interface Exports {
   ox_set_hidden: (ptr: number, len: number) => void
   ox_set_purged: (ptr: number, len: number) => void
   ox_stats: () => number
+  ox_by_id: (ptr: number, len: number) => number
+  ox_by_pdfs: (ptr: number, len: number) => number
+  ox_cases_list: () => number
+  ox_cases_with_orders: (ptr: number, len: number) => number
+  ox_order_years: () => number
+  ox_render_year: (year: number, ptr: number, len: number) => number
+  ox_linked_pdfs: () => number
 }
 
 export const ABI_VERSION = 1
@@ -62,7 +69,7 @@ export interface SearchResult {
 }
 export interface FileEntry { id: string; size: number; savedAt: number }
 export interface HistoryEntry { pdfId: string; size: number; savedAt: number; name: string; via: 'download' | 'import' | 'seen' }
-export interface IndexStats { orders: number; files: number; history: number; hidden: number; purged: number; pdf_ids: number }
+export interface IndexStats { orders: number; files: number; history: number; hidden: number; purged: number; pdf_ids: number; file_bytes: number; text_bytes: number; text_garbage: number }
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -180,6 +187,41 @@ export class OrdersIndex {
   byCases(cases: Iterable<string>): StoredOrder[] {
     const n = this.withBytes(this.text([...cases].join('\n')), (p, l) => this.x.ox_by_cases(p, l))
     return this.json<StoredOrder[]>(n)
+  }
+
+  byId(id: string): StoredOrder | undefined {
+    const n = this.withBytes(this.text(id), (p, l) => this.x.ox_by_id(p, l))
+    return n < 0 ? undefined : this.json<StoredOrder>(n)
+  }
+  /** every order (not purged) whose file id is one of these (lower case) */
+  byPdfs(ids: Iterable<string>): StoredOrder[] {
+    return this.json<StoredOrder[]>(this.withBytes(this.text([...ids].join('\n')), (p, l) => this.x.ox_by_pdfs(p, l)))
+  }
+  /** the distinct cases of the orders in list order: [case number, court type, has a downloaded file] */
+  casesList(): Array<[string, string, boolean]> {
+    return this.json<Array<[string, string, boolean]>>(this.x.ox_cases_list())
+  }
+  /** of these cases the ones that have an order with a file id */
+  casesWithOrders(cases: readonly string[]): Set<string> {
+    if (!cases.length) return new Set()
+    const out = this.withBytes(this.text(cases.join('\n')), (p, l) => this.out(this.x.ox_cases_with_orders(p, l)))
+    return new Set(out ? out.split('\n') : [])
+  }
+  /** [year, lines] of the backup's `orders:<yy>` buckets (orders with a file id), ascending */
+  orderYears(): Array<[number, number]> {
+    return this.json<Array<[number, number]>>(this.x.ox_order_years())
+  }
+  /** the bytes of one `orders:<yy>` bucket; `extra` = [key, line] the app adds among the orders' lines */
+  renderYear(year: number, extra: ReadonlyArray<readonly [string, string]>): Uint8Array {
+    const n = this.withBytes(this.text(JSON.stringify(extra)), (p, l) => this.x.ox_render_year(year, p, l))
+    if (n < 0) throw new Error('orders index: extra lines refused')
+    const p = this.x.ox_out_ptr()
+    return this.mem().slice(p, p + n) // a copy: the answer buffer is reused by the next call
+  }
+  /** the file ids on disk that an order carries, sorted */
+  linkedPdfs(): string[] {
+    const out = this.out(this.x.ox_linked_pdfs())
+    return out ? out.split('\n') : []
   }
 
   search(q: SearchQuery): SearchResult {

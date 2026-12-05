@@ -1,6 +1,6 @@
 use crate::index::{is_order_file_id, Index, Query};
 use serde_json::Value;
-use std::collections::HashSet;
+use crate::index::HashSet;
 
 fn uuid(i: u32) -> String {
     format!("{:08x}-0000-4000-8000-{:012x}", i, i)
@@ -214,4 +214,59 @@ fn the_order_of_a_pdf_id_is_the_last_one_in_list_order() {
     ix.drop_shard(0);
     assert!(ix.by_pdf(&uuid(1)).is_none());
     assert!(!ix.has_pdf(&uuid(1)));
+}
+
+#[test]
+fn the_registration_year_of_a_case_number_is_the_apps() {
+    use crate::index::year_of;
+    assert_eq!(year_of("2-1004-2603/8020"), 26);
+    assert_eq!(year_of("4-1001-2519/21743"), 25);
+    assert_eq!(year_of("4-1001-0001/1"), 0);
+    assert_eq!(year_of("4-1001-26031/1"), 0); // five digits: not a year-month
+    assert_eq!(year_of("4-1001-2603"), 0); // no slash
+    assert_eq!(year_of("x4-1001-2603/1"), 0);
+    assert_eq!(year_of("4-2603/1"), 0);
+    assert_eq!(year_of(""), 0);
+}
+
+#[test]
+fn a_bucket_is_one_json_array_per_order_in_key_order_with_the_extra_lines_among_them() {
+    let mut ix = Index::new();
+    let a = r#"{"id":"b-2","caseNumber":"4-1001-2603/9","instance":"FIRST","result":"R","court":"Sud \"1\"","judge":"Jé","category":"","pdfId":"AAAAAAAA-0000-4000-8000-000000000001","pdfName":"a b.pdf","pdfSize":1234,"courtType":"ECONOMIC"}"#;
+    let b = r#"{"id":"a-1","caseNumber":"4-1001-2604/1","instance":"APPEAL","result":"","court":"","judge":"","category":"","pdfId":"00000000-0000-4000-8000-000000000002","pdfName":"","pdfSize":0.5,"courtType":"CIVIL"}"#;
+    let c = r#"{"id":"c-3","caseNumber":"4-1001-2503/1","instance":"FIRST","result":"","court":"","judge":"","category":"","pdfId":"","pdfName":"","pdfSize":1,"courtType":"CIVIL"}"#;
+    ix.append_lines(0, format!("{a}\n{b}\n{c}\n").as_bytes());
+    ix.file_set("aaaaaaaa-0000-4000-8000-000000000001", 1234.0, 1700000000000.6);
+    let years: Value = serde_json::from_str(&ix.order_years()).unwrap();
+    assert_eq!(years, serde_json::json!([[26, 2]])); // the order with no file id is not in a bucket
+    let text = String::from_utf8(ix.render_year(26, vec![("k:4-1001-2605/5".into(), r#"["k","4-1001-2605/5",1]"#.into()), ("a-0".into(), r#"["x"]"#.into())])).unwrap();
+    let lines: Vec<&str> = text.split('\n').collect();
+    assert_eq!(lines.len(), 5); // 4 lines and the empty piece after the last newline
+    assert_eq!(lines[0], r#"["x"]"#); // a-0 < a-1 < b-2 < k:…
+    assert_eq!(lines[1], r#"["a-1","4-1001-2604/1","APPEAL","","","","","00000000-0000-4000-8000-000000000002","",0.5,"CIVIL",0]"#);
+    assert_eq!(lines[2], r#"["b-2","4-1001-2603/9","FIRST","R","Sud \"1\"","Jé","","aaaaaaaa-0000-4000-8000-000000000001","a b.pdf",1234,"ECONOMIC",1700000000001]"#);
+    assert_eq!(lines[3], r#"["k","4-1001-2605/5",1]"#);
+}
+
+#[test]
+fn the_cases_of_the_orders_the_orders_of_some_files_and_the_files_that_belong_to_orders() {
+    let mut ix = Index::new();
+    ix.append_lines(0, format!("{}\n{}\n{}\n{}\n", line("a", "4-1/1", "FIRST", &uuid(1), "C", "x"), line("b", "4-1/1", "APPEAL", &uuid(2), "C", "x"), line("c", "4-2/2", "FIRST", &uuid(3), "C", "x"), line("d", "4-3/3", "FIRST", "", "C", "x")).as_bytes());
+    ix.file_set(&uuid(2), 5.0, 9.0);
+    ix.file_set(&uuid(77), 5.0, 9.0); // a file with no order
+    let cases: Value = serde_json::from_str(&ix.cases_list()).unwrap();
+    assert_eq!(cases, serde_json::json!([["4-1/1", "ECONOMIC", true], ["4-2/2", "ECONOMIC", false], ["4-3/3", "ECONOMIC", false]]));
+    assert_eq!(ix.linked_pdfs(), vec![uuid(2)]);
+    let u1 = uuid(1);
+    let want: HashSet<&str> = [u1.as_str(), "nope"].into_iter().collect();
+    let got: Value = serde_json::from_str(&ix.by_pdfs(&want)).unwrap();
+    assert_eq!(got.as_array().unwrap().len(), 1);
+    assert_eq!(got[0]["id"], "a");
+    let with: HashSet<&str> = ["4-1/1", "4-3/3", "9-9/9"].into_iter().collect();
+    let mut found = ix.cases_with_orders(&with);
+    found.sort();
+    assert_eq!(found, vec!["4-1/1".to_string()]); // 4-3/3 has an order but no file id
+    assert!(ix.by_id("c").is_some());
+    assert!(ix.by_id("zz").is_none());
+    assert_eq!(ix.stats().file_bytes, 10.0);
 }

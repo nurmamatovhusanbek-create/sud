@@ -3,7 +3,7 @@ import { jsonFail, jsonOk } from '@/server/envelope'
 import { extractOrdersFromHar, NotHarError } from '@/lib/public-orders/har-import'
 import { readPdf, writePdf } from '@/lib/public-orders/pdf-store'
 import { readHidden, setHidden } from '@/lib/public-orders/hidden-store'
-import { allOrders, appendOrders } from '@/lib/public-orders/store'
+import { appendOrders, hasOrderOfPdf, orderById } from '@/lib/public-orders/store'
 
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
@@ -57,8 +57,11 @@ export const POST = guard(
         saved.push({ id: f.id, size: f.bytes.length })
       }
       // the records the browser's own searches returned: they put each file on its card (case number, court, instance…)
-      const stored = new Map((await allOrders()).map((o) => [o.id, JSON.stringify(o)]))
-      const fresh = found.orders.filter((o) => stored.get(o.id) !== JSON.stringify(o))
+      const fresh: typeof found.orders = []
+      for (const o of found.orders) {
+        const have = await orderById(o.id) // an order of the store, asked for by id (not the whole list)
+        if (!have || JSON.stringify(have) !== JSON.stringify(o)) fresh.push(o)
+      }
       await appendOrders(fresh)
       added = fresh.length
     } catch (e) {
@@ -73,8 +76,9 @@ export const POST = guard(
       if (again.length) restored = (await setHidden('restore', again)).changed
     } catch { /* interface state only: the import itself succeeded */ }
     // which saved files now have a card (a record whose pdfId is the file's id, from this HAR or from an earlier one)
-    const known = new Set([...found.orders.map((o) => o.pdfId), ...(await allOrders()).map((o) => o.pdfId)])
-    const matched = saved.filter((x) => known.has(x.id)).map((x) => x.id)
+    const fromHar = new Set(found.orders.map((o) => o.pdfId.toLowerCase()))
+    const matched: string[] = []
+    for (const x of saved) if (fromHar.has(x.id.toLowerCase()) || (await hasOrderOfPdf(x.id.toLowerCase()))) matched.push(x.id)
     console.log(`[orders-har] ${saved.length} PDF saved, ${skipped.length} already here, ${added} of ${found.orders.length} order records added, ${matched.length} PDF matched to a record (${saved.length - matched.length} without a record), ${restored} brought back from «Tozalangan»`)
     return jsonOk({ saved, skipped: skipped.length, matched, orders: added, restored, seen: found.seen })
   },

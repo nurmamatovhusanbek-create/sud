@@ -11,11 +11,55 @@
 
 use crate::fold::fold;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap as StdHashMap, HashSet as StdHashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 use std::rc::Rc;
 
 pub const NONE: u32 = u32::MAX;
+
+/// A small, fast, NOT collision-resistant hasher (FxHash): the keys are the app's own ids read from its own files, and the std hasher's protection against hostile keys cost more than the whole parse. 
+#[derive(Default, Clone, Copy)]
+pub struct Fx(u64);
+
+impl Hasher for Fx {
+    fn write(&mut self, bytes: &[u8]) {
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = self.0;
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(c.try_into().unwrap())).wrapping_mul(K);
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rest.len()].copy_from_slice(rest);
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(b)).wrapping_mul(K);
+        }
+        // the length too, so «ab» and «ab\0» differ
+        self.0 = (h.rotate_left(5) ^ bytes.len() as u64).wrapping_mul(K);
+    }
+    fn write_u8(&mut self, i: u8) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(5) ^ i).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.write_u64(i as u64)
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type Hasher64 = BuildHasherDefault<Fx>;
+pub type HashMap<K, V> = StdHashMap<K, V, Hasher64>;
+pub type HashSet<K> = StdHashSet<K, Hasher64>;
 
 // ---- ids the app accepts (UUID, or `old-<type>-<n>[-<t>]`): the same two rules as `isOrderFileId` in core/public-orders.ts ------------------------------
 
@@ -53,7 +97,7 @@ struct Interner {
 impl Interner {
     /// `list[0]` is the empty string, so «none» costs nothing
     fn new() -> Self {
-        let mut i = Interner { map: HashMap::new(), list: Vec::new() };
+        let mut i = Interner { map: HashMap::default(), list: Vec::new() };
         i.id("");
         i
     }
@@ -96,55 +140,109 @@ impl Text {
 
 // ---- what a line of a shard holds ----------------------------------------------------------------------------------------------------------
 
+/// a value the app would keep as it is but this index only wants when it is text (or a number): anything else reads as empty, and is skipped without being built
+struct Lenient<T>(core::marker::PhantomData<T>);
+
+macro_rules! lenient_visitor {
+    ($t:ty, $expect:expr, $empty:expr, { $($fns:tt)* }) => {
+        impl<'de> serde::de::Visitor<'de> for Lenient<$t> {
+            type Value = $t;
+            fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+                f.write_str($expect)
+            }
+            $($fns)*
+            fn visit_bool<E>(self, _: bool) -> Result<$t, E> { Ok($empty) }
+            fn visit_unit<E>(self) -> Result<$t, E> { Ok($empty) }
+            fn visit_none<E>(self) -> Result<$t, E> { Ok($empty) }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<$t, A::Error> {
+                while a.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok($empty)
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<$t, A::Error> {
+                while a.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?.is_some() {}
+                Ok($empty)
+            }
+        }
+    };
+}
+
+lenient_visitor!(String, "a string", String::new(), {
+    fn visit_str<E>(self, v: &str) -> Result<String, E> { Ok(v.to_owned()) }
+    fn visit_string<E>(self, v: String) -> Result<String, E> { Ok(v) }
+    fn visit_i64<E>(self, _: i64) -> Result<String, E> { Ok(String::new()) }
+    fn visit_u64<E>(self, _: u64) -> Result<String, E> { Ok(String::new()) }
+    fn visit_f64<E>(self, _: f64) -> Result<String, E> { Ok(String::new()) }
+});
+
+lenient_visitor!(f64, "a number", 0.0, {
+    fn visit_f64<E>(self, v: f64) -> Result<f64, E> { Ok(v) }
+    fn visit_i64<E>(self, v: i64) -> Result<f64, E> { Ok(v as f64) }
+    fn visit_u64<E>(self, v: u64) -> Result<f64, E> { Ok(v as f64) }
+    fn visit_str<E>(self, _: &str) -> Result<f64, E> { Ok(0.0) }
+});
+
 fn lenient_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum E {
-        S(String),
-        Other(serde::de::IgnoredAny),
-    }
-    Ok(match E::deserialize(d)? {
-        E::S(s) => s,
-        E::Other(_) => String::new(),
-    })
+    d.deserialize_any(Lenient::<String>(core::marker::PhantomData))
 }
 
 fn lenient_f64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum E {
-        N(f64),
-        Other(serde::de::IgnoredAny),
+    d.deserialize_any(Lenient::<f64>(core::marker::PhantomData))
+}
+
+/// text that is only BORROWED from the line when it has no escapes (the usual case): no allocation per field
+struct LenientCow;
+impl<'de> serde::de::Visitor<'de> for LenientCow {
+    type Value = Cow<'de, str>;
+    fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        f.write_str("a string")
     }
-    Ok(match E::deserialize(d)? {
-        E::N(n) => n,
-        E::Other(_) => 0.0,
-    })
+    fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed(v)) }
+    fn visit_str<E>(self, v: &str) -> Result<Cow<'de, str>, E> { Ok(Cow::Owned(v.to_owned())) }
+    fn visit_string<E>(self, v: String) -> Result<Cow<'de, str>, E> { Ok(Cow::Owned(v)) }
+    fn visit_i64<E>(self, _: i64) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_u64<E>(self, _: u64) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_f64<E>(self, _: f64) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_bool<E>(self, _: bool) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_unit<E>(self) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_none<E>(self) -> Result<Cow<'de, str>, E> { Ok(Cow::Borrowed("")) }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Cow<'de, str>, A::Error> {
+        while a.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+        Ok(Cow::Borrowed(""))
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Cow<'de, str>, A::Error> {
+        while a.next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?.is_some() {}
+        Ok(Cow::Borrowed(""))
+    }
+}
+
+fn lenient_cow<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Cow<'de, str>, D::Error> {
+    d.deserialize_any(LenientCow)
 }
 
 #[derive(Deserialize)]
-struct Raw {
-    id: String,
-    #[serde(rename = "caseNumber")]
-    case_number: String,
-    #[serde(default, deserialize_with = "lenient_string")]
-    instance: String,
-    #[serde(default, deserialize_with = "lenient_string")]
-    result: String,
-    #[serde(default, deserialize_with = "lenient_string")]
-    court: String,
-    #[serde(default, deserialize_with = "lenient_string")]
-    judge: String,
-    #[serde(default, deserialize_with = "lenient_string")]
-    category: String,
-    #[serde(default, rename = "pdfId", deserialize_with = "lenient_string")]
-    pdf_id: String,
-    #[serde(default, rename = "pdfName", deserialize_with = "lenient_string")]
-    pdf_name: String,
+struct Raw<'a> {
+    #[serde(borrow)]
+    id: Cow<'a, str>,
+    #[serde(borrow, rename = "caseNumber")]
+    case_number: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "lenient_cow")]
+    instance: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "lenient_cow")]
+    result: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "lenient_cow")]
+    court: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "lenient_cow")]
+    judge: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "lenient_cow")]
+    category: Cow<'a, str>,
+    #[serde(default, borrow, rename = "pdfId", deserialize_with = "lenient_cow")]
+    pdf_id: Cow<'a, str>,
+    #[serde(default, borrow, rename = "pdfName", deserialize_with = "lenient_cow")]
+    pdf_name: Cow<'a, str>,
     #[serde(default, rename = "pdfSize", deserialize_with = "lenient_f64")]
     pdf_size: f64,
-    #[serde(default, rename = "courtType", deserialize_with = "lenient_string")]
-    court_type: String,
+    #[serde(default, borrow, rename = "courtType", deserialize_with = "lenient_cow")]
+    court_type: Cow<'a, str>,
 }
 
 struct Row {
@@ -229,13 +327,13 @@ impl Default for Index {
         Index {
             rows: Vec::new(),
             free: Vec::new(),
-            by_id: HashMap::new(),
-            shard_rows: HashMap::new(),
+            by_id: HashMap::default(),
+            shard_rows: HashMap::default(),
             seq: 0,
             strs: Interner::new(),
             names: Interner::new(),
             text: Text::default(),
-            pids: HashMap::new(),
+            pids: HashMap::default(),
             pid_keys: Vec::new(),
             pdfs: Vec::new(),
             owner: Vec::new(),
@@ -354,6 +452,8 @@ pub struct Stats {
     pub hidden: usize,
     pub purged: usize,
     pub pdf_ids: usize,
+    /// the size of the PDFs on disk, bytes
+    pub file_bytes: f64,
     /// bytes of the row text buffer, and how many of them no row uses any more
     pub text_bytes: usize,
     pub text_garbage: usize,
@@ -375,6 +475,65 @@ fn to_u32(x: f64) -> u32 {
     } else {
         0
     }
+}
+
+/// the case's registration year (two digits) from its number («2-1004-2603/8020» → 26): 0 when the number does not say. `registeredKey` / `orderYear` of the app.
+pub fn year_of(case: &str) -> u32 {
+    let b = case.as_bytes();
+    let mut i = 0;
+    let digits = |i: &mut usize| {
+        let s = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i > s
+    };
+    if !digits(&mut i) || b.get(i) != Some(&b'-') {
+        return 0;
+    }
+    i += 1;
+    if !digits(&mut i) || b.get(i) != Some(&b'-') {
+        return 0;
+    }
+    i += 1;
+    if i + 5 <= b.len() && b[i..i + 4].iter().all(|c| c.is_ascii_digit()) && b[i + 4] == b'/' {
+        let yymm: u32 = case[i..i + 4].parse().unwrap_or(0);
+        return yymm / 100;
+    }
+    0
+}
+
+/// a JS number as `JSON.stringify` writes it (a whole number without «.0»)
+fn js_number(x: f64) -> String {
+    if x.is_finite() && x.fract() == 0.0 && x.abs() < 1e15 {
+        format!("{}", x as i64)
+    } else {
+        serde_json::to_string(&x).unwrap_or_else(|_| "null".into())
+    }
+}
+
+fn js_str(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
+}
+
+/// `orderLine` of lib/orders-buckets.ts: [id, case, instance, result, court, judge, category, file id (lower case), file name, size, court type, saved at (rounded)]
+fn order_line(ix: &Index, r: &Row, saved_at: f64) -> String {
+    let pdf = &ix.pid_keys[r.pid as usize];
+    format!(
+        "[{},{},{},{},{},{},{},{},{},{},{},{}]",
+        js_str(&r.id),
+        js_str(ix.text.get(r.case)),
+        js_str(ix.strs.get(r.instance)),
+        js_str(ix.strs.get(r.result)),
+        js_str(ix.strs.get(r.court)),
+        js_str(ix.strs.get(r.judge)),
+        js_str(ix.strs.get(r.category)),
+        js_str(pdf),
+        js_str(ix.text.get(r.pdf_name)),
+        js_number(r.pdf_size),
+        js_str(ix.strs.get(r.ctype)),
+        js_number((saved_at + 0.5).floor()),
+    )
 }
 
 impl Index {
@@ -449,17 +608,18 @@ impl Index {
     /// one stored line; `false` when it is not an order (not JSON, or no `id` / `caseNumber` strings): the app skips such a line too
     fn put_line(&mut self, shard: u16, line: &[u8]) -> bool {
         let Ok(raw) = serde_json::from_slice::<Raw>(line) else { return false };
+        let raw = &raw;
         let instance = self.strs.id(&raw.instance);
         let result = self.strs.id(&raw.result);
         let court = self.strs.id(&raw.court);
         let judge = self.strs.id(&raw.judge);
         let category = self.strs.id(&raw.category);
         let ctype = self.strs.id(&raw.court_type);
-        let hay = fold(&[raw.court.as_str(), raw.judge.as_str(), raw.category.as_str(), raw.pdf_name.as_str()].join(" "));
+        let hay = fold(&[&*raw.court, &*raw.judge, &*raw.category, &*raw.pdf_name].join(" "));
         let key = raw.pdf_id.to_lowercase();
         let pid = if raw.pdf_id.is_empty() { NONE } else { self.pid_of(&key) };
-        let pdf_raw: Option<Box<str>> = if raw.pdf_id != key { Some(raw.pdf_id.as_str().into()) } else { None };
-        let id: Rc<str> = Rc::from(raw.id.as_str());
+        let pdf_raw: Option<Box<str>> = if *raw.pdf_id != *key { Some((&*raw.pdf_id).into()) } else { None };
+        let id: Rc<str> = Rc::from(&*raw.id);
         if let Some(&slot) = self.by_id.get(&id) {
             // a re-crawled order: the new copy replaces the old in place (the position of the first copy stays); a copy from an earlier shard never replaces a later one
             let old = self.rows[slot as usize].as_ref().expect("live slot");
@@ -817,7 +977,122 @@ impl Index {
     }
 
     pub fn stats(&self) -> Stats {
-        Stats { orders: self.live, files: self.files, history: self.hist, hidden: self.hidden, purged: self.purged, pdf_ids: self.pdfs.len(), text_bytes: self.text.buf.len(), text_garbage: self.text.garbage }
+        let file_bytes = self.pdfs.iter().filter(|d| d.has(F_SAVED)).map(|d| d.size as f64).sum();
+        Stats { orders: self.live, files: self.files, history: self.hist, hidden: self.hidden, purged: self.purged, pdf_ids: self.pdfs.len(), file_bytes, text_bytes: self.text.buf.len(), text_garbage: self.text.garbage }
+    }
+
+    // ---- whole-archive readers, answered without handing every order to the app ----
+
+    /// one order by its id (not purged)
+    pub fn by_id(&self, id: &str) -> Option<String> {
+        let &slot = self.by_id.get(id)?;
+        let r = self.rows[slot as usize].as_ref()?;
+        if self.is_purged(r) {
+            return None;
+        }
+        serde_json::to_string(&self.order_out(r)).ok()
+    }
+
+    /// every order (not purged) whose file id is one of `ids` (lower case)
+    pub fn by_pdfs(&mut self, ids: &HashSet<&str>) -> String {
+        let slots = self.ordered();
+        let mut out: Vec<OrderOut> = Vec::new();
+        for slot in slots.iter() {
+            let r = self.rows[*slot as usize].as_ref().expect("live");
+            if r.pid != NONE && !self.is_purged(r) && ids.contains(&*self.pid_keys[r.pid as usize]) {
+                out.push(self.order_out(r));
+            }
+        }
+        serde_json::to_string(&out).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// the distinct cases of the orders in list order: [case number, court type, has a downloaded file] (a case is «downloaded» when ANY of its orders is)
+    pub fn cases_list(&mut self) -> String {
+        let slots = self.ordered();
+        let mut idx: HashMap<&str, usize> = HashMap::default();
+        let mut out: Vec<(&str, &str, bool)> = Vec::new();
+        for slot in slots.iter() {
+            let r = self.rows[*slot as usize].as_ref().expect("live");
+            if self.is_purged(r) {
+                continue;
+            }
+            let downloaded = r.pid != NONE && self.pdfs[r.pid as usize].has(F_SAVED);
+            let case = self.text.get(r.case);
+            match idx.get(case) {
+                Some(&i) => out[i].2 |= downloaded,
+                None => {
+                    idx.insert(case, out.len());
+                    out.push((case, self.strs.get(r.ctype), downloaded));
+                }
+            }
+        }
+        serde_json::to_string(&out).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// which of these cases have an order with a file id (the ones the backup lists)
+    pub fn cases_with_orders(&self, cases: &HashSet<&str>) -> Vec<String> {
+        let mut found: HashSet<&str> = HashSet::default();
+        for r in self.rows.iter().flatten() {
+            if r.pid == NONE || self.is_purged(r) {
+                continue;
+            }
+            let c = self.text.get(r.case);
+            if cases.contains(c) {
+                found.insert(c);
+            }
+        }
+        found.into_iter().map(|s| s.to_string()).collect()
+    }
+
+    // ---- the backup's `orders:<yy>` buckets ----
+
+    /// [year, number of order lines] for every registration year, ascending; only orders with a file id are listed (as the backup lists them)
+    pub fn order_years(&self) -> String {
+        let mut by: std::collections::BTreeMap<u32, usize> = std::collections::BTreeMap::new();
+        for r in self.rows.iter().flatten() {
+            if r.pid != NONE && !self.is_purged(r) {
+                *by.entry(year_of(self.text.get(r.case))).or_default() += 1;
+            }
+        }
+        serde_json::to_string(&by.into_iter().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
+    }
+
+    /// The text of one `orders:<yy>` bucket, byte for byte what `orderBuckets` of the app writes: one JSON array per order, then the lines the app passes (`extra`: [key, line]
+    /// for the «checked, nothing published» and the tombstones), all in the order of their keys (UTF-16 code units, as JS `<` compares), a newline after each.
+    pub fn render_year(&self, year: u32, extra: Vec<(String, String)>) -> Vec<u8> {
+        let mut lines: Vec<(&str, String)> = Vec::new();
+        for r in self.rows.iter().flatten() {
+            if r.pid == NONE || self.is_purged(r) || year_of(self.text.get(r.case)) != year {
+                continue;
+            }
+            let d = &self.pdfs[r.pid as usize];
+            let saved_at = if d.has(F_SAVED) { d.saved_at } else { 0.0 };
+            lines.push((&r.id, order_line(self, r, saved_at)));
+        }
+        let mut all: Vec<(&str, &str)> = lines.iter().map(|(k, l)| (*k, l.as_str())).collect();
+        for (k, l) in &extra {
+            all.push((k.as_str(), l.as_str()));
+        }
+        all.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+        let mut out = Vec::with_capacity(all.iter().map(|(_, l)| l.len() + 1).sum());
+        for (_, l) in all {
+            out.extend_from_slice(l.as_bytes());
+            out.push(b'\n');
+        }
+        out
+    }
+
+    /// the file ids (lower case) that are on disk AND carried by an order of the list: the PDFs the backup holds, sorted
+    pub fn linked_pdfs(&mut self) -> Vec<String> {
+        let mut v: Vec<&str> = Vec::new();
+        let mut seen: HashSet<u32> = HashSet::default();
+        for r in self.rows.iter().flatten() {
+            if r.pid != NONE && !self.is_purged(r) && self.pdfs[r.pid as usize].has(F_SAVED) && seen.insert(r.pid) {
+                v.push(&self.pid_keys[r.pid as usize]);
+            }
+        }
+        v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+        v.into_iter().map(|s| s.to_string()).collect()
     }
 
     // ---- the Qarorlar page ----

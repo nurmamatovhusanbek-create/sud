@@ -27,7 +27,7 @@ export interface FilterDeps {
   /** one page of the site's list for these filters (throws with a readable reason on any failure; rejects with an AbortError when `signal` aborts) */
   page: (f: FilterSearch, page: number, signal: AbortSignal) => Promise<ListPage>
   /** the ids of the order records this computer already has */
-  known: () => Promise<Set<string>>
+  known: () => Promise<{ has(id: string): boolean; add(id: string): unknown }>
   /** append new records to the order store */
   store: (orders: StoredOrder[]) => Promise<void>
   /** every place that can be continued (the whole list, written after every change) */

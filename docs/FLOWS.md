@@ -93,6 +93,6 @@ Two ways in, both through `source.ts` `fetchUpstream` (paced by `pace.ts` `order
 | `solvePow` | ≈ 125 ms of blocked event loop per picture (difficulty 16); ≈ 2.2 pictures per file | ≈ 20 ms (Rust/WASM, `native/pow`) |
 | All orders + the library page, 200 000 orders | +370 MB RSS, 60–400 ms per request | ≈ 450 bytes an order in the module (≈ 90 MB), 6–50 ms (`orders-native.test.ts`) |
 | A page after each saved PDF during a download run (100 k orders, 50 k files) | median 208 ms, growing with the archive (whole PDF folder read, whole log parsed, whole list scanned) | median 6 ms, flat (`downloads-native.test.ts`) |
-| Whole-list readers (backup, schedule, party job, purge, restore, HAR, filter «known») | arrays kept for ever | built on demand, dropped 30 s after the last ask (≈ 0.3 s, ≈ 150 MB transient at 200 k) |
+| Whole-list readers (backup buckets, schedule pick, party cases, purge, restore, HAR, filter «known», data map) | arrays of every order kept for ever | asked of the index (Rust renders each year's backup bucket on request; the others get answers, not the archive); `allOrders()` is only a compatibility copy |
 | `matchOrginfo` (30 hits) | ≈ 1.6 ms | unchanged: 38 k parties ≈ 1 min CPU in total, not a problem |
 | network pacing | 10 s per search, 4 s rest per file per route | unchanged: THE throughput limit of everything above |

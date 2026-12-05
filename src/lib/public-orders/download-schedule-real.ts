@@ -9,6 +9,7 @@ import { dataDir } from './data-dir'
 import { readHidden } from './hidden-store'
 import { listPdfs, syncDownloads } from './pdf-store'
 import { allOrders } from './store'
+import { libraryNative } from './library-index'
 
 /**
  * The real schedule: its settings and counters in `download-schedule.json` next to the order store (0600, written through a temp file), a timer that ticks every
@@ -51,10 +52,16 @@ export function schedule(): Sched {
     config: scheduleConfig,
     job: downloadJob(),
     pick: async (cfg, n, skip) => {
-      const [orders, saved, hidden] = await Promise.all([allOrders(), listPdfs(), readHidden()])
-      const history = await syncDownloads(saved)
-      const q = { q: '', status: 'never' as const, courtType: cfg.courtType, instance: cfg.instance, hidden }
-      const r = searchLibrary(orders, saved, history, { ...q, offset: 0, limit: n + skip.size })
+      const q = { q: '', status: 'never' as const, courtType: cfg.courtType, instance: cfg.instance }
+      const lim = { offset: 0, limit: n + skip.size }
+      // the index answers (the same filters as the Qarorlar page: «Yuklanmagan», cleared ones left out); the plain way is the fallback
+      const r =
+        (await libraryNative({ ...q, ...lim }).catch(() => null)) ??
+        (await (async () => {
+          const [orders, saved, hidden] = await Promise.all([allOrders(), listPdfs(), readHidden()])
+          const history = await syncDownloads(saved)
+          return searchLibrary(orders, saved, history, { ...q, hidden, ...lim })
+        })())
       const ids = r.items.filter((o) => o.pdfId && !skip.has(o.pdfId.toLowerCase())).map((o) => o.pdfId).slice(0, n)
       return { ids, total: Math.max(0, r.total - skip.size) }
     },

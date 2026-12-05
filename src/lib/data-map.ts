@@ -8,7 +8,7 @@ import { telegramFile } from './telegram-config'
 import { vlmFile } from './vlm-config'
 import { passFile } from './auto-backup'
 import { lastBackup } from './backup'
-import { listPdfs } from './public-orders/pdf-store'
+import { pdfTotals } from './public-orders/pdf-store'
 import { readHidden } from './public-orders/hidden-store'
 import { activePurged } from './public-orders/purged-store'
 import { cacheStats } from './public-orders/store'
@@ -74,9 +74,8 @@ export async function dataMap(): Promise<DataMap> {
   let dbBytes = 0
   for (const suffix of ['', '-wal']) dbBytes += (await fs.stat(db.path + suffix).catch(() => null))?.size ?? 0
   const cap = db.prepare('SELECT COUNT(*) c, COALESCE(SUM(LENGTH(png)), 0) b FROM captcha_solved').get()
-  const [stats, pdfs, hidden, purged] = await Promise.all([cacheStats(), listPdfs(), readHidden(), activePurged()])
-  let pdfBytes = 0
-  for (const v of pdfs.values()) pdfBytes += v.size
+  const [stats, pdfs, hidden, purged] = await Promise.all([cacheStats(), pdfTotals(), readHidden(), activePurged()])
+  const pdfBytes = pdfs.bytes
   const snaps = await folder(snapshotDir(), '.json')
   const feeds = await folder(caseStoreDir())
   const templates = await folder(customDir(), '.docx')
@@ -94,7 +93,7 @@ export async function dataMap(): Promise<DataMap> {
     orders: {
       dir: stats.dir,
       records: stats.orders,
-      pdfs: pdfs.size,
+      pdfs: pdfs.count,
       pdfBytes,
       hidden: hidden.size,
       purged: purged.size,

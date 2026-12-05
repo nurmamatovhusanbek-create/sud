@@ -6,11 +6,16 @@
 mod fold;
 mod index;
 
-use index::{Index, Query};
+pub use index::Query;
+use index::{HashSet, Index};
 use std::cell::RefCell;
-use std::collections::HashSet;
 
 pub const ABI_VERSION: u32 = 1;
+
+/// for the example that times a load on the host (not part of the ABI)
+pub fn bench_index() -> Index {
+    Index::new()
+}
 
 thread_local! {
     static IDX: RefCell<Index> = RefCell::new(Index::new());
@@ -118,6 +123,61 @@ pub extern "C" fn ox_has_pdf(ptr: *const u8, len: usize) -> i32 {
 pub extern "C" fn ox_by_cases(ptr: *const u8, len: usize) -> i32 {
     let set: HashSet<String> = lines(input(ptr, len)).into_iter().map(|s| s.to_string()).collect();
     reply(with(|i| i.by_cases(&set)))
+}
+
+/// one order by its id
+#[no_mangle]
+pub extern "C" fn ox_by_id(ptr: *const u8, len: usize) -> i32 {
+    let id = core::str::from_utf8(input(ptr, len)).unwrap_or("").to_string();
+    match with(|i| i.by_id(&id)) {
+        Some(s) => reply(s),
+        None => -1,
+    }
+}
+
+/// the orders whose file id is in this newline-separated list (lower case)
+#[no_mangle]
+pub extern "C" fn ox_by_pdfs(ptr: *const u8, len: usize) -> i32 {
+    let ids: HashSet<&str> = lines(input(ptr, len)).into_iter().collect();
+    reply(with(|i| i.by_pdfs(&ids)))
+}
+
+/// [[case, court type, has a downloaded file]] for the distinct cases, in list order
+#[no_mangle]
+pub extern "C" fn ox_cases_list() -> i32 {
+    reply(with(|i| i.cases_list()))
+}
+
+/// of these cases (newline-separated) the ones that have an order with a file id
+#[no_mangle]
+pub extern "C" fn ox_cases_with_orders(ptr: *const u8, len: usize) -> i32 {
+    let cases: HashSet<&str> = lines(input(ptr, len)).into_iter().collect();
+    reply(with(|i| i.cases_with_orders(&cases)).join("\n"))
+}
+
+/// [[year, lines]] of the backup's `orders:<yy>` buckets
+#[no_mangle]
+pub extern "C" fn ox_order_years() -> i32 {
+    reply(with(|i| i.order_years()))
+}
+
+/// the bytes of one `orders:<yy>` bucket; `extra` is a JSON array of [key, line] the app adds (checks, tombstones). Negative = the extra lines were not understood.
+#[no_mangle]
+pub extern "C" fn ox_render_year(year: u32, ptr: *const u8, len: usize) -> i32 {
+    let Ok(extra) = serde_json::from_slice::<Vec<(String, String)>>(input(ptr, len)) else { return -1 };
+    let bytes = with(|i| i.render_year(year, extra));
+    OUT.with(|o| {
+        let mut o = o.borrow_mut();
+        o.clear();
+        o.extend_from_slice(&bytes);
+        o.len() as i32
+    })
+}
+
+/// the file ids on disk that an order carries, sorted, newline-separated
+#[no_mangle]
+pub extern "C" fn ox_linked_pdfs() -> i32 {
+    reply(with(|i| i.linked_pdfs()).join("\n"))
 }
 
 #[no_mangle]

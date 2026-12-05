@@ -26,7 +26,7 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 
 ## 3. Known problems and open decisions
 
-1. ~~Orders live in the JS heap…~~ **fixed 5 Dec** by the Rust orders index (RUST-PLAN §0). What is left linear in the archive: the whole-list readers (backup, schedule, party job…) build a copy on demand; a whole read of the PDF folder once a minute while downloading; the first request after a start reads every shard (≈ 0.4 s per 60 k orders here).
+1. ~~Orders live in the JS heap…~~ **fixed 5 Dec** by the Rust orders index (RUST-PLAN §0). The whole-archive readers (backup buckets, schedule, party cases, purge, restore, HAR, filter, data map) now ask the index too. What is left linear: a whole read of the PDF folder once a minute while downloading; the first request after a start reads every shard (≈ 0.7 s per 200 k orders); memory ≈ 530–630 bytes an order (RUST-PLAN §0 lists the next cuts).
 2. ~~Proof-of-work blocks the event loop~~ **fixed 5 Dec** (Rust/WASM ≈ 20 ms). Watch: the `solveTimeMs` the site is told is now ≈ 20 ms instead of ≈ 125 ms; if `challengeRequired` ever changes or tokens get refused after the update, set `SUD_NATIVE=0` and tell me.
 3. **Gemini timeouts** appear in bursts (all keys at once, then answers together); each timeout rests that key 30 s. With reader first the models should be rare; if timeouts persist, add a per-key in-flight limit.
 4. The order PDFs are never opened (parties are guessed from names). The owner decided: no PDF reading.

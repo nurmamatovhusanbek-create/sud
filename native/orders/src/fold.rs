@@ -126,6 +126,32 @@ pub fn is_js_space(c: char) -> bool {
 /// `fold` of the app: Cyrillic → Latin, lower case, one kind of apostrophe, runs of white space → one space, trimmed.
 /// (The app also writes `MCHJ` as `MChJ` after transliterating; that is lost in the lower case, so it is not done here.)
 pub fn fold(s: &str) -> String {
+    // the usual case (a Latin court, judge, category and file name): one pass, one allocation
+    if s.is_ascii() {
+        let mut out = String::with_capacity(s.len());
+        let mut pending_space = false;
+        for &b in s.as_bytes() {
+            if matches!(b, b'\t' | b'\n' | 0x0B | 0x0C | b'\r' | b' ') {
+                pending_space = true;
+                continue;
+            }
+            if pending_space && !out.is_empty() {
+                out.push(' ');
+            }
+            pending_space = false;
+            out.push(match b {
+                b'`' => '\'',
+                b'A'..=b'Z' => (b + 32) as char,
+                _ => b as char,
+            });
+        }
+        return out;
+    }
+    fold_general(s)
+}
+
+/// the general path (any script); the ASCII path above must give the same for ASCII text
+pub fn fold_general(s: &str) -> String {
     let latin = if s.chars().any(is_cyr) { transliterate(&fold_lookalikes(s)) } else { s.to_string() };
     let lowered = latin.to_lowercase();
     let mut out = String::with_capacity(lowered.len());
@@ -156,6 +182,21 @@ mod tests {
         assert_eq!(fold("  Toshkent   Shahar\tSUDI "), "toshkent shahar sudi");
         assert_eq!(fold("Oʻzbekiston Gʻafur"), "o'zbekiston g'afur");
         assert_eq!(fold("a\u{A0}b\u{FEFF}c"), "a b c");
+    }
+
+    #[test]
+    fn the_ascii_path_and_the_general_path_agree() {
+        let alphabet: Vec<char> = (0u8..128).map(|b| b as char).collect();
+        let mut seed: u32 = 12345;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as usize
+        };
+        for _ in 0..20000 {
+            let n = next() % 16;
+            let s: String = (0..n).map(|_| alphabet[next() % alphabet.len()]).collect();
+            assert_eq!(fold(&s), fold_general(&s), "{s:?}");
+        }
     }
 
     #[test]

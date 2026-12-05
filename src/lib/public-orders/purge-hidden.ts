@@ -1,5 +1,5 @@
 import 'server-only'
-import { allOrders } from './store'
+import { ordersOfPdfs } from './store'
 import { readHidden, setHidden } from './hidden-store'
 import { purgeOrders } from './purged-store'
 import { removePdf } from './pdf-store'
@@ -15,9 +15,7 @@ export async function purgeHiddenOrders(): Promise<{ purged: number; files: numb
   const hidden = await readHidden()
   if (!hidden.size) return { purged: 0, files: 0 }
   const items: Array<{ pdfId: string; caseNumber: string }> = []
-  for (const o of await allOrders()) {
-    if (o.pdfId && hidden.has(o.pdfId.toLowerCase())) items.push({ pdfId: o.pdfId, caseNumber: o.caseNumber })
-  }
+  for (const o of await ordersOfPdfs(hidden)) items.push({ pdfId: o.pdfId, caseNumber: o.caseNumber })
   const purged = await purgeOrders(items)
   let files = 0
   for (const id of hidden) if (await removePdf(id)) files++ // also a file whose record is gone

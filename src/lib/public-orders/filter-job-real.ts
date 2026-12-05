@@ -5,7 +5,7 @@ import { filterKey } from '@/core/public-orders'
 import { createFilterSearch, type FilterResume } from './filter-job'
 import { dataDir } from './data-dir'
 import { listFilteredPage } from './source'
-import { allOrders, appendOrders } from './store'
+import { appendOrders, knownOrderIds } from './store'
 
 type Job = ReturnType<typeof createFilterSearch>
 const g = globalThis as unknown as { __sudFilterSearch?: Job }
@@ -16,7 +16,7 @@ const resumeFile = (): string => path.join(dataDir(), 'filter-resume.json')
 export const filterSearch = (): Job =>
   (g.__sudFilterSearch ??= createFilterSearch({
     page: listFilteredPage,
-    known: async () => new Set((await allOrders()).map((o) => o.id)),
+    known: knownOrderIds,
     store: appendOrders,
     save: async (places) => {
       if (!places.length) {

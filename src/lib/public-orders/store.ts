@@ -316,6 +316,38 @@ function materialize(ix: OrdersIndex): StoredOrder[] {
   return mine.orders
 }
 
+/** One order by its id. */
+export async function orderById(id: string): Promise<StoredOrder | undefined> {
+  const ix = await ordersIndexReady()
+  if (ix) return ix.byId(id)
+  return (await allOrders()).find((o) => o.id === id)
+}
+
+/** Every order whose file id is in this set (lower case). */
+export async function ordersOfPdfs(ids: ReadonlySet<string>): Promise<StoredOrder[]> {
+  const ix = await ordersIndexReady()
+  if (ix) return ix.byPdfs(ids)
+  return (await allOrders()).filter((o) => o.pdfId && ids.has(o.pdfId.toLowerCase()))
+}
+
+/** Is there an order with this file id (lower case)? */
+export async function hasOrderOfPdf(pdfLower: string): Promise<boolean> {
+  const ix = await ordersIndexReady()
+  if (ix) return ix.hasPdf(pdfLower)
+  return (await allOrders()).some((o) => o.pdfId?.toLowerCase() === pdfLower)
+}
+
+/**
+ * The ids of the orders already stored, as something to ask and to add to: with the index nothing is copied (the ids that this run adds are kept aside), without it a Set of the
+ * whole list. For a crawl that asks once per row.
+ */
+export async function knownOrderIds(): Promise<{ has(id: string): boolean; add(id: string): unknown }> {
+  const ix = await ordersIndexReady()
+  if (!ix) return new Set((await allOrders()).map((o) => o.id))
+  const added = new Set<string>()
+  return { has: (id) => added.has(id) || ix.hasOrder(id), add: (id) => added.add(id) }
+}
+
 /** The orders of these cases (exact case numbers). */
 export async function ordersOfCases(cases: ReadonlySet<string>): Promise<StoredOrder[]> {
   const ix = await ordersIndexReady()

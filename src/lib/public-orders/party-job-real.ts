@@ -12,6 +12,7 @@ import { createPartyJob, resolveFree, type CaseRef, type LookupResult } from './
 import { caseState, readName, saveCase, sureStirOfFold, writeName } from './party-store'
 import { readPartySettings } from './party-settings'
 import { allOrders } from './store'
+import { indexWithFiles } from './library-index'
 
 /** The one parties job of this server (on `globalThis`: a route bundle and the presence route must see the same one). */
 type Job = ReturnType<typeof createPartyJob>
@@ -167,15 +168,24 @@ export async function listCases(scope: 'downloaded' | 'all' | 'recheck'): Promis
   if (scope === 'recheck') {
     return getDb().prepare("SELECT case_number, court FROM order_party_cases WHERE state = 'error' AND at = 0 ORDER BY case_number").all().map((r) => ({ caseNumber: String(r.case_number), court: String(r.court) as CaseRef['court'] }))
   }
-  const [orders, saved] = await Promise.all([allOrders(), listPdfs()])
   const first = new Map<string, { ref: CaseRef; downloaded: boolean }>()
-  for (const o of orders) {
-    const court = courtOfOrder(o.courtType)
-    if (!court) continue
-    const downloaded = !!o.pdfId && saved.has(o.pdfId.toLowerCase())
-    const cur = first.get(o.caseNumber)
-    if (!cur) first.set(o.caseNumber, { ref: { caseNumber: o.caseNumber, court }, downloaded })
-    else if (downloaded) cur.downloaded = true
+  const ix = await indexWithFiles().catch(() => null)
+  if (ix) {
+    // the index lists the distinct cases (with «any of its files is downloaded») without handing over every order; a case counts under its FIRST order's court type, as below
+    for (const [caseNumber, courtType, downloaded] of ix.casesList()) {
+      const court = courtOfOrder(courtType)
+      if (court) first.set(caseNumber, { ref: { caseNumber, court }, downloaded })
+    }
+  } else {
+    const [orders, saved] = await Promise.all([allOrders(), listPdfs()])
+    for (const o of orders) {
+      const court = courtOfOrder(o.courtType)
+      if (!court) continue
+      const downloaded = !!o.pdfId && saved.has(o.pdfId.toLowerCase())
+      const cur = first.get(o.caseNumber)
+      if (!cur) first.set(o.caseNumber, { ref: { caseNumber: o.caseNumber, court }, downloaded })
+      else if (downloaded) cur.downloaded = true
+    }
   }
   const all = [...first.values()]
   const mine = all.filter((x) => x.downloaded)

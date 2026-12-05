@@ -1,6 +1,6 @@
 import 'server-only'
 import { fold, normalizeCaseNumber, type LibraryQuery } from '@/core/public-orders'
-import type { SearchResult } from '@/lib/native/orders-index'
+import type { OrdersIndex, SearchResult } from '@/lib/native/orders-index'
 import { hiddenEpoch, readHidden } from './hidden-store'
 import { syncFilesIndex, syncHistoryIndex } from './pdf-store'
 import { ordersIndexReady } from './store'
@@ -41,4 +41,12 @@ export async function libraryNative(opts: LibraryQuery): Promise<LibraryNative |
     limit: Math.max(1, opts.limit),
   })
   return { ...r, lap: { orders: t1 - t0, files: t2 - t1, log: t3 - t2, search: performance.now() - t3 } }
+}
+
+/** the index with the orders AND the files on disk brought up to date (for the readers that need «is it downloaded»); null = the module is not there */
+export async function indexWithFiles(): Promise<OrdersIndex | null> {
+  const ix = await ordersIndexReady()
+  if (!ix) return null
+  await syncFilesIndex(ix)
+  return ix
 }

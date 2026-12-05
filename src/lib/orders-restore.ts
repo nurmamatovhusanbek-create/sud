@@ -1,7 +1,7 @@
 import 'server-only'
 import type { StoredOrder } from '@/core/public-orders'
 import { parseBucket } from './db-buckets'
-import { allChecked, allOrders, appendOrders, markChecked } from './public-orders/store'
+import { allChecked, appendOrders, knownOrderIds, markChecked } from './public-orders/store'
 import { readPdf, writePdf } from './public-orders/pdf-store'
 import { importPartyCase } from './public-orders/party-store'
 import { activePurged, purgeOrders, restorePurged } from './public-orders/purged-store'
@@ -63,7 +63,7 @@ export async function importOrdersBucket(name: string, text: Uint8Array): Promis
     return { parties: n }
   }
   if (b.kind !== 'orders') return {}
-  const have = new Set((await allOrders()).map((o) => o.id))
+  const have = await knownOrderIds()
   const fresh: StoredOrder[] = []
   const instancesByCase = new Map<string, Set<string>>()
   const savedAtByCase = new Map<string, number>()
