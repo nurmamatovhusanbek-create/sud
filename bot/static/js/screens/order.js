@@ -10,6 +10,7 @@ import { d } from '../core/text.js'
 import { Action, CopyButton, courtName, TopBar } from './common.js'
 import { OutcomePill } from '../ui/status.js'
 import { orderRow } from './orders.js'
+import { chainCard } from './chain.js'
 
 /**
  * After «Yuklash» the app downloads the file and the bot sends it to the chat; this page also notices: every 20 s (for up to 20 minutes, only while the page is
@@ -55,6 +56,7 @@ export async function orderScreen(route, { signal }) {
       Kv('Sud', who('court', o.court), { raw: true }), Kv('Sudya', who('judge', o.judge), { raw: true }), Kv('Turkum', d(o.category)),
       o.saved && Kv('Hajmi', o.sizeLabel, { raw: true }), o.saved && o.savedAt > 1e11 && Kv('Yuklangan', dmy(o.savedAt), { raw: true }),
       action),
+    chainCard(set.rows, o.pdfId),
     partiesCard(o.parties),
     !o.saved && h('p', { class: 'muted small hint' }, 'Sud saytidan yuklashni ilova bajaradi (u yoqilgan va botga ulangan boʻlishi kerak). Yuklangach bot faylni oʻzi chatga yuboradi, bu sahifa ham yangilanib «Botga yuborish» chiqadi (sahifa ochiq tursa).'),
     others.length > 0 && [SectionLabel(`Shu ishning boshqa qarorlari (${others.length})`), List(...others.map((x) => orderRow(x, { withCase: false })))])

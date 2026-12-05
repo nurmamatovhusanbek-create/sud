@@ -8,6 +8,7 @@ import { dmy, dmyKey, has, money, todayKey } from '../core/format.js'
 import { d } from '../core/text.js'
 import { CopyButton, companyTitle, courtName, ROLE, TopBar } from './common.js'
 import { orderRow } from './orders.js'
+import { chainCard } from './chain.js'
 import { partiesCard } from './order.js'
 
 /** the company's own name on the button that opens it (cut short), else its STIR */
@@ -63,6 +64,7 @@ function ordersOnlyScreen(num, found) {
     Hero({ caption: `${courtName(first.courtType)} ish`, id: num, aside: CopyButton(num, 'Ish raqamini') }),
     Card({}, h('p', { class: 'muted small' }, 'Bu ish hech bir kuzatuvdagi kompaniyaning roʻyxatida yoʻq: faqat eʼlon qilingan qarorlari orqali maʼlum, shuning uchun batafsil maʼlumot (holat, majlislar) zaxirada yoʻq.')),
     partiesCard(parties),
+    chainCard(found.rows),
     SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false }))))
 }
 
@@ -113,7 +115,7 @@ export async function caseScreen(route, { signal }) {
     instances.length > 0 && [
       instTabs, instPane],
     found && (found.rows.length > 0
-      ? [SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false })))]
+      ? [chainCard(found.rows), SectionLabel(`Qarorlar (${found.rows.length})`), List(...found.rows.map((o) => orderRow(o, { withCase: false })))]
       : found.check ? h('p', { class: 'muted small hint' }, `Qaror eʼlon qilinmagan: ilova ${dmy(found.check)} da tekshirgan.`) : null),
     bills.length > 0 && [SectionLabel(`Kvitansiyalar (${bills.length}) · jami ${money(total)}`),
       List(...bills.map((b) => Row({ icon: 'bill', title: b.number, sub: `${d(b.cat)} · ${money(b.amount)} · ${billWord(b.status)}`, onOpen: () => go({ name: 'bill', key: b.number }) })))])

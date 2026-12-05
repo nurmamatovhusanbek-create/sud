@@ -131,3 +131,9 @@
 /* a name in a detail row that opens its own screen (the judge, the court) */
 .kv__link { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; text-align: right; text-decoration: underline; text-decoration-color: var(--border-strong, currentColor); text-underline-offset: 3px; }
 .kv__link:active { color: var(--brand-ink); }
+
+/* the steps of a case's way through the instances (screens/chain.js) */
+.chain__step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); width: 100%; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; }
+.chain__what { font-weight: var(--weight-medium); }
+.chain__step--here .chain__what::after { content: ' · shu qaror'; font-weight: var(--weight-regular); color: var(--text-2); }
+.chain__court { overflow-wrap: anywhere; }
