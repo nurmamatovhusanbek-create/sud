@@ -36,7 +36,7 @@ export const filterSearch = (): Job =>
         return raw.flatMap((r): FilterResume[] => {
           const p = r as Partial<FilterResume>
           if (!p || typeof p !== 'object' || !p.filter || typeof p.next !== 'number') return []
-          return [{ key: p.key || filterKey(p.filter), filter: p.filter, next: p.next, rows: Number(p.rows) || 0, added: Number(p.added) || 0, total: p.total ?? null, pages: p.pages ?? null, startedAt: Number(p.startedAt) || 0, savedAt: Number(p.savedAt) || Date.now() }]
+          return [{ key: p.key || filterKey(p.filter), filter: p.filter, next: p.next, rows: Number(p.rows) || 0, added: Number(p.added) || 0, total: p.total ?? null, pages: p.pages ?? null, startedAt: Number(p.startedAt) || 0, savedAt: Number(p.savedAt) || Date.now(), ...(p.complete ? { complete: true } : {}) }]
         })
       } catch {
         return []

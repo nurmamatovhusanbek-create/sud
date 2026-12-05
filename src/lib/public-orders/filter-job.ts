@@ -20,6 +20,9 @@ export type FilterResume = SavedPlace
 /** how many places are kept (the oldest go first) */
 export const MAX_PLACES = 30
 
+/** «only the new pages»: the run ends when this many pages IN A ROW brought nothing new (the site lists the newest first: what is new sits on the first page or two) */
+export const NEW_ONLY_QUIET_PAGES = 2
+
 export interface FilterDeps {
   /** one page of the site's list for these filters (throws with a readable reason on any failure; rejects with an AbortError when `signal` aborts) */
   page: (f: FilterSearch, page: number, signal: AbortSignal) => Promise<ListPage>
@@ -35,7 +38,7 @@ export interface FilterDeps {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }
 
-const fresh = (): FilterSearchState => ({ phase: 'idle', filter: null, page: 0, pages: null, rows: 0, added: 0, total: null, note: '', resumeFrom: null, startedAt: 0, finishedAt: 0, saved: [] })
+const fresh = (): FilterSearchState => ({ phase: 'idle', filter: null, page: 0, pages: null, rows: 0, added: 0, total: null, note: '', resumeFrom: null, startedAt: 0, finishedAt: 0, saved: [], completed: [] })
 const restFor = (ms: number, signal: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
     if (signal.aborted) return resolve()
@@ -74,6 +77,13 @@ export function createFilterSearch(deps: FilterDeps) {
     }
     await deps.save(list()).catch(() => {})
   }
+  /** this search was read to the END of the list: remembered, so a later run may read only the newest pages */
+  const markComplete = async (f: FilterSearch): Promise<void> => {
+    const key = filterKey(f)
+    const old = places.get(key)
+    places.set(key, { key, filter: f, next: 0, rows: st.rows, added: st.added, total: st.total ?? old?.total ?? null, pages: st.pages ?? old?.pages ?? null, startedAt: st.startedAt, savedAt: now(), complete: true })
+    await persist()
+  }
   /** this search is at `next`: keep the place (or drop it when `next` is null) */
   const keep = async (f: FilterSearch, next: number | null): Promise<void> => {
     const key = filterKey(f)
@@ -104,8 +114,14 @@ export function createFilterSearch(deps: FilterDeps) {
     }
   }
 
-  async function run(f: FilterSearch, from: number, c: AbortController, maxPages: number): Promise<void> {
+  async function run(f: FilterSearch, from: number, c: AbortController, maxPages: number, newOnly = false): Promise<void> {
     let next = from
+    let quiet = 0 // pages in a row that brought nothing new (only «newOnly» looks at it)
+    // a «only the new pages» run never touches the search's «read to the end» record unless it ends on its own terms: a pause or a failure leaves it as it was
+    const hold = async (n: number): Promise<void> => {
+      if (newOnly) st.resumeFrom = null
+      else await keep(f, n)
+    }
     try {
       const known = await deps.known()
       for (let i = 0; i < maxPages; i++) {
@@ -138,8 +154,25 @@ export function createFilterSearch(deps: FilterDeps) {
           // the document-type filter is the one not verified on the live site (two real ids gave no rows): say so instead of an unexplained «0»
           if (st.rows === 0 && f.documentTypeId) st.note = 'Hujjat turi boʻyicha sayt qator qaytarmadi. Bu filtr saytda hali tasdiqlanmagan: uni olib tashlab qayta urinib koʻring.'
           st.resumeFrom = null // it reached the end: nothing to continue
-          await keep(f, null)
+          await markComplete(f)
           return
+        }
+        // «only the new pages»: the newest come first, so once pages in a row bring nothing new, everything behind them was read before: the run is done and the older pages are NOT read again
+        if (newOnly) {
+          quiet = fresh.length === 0 ? quiet + 1 : 0
+          if (quiet >= NEW_ONLY_QUIET_PAGES) {
+            st.resumeFrom = null
+            st.note = `${st.added} ta yangi qaror topildi. Eski sahifalar qayta oʻqilmadi`
+            await markComplete(f)
+            return
+          }
+          if (i + 1 >= maxPages) {
+            st.note = `${maxPages} sahifa oʻqildi, yangilari hali tugamadi. «Davom ettirish» yana ${maxPages} sahifa oʻqiydi`
+            st.resumeFrom = next
+            await keep(f, next) // many new pages: from here it is an ordinary search with a place
+            return
+          }
+          continue
         }
         st.resumeFrom = next
         await keep(f, next) // the place is kept after every page
@@ -148,11 +181,11 @@ export function createFilterSearch(deps: FilterDeps) {
       if (c.signal.aborted) {
         st.phase = 'stopped'
         st.resumeFrom = next
-        await keep(f, next)
+        await hold(next)
       }
     } catch (e) {
       st.resumeFrom = next // the page that failed is the one to try again
-      await keep(f, next)
+      await hold(next)
       if (isAbort(e) || c.signal.aborted) st.phase = 'stopped'
       else {
         st.phase = 'error'
@@ -166,24 +199,26 @@ export function createFilterSearch(deps: FilterDeps) {
     }
   }
 
-  const begin = (f: FilterSearch, from: number, from_place: FilterResume | null, untilEnd = false): void => {
+  const begin = (f: FilterSearch, from: number, from_place: FilterResume | null, untilEnd = false, newOnly = false): void => {
     const c = new AbortController()
     ctl = c
     st = from_place
       ? { ...fresh(), phase: 'running', filter: f, page: from_place.next, pages: from_place.pages, rows: from_place.rows, added: from_place.added, total: from_place.total, resumeFrom: from_place.next, startedAt: from_place.startedAt }
       : { ...fresh(), phase: 'running', filter: f, startedAt: now() }
-    running = run(f, from, c, untilEnd ? FILTER_HARD_MAX_PAGES : FILTER_MAX_PAGES)
+    running = run(f, from, c, untilEnd ? FILTER_HARD_MAX_PAGES : FILTER_MAX_PAGES, newOnly)
   }
 
   return {
-    state: (): FilterSearchState => ({ ...st, filter: st.filter ? { ...st.filter } : null, saved: list() }),
+    state: (): FilterSearchState => ({ ...st, filter: st.filter ? { ...st.filter } : null, saved: list().filter((p) => !p.complete), completed: list().filter((p) => !!p.complete) }),
     isRunning: (): boolean => st.phase === 'running',
     /** resolves when the places saved by earlier runs have been looked for */
     ready: (): Promise<void> => ready,
     /** a search from the first page (a saved place of the same search is replaced as it goes) */
-    start(f: FilterSearch, opts?: { untilEnd?: boolean }): { ok: true } | { ok: false; error: string } {
+    start(f: FilterSearch, opts?: { untilEnd?: boolean; newOnly?: boolean }): { ok: true } | { ok: false; error: string } {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
-      begin(f, 0, null, opts?.untilEnd)
+      // «only the new pages» needs this search to have been read to the end once: otherwise the first pages say nothing about the rest
+      if (opts?.newOnly && !places.get(filterKey(f))?.complete) return { ok: false, error: 'Bu qidiruv hali oxirigacha oʻqilmagan: avval toʻliq oʻqing' }
+      begin(f, 0, null, opts?.untilEnd, !!opts?.newOnly)
       return { ok: true }
     },
     /** go on from the saved place of this search (`f`), or, with none given, of the search shown now */
@@ -191,7 +226,7 @@ export function createFilterSearch(deps: FilterDeps) {
       if (st.phase === 'running') return { ok: false, error: 'Qidiruv allaqachon ketmoqda' }
       const key = f ? filterKey(f) : st.filter ? filterKey(st.filter) : ''
       const place = places.get(key)
-      if (!place) return { ok: false, error: 'Davom ettiriladigan qidiruv yoʻq' }
+      if (!place || place.complete) return { ok: false, error: 'Davom ettiriladigan qidiruv yoʻq' }
       begin(place.filter, place.next, place, opts?.untilEnd)
       return { ok: true }
     },

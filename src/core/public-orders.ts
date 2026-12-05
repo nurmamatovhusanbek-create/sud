@@ -853,6 +853,8 @@ export interface SavedPlace {
   pages: number | null
   startedAt: number
   savedAt: number
+  /** the search was read to the END of the site's list (`next` is then 0 and meaningless): later runs may read only the newest pages (`newOnly`) */
+  complete?: boolean
 }
 
 /** Sizes offered for a download batch («Yuklash qismi»): downloading 20 000 orders in one go is a decision for a night, not a click. */
@@ -892,4 +894,6 @@ export interface FilterSearchState {
   finishedAt: number
   /** every search that can be continued, whatever the form shows now (newest first) */
   saved: SavedPlace[]
+  /** every search that was read to the end of the site's list: «only the new pages» is possible for these (newest first) */
+  completed: SavedPlace[]
 }

@@ -739,7 +739,7 @@ export const stopPartiesJob = () => partiesCall({ method: 'POST', body: JSON.str
 export const clearPartiesJob = () => partiesCall({ method: 'POST', body: JSON.stringify({ action: 'clear' }) })
 
 export const getFilterSearch = () => filterSearchCall()
-export const startFilterSearch = (filter: FilterSearch, untilEnd = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter, untilEnd }) })
+export const startFilterSearch = (filter: FilterSearch, untilEnd = false, newOnly = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'start', filter, untilEnd, newOnly }) })
 export const stopFilterSearch = () => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'stop' }) })
 export const resumeFilterSearch = (filter?: FilterSearch, untilEnd = false) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'resume', filter, untilEnd }) })
 export const forgetFilterPlace = (key: string) => filterSearchCall({ method: 'POST', body: JSON.stringify({ action: 'forget', key }) })

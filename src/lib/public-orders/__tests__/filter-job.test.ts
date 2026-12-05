@@ -114,6 +114,69 @@ const place = (f: FilterSearch, next: number, over: Partial<FilterResume> = {}):
 const hang = (signal: AbortSignal): Promise<void> =>
   new Promise((_res, rej) => signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError')), { once: true }))
 
+describe('«only the new pages» after a search was read to the end', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => row(i).id!)
+  const done = (over: Partial<FilterResume> = {}): FilterResume => place(F, 0, { complete: true, rows: 230, added: 230, total: 230, ...over })
+
+  test('it stops once two pages in a row bring nothing new, and the old pages are not read again', async () => {
+    const r = rig([page(0, 100), page(100, 100), page(200, 30)], ids(230), [done()])
+    await r.job.ready()
+    expect(r.job.start(F, { newOnly: true })).toEqual({ ok: true })
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1]) // not page 2 and beyond
+    expect(r.job.state()).toMatchObject({ phase: 'done', added: 0, resumeFrom: null })
+    expect(r.job.state().note).toContain('qayta oʻqilmadi')
+    expect(r.job.state().completed).toHaveLength(1)
+  })
+  test('new records at the front are stored, and the run goes on past them until the quiet pages', async () => {
+    const newest = Array.from({ length: 40 }, (_, i) => row(1000 + i))
+    const p0: ListPage = { rows: [...newest, ...Array.from({ length: 60 }, (_, i) => row(i))], totalElements: null, totalPages: null, last: null }
+    const r = rig([p0, page(60, 100), page(160, 70), page(0, 100)], ids(230), [done()])
+    await r.job.ready()
+    r.job.start(F, { newOnly: true })
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1, 2]) // page 0 had new ones, pages 1 and 2 had none
+    expect(r.job.state()).toMatchObject({ added: 40, phase: 'done' })
+    expect(r.stored).toHaveLength(40)
+  })
+  test('a page full of new records keeps it reading (the quiet count restarts)', async () => {
+    const r = rig([page(1000, 100), page(1100, 100), page(0, 100), page(100, 100), page(200, 30)], ids(230), [done()])
+    await r.job.ready()
+    r.job.start(F, { newOnly: true })
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1, 2, 3])
+    expect(r.job.state().added).toBe(200)
+  })
+  test('it needs a search that was read to the end once', async () => {
+    const r = rig([page(0, 100)], [], [])
+    await r.job.ready()
+    expect(r.job.start(F, { newOnly: true })).toEqual({ ok: false, error: expect.stringContaining('oxirigacha') })
+    // a search that was only paused is not «read to the end» either
+    const p = rig([page(0, 100)], [], [place(F, 3)])
+    await p.job.ready()
+    expect(p.job.start(F, { newOnly: true }).ok).toBe(false)
+  })
+  test('a failure or a pause during it leaves the «read to the end» record as it was', async () => {
+    const r = rig([new Error('boom')], ids(230), [done()])
+    await r.job.ready()
+    r.job.start(F, { newOnly: true })
+    await r.job.settled()
+    expect(r.job.state().phase).toBe('error')
+    expect(r.job.state().saved).toEqual([]) // no place to «continue»: running «Yangilarini olish» again is enough
+    expect(r.job.state().completed).toHaveLength(1)
+    expect(r.disk.v[0]).toMatchObject({ complete: true })
+  })
+  test('«Davom ettirish» is never offered for a search that was read to the end; a full run again replaces the record', async () => {
+    const r = rig([page(0, 100), page(100, 30)], ids(230), [done()])
+    await r.job.ready()
+    expect(r.job.resume(F).ok).toBe(false)
+    r.job.start(F)
+    await r.job.settled()
+    expect(r.asked).toEqual([0, 1]) // the ordinary run reads from the first page to the end
+    expect(r.job.state().completed).toHaveLength(1)
+  })
+})
+
 describe('the job', () => {
   test('pages until a short page, stores the new records once, counts what was new', async () => {
     const r = rig([page(0, 100), page(100, 100), page(200, 30)], [row(0).id!])
@@ -123,7 +186,9 @@ describe('the job', () => {
     expect(r.job.state()).toMatchObject({ phase: 'done', page: 3, rows: 230, added: 229, resumeFrom: null })
     expect(r.stored).toHaveLength(229)
     expect(r.stored[0]).toMatchObject({ courtType: 'ECONOMIC', instance: 'FIRST' })
-    expect(r.disk.v).toEqual([]) // reached the end: nothing to continue
+    expect(r.job.state().saved).toEqual([]) // reached the end: nothing to continue…
+    expect(r.job.state().completed).toHaveLength(1) // …but it is remembered as read to the end
+    expect(r.disk.v).toMatchObject([{ complete: true, rows: 230 }])
   })
   test('the site’s own total decides the last page', async () => {
     const r = rig([page(0, 100, { totalElements: 200, totalPages: 2 }), page(100, 100, { totalElements: 200, totalPages: 2 }), page(200, 100)])
@@ -270,8 +335,8 @@ describe('pause and continue', () => {
     expect(r2.job.resume().ok).toBe(true)
     await r2.job.settled()
     expect(r2.asked).toEqual([0, 1, 1, 2])
-    expect(r2.job.state()).toMatchObject({ phase: 'done', rows: 230, added: 230, resumeFrom: null })
-    expect(r2.disk.v).toEqual([])
+    expect(r2.job.state()).toMatchObject({ phase: 'done', rows: 230, added: 230, resumeFrom: null, saved: [] })
+    expect(r2.disk.v).toMatchObject([{ complete: true }]) // nothing to continue: remembered as read to the end
   })
   test('already stored records are not stored twice when a page is read again', async () => {
     const r = rig([page(0, 100), page(100, 30)], [row(0).id!, row(1).id!])

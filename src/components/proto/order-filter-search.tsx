@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import { formatDmy } from '@/core/dates'
 import { OfsLead } from './ofs-parts'
 import { useDismiss } from '@/hooks/use-dismiss'
 import { Loader2, Pause, Play, Search } from 'lucide-react'
@@ -89,6 +90,12 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
   const saved = st?.saved ?? []
   const here = saved.find((p) => p.key === filterKey(formFilter))
     const resumable = !busy && !!here
+  // a search that was read to the END of the site's list once: from then on only the newest pages are worth reading (the site lists the newest first)
+  const doneBefore = !busy && !here ? (st?.completed ?? []).find((p) => p.key === filterKey(formFilter)) : undefined
+  const goNew = async () => {
+    const err = await s.start(formFilter, false, true)
+    if (err) toast.error(err)
+  }
   const goOn = async (f?: FilterSearch) => {
     const err = await s.resume(f ?? formFilter, untilEnd)
     if (err) toast.error(err)
@@ -220,9 +227,15 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
                 <span>Davom ettirish ({(here?.next ?? 0) + 1}-sahifadan)</span>
               </button>
             )}
-            <button className={resumable ? 'btn btn-outline' : 'btn btn-primary'} disabled={needsCourt} onClick={() => void go()} title={needsCourt ? 'Sud turini tanlagan boʻlsangiz, sudni ham tanlang' : resumable ? 'Shu qidiruvni birinchi sahifadan qayta boshlaydi' : undefined}>
+            {doneBefore && (
+              <button className="btn btn-primary" onClick={() => void goNew()} title="Roʻyxatning eng yangi sahifalarini oʻqiydi va ketma-ket ikki sahifada yangi qaror chiqmasa toʻxtaydi: eski sahifalar qayta oʻqilmaydi">
+                <Search />
+                <span>Yangilarini olish</span>
+              </button>
+            )}
+            <button className={resumable || doneBefore ? 'btn btn-outline' : 'btn btn-primary'} disabled={needsCourt} onClick={() => void go()} title={needsCourt ? 'Sud turini tanlagan boʻlsangiz, sudni ham tanlang' : resumable || doneBefore ? 'Shu qidiruvni birinchi sahifadan oxirigacha qayta boshlaydi' : undefined}>
               <Search />
-              <span>{resumable ? 'Boshidan' : 'Qidirish va qoʻshish'}</span>
+              <span>{resumable || doneBefore ? 'Hammasini qayta oʻqish' : 'Qidirish va qoʻshish'}</span>
             </button>
           </>
         )}
@@ -233,6 +246,7 @@ export function OrderFilterSearch({ onChanged }: { onChanged: (added: number) =>
           </button>
         )}
       </div>
+      {doneBefore && <div className="faint ofs-note">Bu qidiruv oxirigacha oʻqilgan ({formatDmy(new Date(doneBefore.savedAt))}): «Yangilarini olish» faqat eng yangi sahifalarni oʻqiydi ({doneBefore.rows} qator allaqachon bor).</div>}
       {needsCourt && <div className="faint ofs-note">«Sud turi» faqat sudlar roʻyxatini toraytiradi: qidirish uchun roʻyxatdan sudni tanlang (sayt qarorlarni sud boʻyicha qaytaradi).</div>}
       {st && st.phase !== 'idle' && (
         <div className="ofs-status" role="status">
