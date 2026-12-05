@@ -45,6 +45,7 @@ import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
 import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readerRestUntil, readLocal, recordLive, recordShadow } from './captcha-reader'
 import { READER_MISSED } from '@/core/captcha-notes'
+import { readerFirstTries } from './captcha-policy'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
 /**
@@ -385,7 +386,11 @@ export async function getCaptchaToken(
   let readerOnly = false // the model's quota is used up in this request: only the local reader was tried, and when it fails the order is SKIPPED (READER_MISSED), not waited for
   let localRefused = false // the site refused the local reader's answer once in this request: the rest of it goes to the model, never back to the reader
   // with the model's quota out the local reader is the only way and each new picture costs a fraction of a second: it gets more pictures than the usual three
-  const attemptsLeft = (n: number): boolean => n < (readerOnly ? Math.max(maxAttempts, 6) : maxAttempts)
+  // READER FIRST (Settings › Captcha): while the local reader is live, a picture it cannot read is NOT sent to the paid model: a new picture is asked for (two cheap calls), up to
+  // `tries` pictures; only then does the model answer. Ten download lanes would otherwise burn the model's daily quota ten times faster.
+  const tries = readerMayAnswer() ? readerFirstTries() : 0 // (a reader that is not live, or is braked, gets no turns: the model answers as before)
+  let spent = 0 // pictures of this request the reader had its turn on (unread or refused)
+  const attemptsLeft = (n: number): boolean => n < (readerOnly ? Math.max(maxAttempts, 6) : maxAttempts + tries)
   for (let attempt = 0; attemptsLeft(attempt); attempt++) {
     // 1. PoW challenge
     onPhase?.('captcha_pow', attempt === 0 ? 'Solving proof-of-work challenge…' : `Retrying PoW (attempt ${attempt + 1})…`)
@@ -460,7 +465,9 @@ export async function getCaptchaToken(
         // the LOCAL reader (lib/captcha-ocr, 8 to 15 ms): it reads the picture too; it answers on its own only once it has proven itself and is not braked (lib/captcha-reader), otherwise it just watches
         // the model's daily quota is used up: the local reader is the only way left, so it may answer before it has proven itself and keeps trying with new pictures after a refusal
         const modelDown = vlmPool.backAt() !== null
-        const local = known || (localRefused && !modelDown) ? null : await readLocal(analyze.challenge.imageBase64)
+        const readerFirst = tries > spent && !known && !modelDown && readerMayAnswer() && (await readerAvailable())
+        const local = known || (localRefused && !modelDown && !readerFirst) ? null : await readLocal(analyze.challenge.imageBase64)
+        if (!known && !local && (await readerAvailable())) countCaptcha('reader_missed')
         if (known) {
           reading = { answer: known.answer, expr: known.expr }
           via = 'memory'
@@ -472,6 +479,12 @@ export async function getCaptchaToken(
           via = 'local'
           countCaptcha('local_used')
           console.log(`[captcha] local reader: ${local.expr} → answer=${local.answer} (no model call)`)
+        } else if (readerFirst && !local) {
+          // the reader cannot read THIS picture and has pictures left: not a reason to spend the model; a new picture is asked for
+          spent++
+          why = 'mahalliy oʻqigich rasmni oʻqiy olmadi: yangi rasm olinadi'
+          await new Promise((r) => setTimeout(r, 300))
+          continue
         } else if (modelDown && !known && !local && mayAnswerWithoutModel() && (await readerAvailable())) {
           // the model is out and the reader could not read THIS picture: not a reason to wait for the model; a new picture is asked for
           readerOnly = true
@@ -522,7 +535,8 @@ export async function getCaptchaToken(
           countCaptcha('refused_remembered')
         } else if (via === 'local') {
           recordLive(false)
-          localRefused = true // (with the model down the next picture goes to the reader again: see `modelDown`)
+          localRefused = true // (with the model down, or while the reader still has its turns, the next picture goes to the reader again)
+          spent++
           countCaptcha('refused_local')
         } else {
           countCaptcha('refused_model')

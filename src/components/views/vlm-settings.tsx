@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2, Download, FlaskConical, Trash2, XCircle, ScanEye } from 'lucide-react'
 import { toast } from '@/lib/notify'
+import { SelectField } from '@/components/ui-custom/select-field'
 import { authHeaders, privilegedHeaders } from '@/lib/api-client'
 import { VLM_PRESETS, presetOf, type VlmFailure, type VlmProvider } from '@/core/vlm'
 
@@ -26,7 +27,7 @@ interface Status {
   providers: SavedProvider[]
   env?: { baseUrl: string; keyHint: string }
   /** the captcha memory (lib/captcha-memory): present on the GET */
-  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[]; local_used: number; refused_local: number; accepted_local: number; reader?: { mode: 'unavailable' | 'shadow' | 'live' | 'paused'; problem: string | null; shadowReadings: number; shadowAccuracy: number; liveAnswers: number; liveAccuracy: number; refusedLastHour: number; hourlyCap: number; need: string[] } }
+  captcha?: { stored: number; labelled: number; hitPercent: number; model_calls: number; memory_hits: number; refused_remembered: number; refused_model: number; accepted_model: number; routes?: { route: string; direct: number; challenge: number; directPercent: number }[]; local_used: number; refused_local: number; accepted_local: number; reader_missed?: number; bytes?: number; readerTries?: number; reader?: { mode: 'unavailable' | 'shadow' | 'live' | 'paused'; problem: string | null; shadowReadings: number; shadowAccuracy: number; liveAnswers: number; liveAccuracy: number; refusedLastHour: number; hourlyCap: number; need: string[] } }
 }
 interface ReaderTestOut {
   stored: number
@@ -99,6 +100,17 @@ export function VlmTab() {
       toast.error('Tarmoq xatosi')
     }
     setRtBusy(null)
+  }
+  /** how many pictures the local reader takes before the paid model is asked */
+  const saveReaderTries = async (n: number) => {
+    try {
+      const res = await fetch('/api/settings/captcha-policy', { method: 'POST', headers: privilegedHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ readerTries: n }) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      toast.success(n ? `Oʻqigich birinchi: modeldan oldin ${n} ta rasm` : 'Oʻqigich birinchi oʻchirildi: oʻqiy olmagan rasmni model yechadi')
+      await load()
+    } catch {
+      toast.error('Saqlab boʻlmadi')
+    }
   }
   /** the picture base as one file to keep or hand over */
   const exportPictures = async () => {
@@ -214,9 +226,10 @@ export function VlmTab() {
               </span>
             </span>
             <span className="mono" style={{ fontSize: 12, textAlign: 'right' }}>
-              {status.captcha.stored} ta saqlangan ({status.captcha.labelled} ta ifodali)<br />
+              {status.captcha.stored} ta saqlangan ({status.captcha.labelled} ta ifodali){status.captcha.bytes ? `, ${Math.max(1, Math.round(status.captcha.bytes / 1_048_576))} MB` : ''}<br />
               model: {status.captcha.model_calls} · xotira: {status.captcha.memory_hits} ({status.captcha.hitPercent}%)<br />
               sayt rad etdi: {status.captcha.refused_model} (model), {status.captcha.refused_remembered} (xotira)
+              {!!status.captcha.reader_missed && <><br />oʻqigich oʻqiy olmagan rasmlar: {status.captcha.reader_missed}</>}
               {status.captcha.reader && (
                 <>
                   <br />
@@ -235,6 +248,23 @@ export function VlmTab() {
                 </>
               )}
             </span>
+          </div>
+        )}
+        {status?.captcha && status.captcha.readerTries !== undefined && (
+          <div className="kv" style={{ marginBottom: 12 }}>
+            <span className="k">
+              <b>Oʻqigich birinchi, model ikkinchi</b>
+              <span className="faint" style={{ fontSize: 12, display: 'block' }}>
+                Mahalliy oʻqigich ishlayotgan boʻlsa, u oʻqiy olmagan rasm modelga berilmaydi: yangi rasm olinadi (saytga ikkita arzon soʻrov) va shu yerda yozilgan songacha oʻqigich urinadi; faqat shundan keyin model javob beradi. Parallel yuklashda model kvotasi shuning uchun sekin tugaydi. 0 = eski tartib.
+              </span>
+            </span>
+            <SelectField size="sm" value={String(status.captcha.readerTries)} ariaLabel="Modeldan oldin nechta rasm oʻqigichga beriladi" onChange={(v) => void saveReaderTries(Number(v))}>
+              {[0, 2, 3, 5, 8, 10].map((n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? 'oʻchiq (eski tartib)' : `${n} ta rasm`}
+                </option>
+              ))}
+            </SelectField>
           </div>
         )}
         {!!status?.captcha?.stored && (

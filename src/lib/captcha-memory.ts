@@ -13,7 +13,8 @@ import { getDb } from './db'
  *  - The counters (model calls, memory hits, refusals) live in `meta` so Settings can show what the memory saved.
  */
 
-export const MAX_PICTURES = 4000
+/** the collection's size: the owner's log showed ≈ 3,500 pictures solved already, so 4,000 was about to start deleting the oldest */
+export const MAX_PICTURES = 30_000
 
 export interface Known {
   answer: number
@@ -62,16 +63,16 @@ export function noteHit(key: string, now = Date.now()): void {
 
 // ---- the counters -------------------------------------------------------------------------------------------------------------------
 
-export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model' | 'local_used' | 'refused_local' | 'accepted_local'
+export type Counter = 'model_calls' | 'memory_hits' | 'refused_remembered' | 'refused_model' | 'accepted_model' | 'local_used' | 'refused_local' | 'accepted_local' | 'reader_missed'
 const META = 'captcha_counters'
 
 function readCounters(): Record<Counter, number> {
   try {
     const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
     const j = r ? (JSON.parse(String(r.v)) as Partial<Record<Counter, number>>) : {}
-    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0, local_used: j.local_used ?? 0, refused_local: j.refused_local ?? 0, accepted_local: j.accepted_local ?? 0 }
+    return { model_calls: j.model_calls ?? 0, memory_hits: j.memory_hits ?? 0, refused_remembered: j.refused_remembered ?? 0, refused_model: j.refused_model ?? 0, accepted_model: j.accepted_model ?? 0, local_used: j.local_used ?? 0, refused_local: j.refused_local ?? 0, accepted_local: j.accepted_local ?? 0, reader_missed: j.reader_missed ?? 0 }
   } catch {
-    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0, local_used: 0, refused_local: 0, accepted_local: 0 }
+    return { model_calls: 0, memory_hits: 0, refused_remembered: 0, refused_model: 0, accepted_model: 0, local_used: 0, refused_local: 0, accepted_local: 0, reader_missed: 0 }
   }
 }
 
@@ -92,21 +93,25 @@ export interface CaptchaStats extends Record<Counter, number> {
   labelled: number
   /** pictures answered WITHOUT a model call (memory or local reader), in percent of all pictures asked (0 when none yet) */
   hitPercent: number
+  /** the size of the stored pictures, bytes */
+  bytes: number
 }
 
 export function captchaStats(): CaptchaStats {
   const c = readCounters()
   let stored = 0
   let labelled = 0
+  let bytes = 0
   try {
-    const r = getDb().prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN expr IS NOT NULL AND expr != '' THEN 1 ELSE 0 END) AS l FROM captcha_solved").get() as { n: number; l: number | null }
+    const r = getDb().prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN expr IS NOT NULL AND expr != '' THEN 1 ELSE 0 END) AS l, SUM(LENGTH(png)) AS b FROM captcha_solved").get() as { n: number; l: number | null; b: number | null }
     stored = Number(r.n)
     labelled = Number(r.l ?? 0)
+    bytes = Number(r.b ?? 0)
   } catch {
     /* an unreadable database shows zeros */
   }
   const asked = c.model_calls + c.memory_hits + c.local_used
-  return { ...c, stored, labelled, hitPercent: asked ? Math.round(((c.memory_hits + c.local_used) / asked) * 100) : 0 }
+  return { ...c, stored, labelled, bytes, hitPercent: asked ? Math.round(((c.memory_hits + c.local_used) / asked) * 100) : 0 }
 }
 
 // ---- how often the site hands out a token WITHOUT a picture, per route --------------------------------------------------------------

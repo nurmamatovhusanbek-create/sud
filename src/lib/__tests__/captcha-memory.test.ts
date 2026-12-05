@@ -62,12 +62,14 @@ const { readExpression, readCaptchaReply } = await import('@/core/captcha')
 const { getCaptchaToken } = await import('../billing')
 const mem = await import('../captcha-memory')
 const reader = await import('../captcha-reader')
+const policy = await import('../captcha-policy')
 const fix = (name: string): string => fs.readFileSync(path.join(import.meta.dir, 'fixtures', 'captcha', name)).toString('base64')
 
 const png = (n: number) => Buffer.from(`not-a-real-png-${n}`).toString('base64') // the memory only hashes the bytes
 
 beforeEach(() => {
   reader.resetReaderForTests()
+  policy.setReaderFirstTries(0) // the tests that are not about «reader first» run the old way
   pictures = []
   truth = new Map()
   modelReply = '7-3'
@@ -214,6 +216,69 @@ describe('the local reader in a token request', () => {
     expect(after.refused_local).toBe(before.refused_local + 1)
     expect(after.local_used).toBe(before.local_used + 1)
     expect(after.accepted_model).toBe(before.accepted_model + 1)
+  })
+})
+
+describe('reader first: the paid model is the SECOND choice', () => {
+  const goLive = (): void => {
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
+  }
+  const fresh = (name: string, answer: number): string => {
+    const b = fix(name)
+    mem.forget(mem.pictureKey(b))
+    truth.set(b, answer)
+    return b
+  }
+  test('a picture the reader cannot read is NOT sent to the model: a new picture is asked for, and the reader answers that one', async () => {
+    goLive()
+    policy.setReaderFirstTries(5)
+    const good = fresh('2plus6.png', 8)
+    pictures = [png(501), png(502), good] // two the reader cannot read, then one it can
+    modelReply = '9+9'
+    const before = mem.captchaStats()
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(0)
+    const after = mem.captchaStats()
+    expect(after.reader_missed).toBe(before.reader_missed + 2)
+    expect(after.accepted_local).toBe(before.accepted_local + 1)
+  }, 20_000)
+  test('after a refused reader answer the next picture goes to the reader again (not to the model)', async () => {
+    goLive()
+    policy.setReaderFirstTries(5)
+    const bad = fix('8minus7-misread.png') // read as 8-1; the site wants 1
+    const good = fresh('9plus1.png', 10)
+    truth.set(bad, 1)
+    pictures = [bad, good]
+    modelReply = '9+1'
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(0)
+  }, 20_000)
+  test('when the reader\'s turns are used up the model answers (it is the fallback, not gone)', async () => {
+    goLive()
+    policy.setReaderFirstTries(2)
+    const a = fresh('4minus3.png', 1)
+    pictures = [png(511), png(512), a] // two unreadable pictures use the two turns; the third one the reader CAN read, so the model is still not needed
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(0)
+    pictures = [png(513), png(514), png(515)]
+    truth.set(png(515), 7)
+    modelReply = '7+0'
+    expect(await getCaptchaToken(3)).toBe('tok-ok')
+    expect(modelCalls).toBe(1) // two turns on unreadable pictures, the third goes to the model
+  }, 20_000)
+  test('a reader that is not live gets no turns: the model answers at once, as before', async () => {
+    policy.setReaderFirstTries(5)
+    const a = fresh('4minus3.png', 1)
+    pictures = [a]
+    modelReply = '4-3'
+    expect(await getCaptchaToken(1)).toBe('tok-ok')
+    expect(modelCalls).toBe(1)
+  })
+  test('the setting is kept, defaults to 5, and is clamped', () => {
+    expect(policy.setReaderFirstTries(99)).toBe(10)
+    expect(policy.setReaderFirstTries(-3)).toBe(0)
+    expect(policy.setReaderFirstTries(3)).toBe(3)
+    expect(policy.readerFirstTries()).toBe(3)
   })
 })
 
