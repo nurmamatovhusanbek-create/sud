@@ -34,6 +34,10 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 6. Cloudflare free plan ≈ 100 000 requests/day/account; a file costs ≈ 5–7 requests now (reader-first adds ≈ 2 per extra picture). 5 accounts ⇒ ≈ 500 k/day.
 7. Live scraping cannot be tested from the sandbox (public.sud.uz, billing, my.sud.uz blocked); `recaptcha.sud.uz` answers a neutral PoW call (difficulty 16), `jadvalapi.sud.uz`, `sud.uz`, `orginfo.uz`, `admin.chamber.uz` answer plain GETs.
 
+## 3b. «Will the Rust index change my existing archive?» No.
+
+The index only READS: the shards (`shards/*.jsonl`), `downloads.jsonl`, `hidden.json`, `purged.jsonl`, the PDF folder and `sud.db` keep exactly the formats and contents they had; nothing is converted, migrated or rewritten, the index lives in memory and is rebuilt from those files at every start (≈ 0.2 s per 50 000 orders). The only line the app adds that it did not add before is the same `seen` line it always added for a PDF the log does not know. The backup's order buckets are byte for byte what the old code writes (nothing is uploaded again). `SUD_NATIVE=0` goes back to the old code at once. To see it on YOUR archive without touching it: `bun test scripts/check-my-orders.test.ts` (copies the metadata to a temporary folder, stands in for the PDFs with tiny files of the same names and times, then asks the Qarorlar page and renders the backup buckets both ways and compares).
+
 ## 4. What the owner still has to do (not in code)
 
 * Restart the PC app after each update (the old build keeps running until then; the captcha numbers pasted on 5 Dec came from the old build).
