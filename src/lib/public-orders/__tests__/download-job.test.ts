@@ -313,6 +313,25 @@ describe('the captcha readers\' daily quota is used up', () => {
     expect(r.job.state()).toMatchObject({ phase: 'done', ok: 2, problems: [], deferred: 0, resumeAt: 0, note: '' })
     expect(r.clock()).toBeGreaterThanOrEqual(back)
   })
+  test('the run keeps its own journal: the wait for the quota, the resume, the end, and a stamp of the last activity', async () => {
+    const back = 1_000_000 + 3 * 3_600_000
+    const r = waiting(back, (id, n) => (n === 1 ? quota() : ok))
+    r.job.start([ID(1), ID(2)])
+    await r.job.settled()
+    const st = r.job.state()
+    const texts = st.log.map((l) => l.text)
+    expect(texts[0]).toMatch(/^Boshlandi: 2 ta qaror/)
+    expect(texts.some((t) => /VLM kvotasi tugagan: .* da oʻzi davom etadi/.test(t))).toBe(true)
+    expect(texts.some((t) => /VLM kvotasi tiklandi/.test(t))).toBe(true)
+    expect(texts.at(-1)).toMatch(/^Tugadi: 2 ta yuklandi/)
+    expect(st.activeAt).toBeGreaterThan(1_000_000)
+  })
+  test('the journal keeps the last 60 lines only', async () => {
+    const r = rig(() => { throw new Error('boom') })
+    r.job.start(Array.from({ length: 200 }, (_, i) => `${String(i).padStart(8, '0')}-1111-2222-3333-444444444444`))
+    await r.job.settled()
+    expect(r.job.state().log.length).toBeLessThanOrEqual(60)
+  })
   test('while it waits the state says when it goes on, and «stop» ends the wait', async () => {
     const back = 1_000_000 + 3 * 3_600_000
     let job: ReturnType<typeof createDownloadJob>

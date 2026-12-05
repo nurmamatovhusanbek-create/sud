@@ -613,6 +613,15 @@ export interface DownloadJobState {
   resumeAt: number
   startedAt: number
   finishedAt: number
+  /** the last events of the run (the newest last, at most 60): why it waited, what failed, why it stopped: the page shows them after the fact */
+  log: DownloadLogLine[]
+  /** the last time the run did something (an order started, a wait ticked): a running job that has been silent for minutes is stuck */
+  activeAt: number
+}
+
+export interface DownloadLogLine {
+  at: number
+  text: string
 }
 
 

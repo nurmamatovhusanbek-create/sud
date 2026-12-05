@@ -20,6 +20,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, D
 import { toast } from '@/lib/notify'
 import { EmptyBlock, Seg, SkRows } from '@/components/proto/primitives'
 import { HarHowTo, HarPicker, OrderHandover } from '@/components/proto/order-handover'
+import { DownloadLog } from '@/components/proto/download-log'
 import { OrderFilterSearch } from '@/components/proto/order-filter-search'
 import { OrderSchedule } from '@/components/proto/order-schedule'
 import { OrderParties } from '@/components/proto/order-parties'
@@ -496,6 +497,27 @@ export function OrdersView() {
                 </span>
               </div>
             )}
+            {/* a bulk download that is running is visible on EVERY tab of this page (it was shown only in «Yuklanmagan»): where it is, what it is doing or why it waits, and a warning when nothing has moved for minutes */}
+            {bulk && dl.job && (
+              <div className="dw-orders-empty" style={{ margin: '0 0 10px', display: 'grid', gap: 6, textAlign: 'left' }} role="status">
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <b>
+                    Yuklanmoqda: {bulk.done}/{bulk.total} · {dl.job.ok} ta yuklandi
+                  </b>
+                  <button className="btn btn-outline btn-sm" onClick={() => void dl.stop()} title="Hozirgi qarordan keyin toʻxtaydi">
+                    <X />
+                    <span>Toʻxtatish</span>
+                  </button>
+                </div>
+                {dl.job.note ? <div style={{ color: 'var(--warn-text, var(--neg-text))' }}>{dl.job.note}</div> : dl.job.current ? <div className="faint">Hozir: <span className="mono">{dl.job.current}</span></div> : null}
+                {!dl.job.resumeAt && dl.job.activeAt > 0 && Date.now() - dl.job.activeAt > 5 * 60_000 ? (
+                  <div style={{ color: 'var(--neg-text)' }}>
+                    {Math.round((Date.now() - dl.job.activeAt) / 60_000)} daqiqadan beri harakat yoʻq: yuklash qotib qolgan boʻlishi mumkin. «Toʻxtatish» ni bosib, «Barchasini yuklash» ni qayta bosing (yuklanganlari saqlangan).
+                  </div>
+                ) : null}
+                <DownloadLog lines={dl.job.log} />
+              </div>
+            )}
             {dl.job && (dl.job.phase === 'done' || dl.job.phase === 'stopped') && (dl.job.problems.some((p) => !FILELESS.has(p.kind)) || dl.job.deferred > 0 || !!dl.job.note) && (
               <div className="dw-orders-empty" style={{ margin: '0 0 10px', display: 'grid', gap: 6, textAlign: 'left' }} role="status">
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
@@ -509,6 +531,7 @@ export function OrdersView() {
                   </button>
                 </div>
                 {dl.job.note && <div style={{ color: 'var(--neg-text)' }}>{dl.job.note}</div>}
+                <DownloadLog lines={dl.job.log} open />
                 {dl.job.deferred > 0 && <div>{dl.job.deferred} ta qaror urinib koʻrilmadi{dl.job.note ? '' : ': sayt ketma-ket 3 ta qarorni rad etdi, hozir avtomatik yuklashni bermayapti. Birozdan keyin (taxminan 30 daqiqa) «Barchasini yuklash» ni qayta bosing: yuklanmaganlari davom ettiriladi.'}</div>}
                 {groupProblems(dl.job.problems.filter((p) => !FILELESS.has(p.kind))).map((g) => {
                   const one = g.items.length === 1
@@ -535,17 +558,8 @@ export function OrdersView() {
                 <span>
                   {status === 'never' ? 'Yuklanmagan' : 'Fayli oʻchirilgan'} qarorlar: <b>{status === 'never' ? counts.never : counts.gone} ta</b>
                   {filtered ? ' (filtr boʻyicha)' : ''}
-                  {bulk ? ` · yuklanmoqda ${bulk.done}/${bulk.total}` : ''}
-                  {/* what the job is doing now: the order in hand, or WHY it is waiting (the captcha readers' quota): a silent screen looked like a hang */}
-                  {bulk && dl.job?.note ? <div style={{ color: 'var(--warn-text, var(--neg-text))', fontSize: 12.5, marginTop: 4 }} role="status">{dl.job.note}</div> : bulk && dl.job?.current ? <div className="faint" style={{ fontSize: 12.5, marginTop: 4 }}>Hozir: <span className="mono">{dl.job.current}</span></div> : null}
                 </span>
                 <span style={{ display: 'flex', gap: 8 }}>
-                  {bulk && (
-                    <button className="btn btn-outline btn-sm" onClick={() => void dl.stop()} title="Hozirgi qarordan keyin toʻxtaydi">
-                      <X />
-                      <span>Toʻxtatish</span>
-                    </button>
-                  )}
                   {sel.size > 0 && !bulk && (
                     <>
                       <button className="btn btn-outline btn-sm" onClick={() => void runBulk([...sel.values()])} title="Faqat tanlangan qarorlarni birin-ketin yuklab olish">

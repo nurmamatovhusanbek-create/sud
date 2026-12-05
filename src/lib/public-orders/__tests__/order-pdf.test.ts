@@ -41,6 +41,14 @@ describe('order PDF loader', () => {
     expect(b.cached).toBe(true)
     expect(h.log.fetches).toEqual(['a'])
   })
+  test('a download that never answers is given up on after the deadline, and the next order goes on', async () => {
+    const h = harness()
+    const hang = new Promise<Uint8Array>(() => {}) // a step that never answers
+    h.deps.fetch = async (id: string) => (id === 'stuck' ? hang : new TextEncoder().encode('%PDF-1.4 hello'))
+    const load = createOrderPdfLoader(h.deps, 0, 30 * 60_000, 40)
+    await expect(load('stuck')).rejects.toThrow(/daqiqada tugamadi/)
+    expect((await load('next')).saved).toBe(true) // the queue was not held by the stuck one
+  })
   test('two requests for the same order at once spend ONE captcha', async () => {
     const h = harness()
     const load = createOrderPdfLoader(h.deps)

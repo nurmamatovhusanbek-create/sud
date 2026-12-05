@@ -126,7 +126,27 @@ export function pdfFromUpload(raw: Uint8Array): { bytes: Uint8Array; filename: s
   return { bytes, filename }
 }
 
-export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPauseMs = 30 * 60_000) {
+/** one order's download (captcha, the request, saving) must end within this: a step that never answers must not hold the whole queue (a bulk run looked running for hours and moved nothing) */
+export const ORDER_DEADLINE_MS = 4 * 60_000
+
+/** the promise's own answer, or an error after `ms` (real timer: the loader's `sleep` is a fake clock in tests); the promise itself is not cancelled, only no longer waited for */
+function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`Yuklash ${Math.round(ms / 60_000)} daqiqada tugamadi: sayt yoki captcha javob bermadi (qaror keyinroq qayta uriniladi)`)), ms)
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
+export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPauseMs = 30 * 60_000, deadlineMs = ORDER_DEADLINE_MS) {
   const inflight = new Map<string, Promise<OrderPdf>>()
   let tail: Promise<unknown> = Promise.resolve()
   let lastStart = 0
@@ -191,7 +211,7 @@ export function createOrderPdfLoader(deps: OrderPdfDeps, gapMs = 2000, autoPause
     else if (deps.now() < pausedUntil) throw new ManualDownloadRequired(pausedWhy)
     const running = inflight.get(id)
     if (running) return running
-    const job = tail.then(() => download(id))
+    const job = tail.then(() => withDeadline(download(id), deadlineMs))
     tail = job.catch(() => {}) // one failure never blocks the queue
     inflight.set(id, job)
     try {

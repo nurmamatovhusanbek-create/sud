@@ -42,7 +42,7 @@ export interface JobDeps {
   now?: () => number
 }
 
-const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0 })
+const fresh = (): JobState => ({ phase: 'idle', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0, log: [], activeAt: 0 })
 
 /** a quota that is back later than this is not waited for (the daily quota is back at Pacific midnight: at most a day away) */
 export const MAX_QUOTA_WAIT_MS = 26 * 60 * 60 * 1000
@@ -71,21 +71,33 @@ export function createDownloadJob(deps: JobDeps) {
   let st: JobState = fresh()
   let stopFlag = false
   let running: Promise<void> | null = null
+  /** an event of the run, kept (the last 60) so the page can tell WHY it waited or stopped after the person has looked away; also in the server log */
+  const say = (text: string): void => {
+    st.log.push({ at: now(), text })
+    if (st.log.length > 60) st.log.splice(0, st.log.length - 60)
+    console.log(`[orders-download] ${text}`)
+  }
+  const touch = (): void => void (st.activeAt = now())
 
   async function run(ids: string[], until: number): Promise<void> {
     let refusedInARow = 0
     let sameFailure = { message: '', n: 0 }
     const outage = { n: 0, step: 0 } // site-down failures in a row, and how many waits were spent on them
+    say(`Boshlandi: ${ids.length} ta qaror${until ? ' (vaqt chegarasi bilan)' : ''}`)
     for (let i = 0; i < ids.length; i++) {
       if (stopFlag) {
         st.phase = 'stopped'
+        say('Toʻxtatildi (siz bosdingiz)')
         break
       }
       if (until && now() >= until) {
         st.phase = 'stopped'
         st.note = `${TIME_UP_NOTE}: ${ids.length - i} ta qaror keyingi yurishga qoldi`
+        say(st.note)
         break
       }
+      touch()
+      if (i > 0 && i % 100 === 0) say(`${i}/${ids.length} koʻrib chiqildi · ${st.ok} ta yuklandi · ${st.problems.length} ta muammo`)
       const id = ids[i]!
       const d = await deps.describe(id)
       st.current = d.caseNumber ? `${d.caseNumber}${d.instance ? ` · ${d.instance}` : ''}` : id
@@ -110,6 +122,7 @@ export function createDownloadJob(deps: JobDeps) {
         outage.step = 0
         if (!r.saved) {
           st.note = `PDF olindi, lekin kompyuterga saqlanmadi: ${r.saveError || 'sababi nomaʼlum'}. Yuklash toʻxtatildi.`
+          say(st.note)
           break
         }
         st.ok++
@@ -121,6 +134,7 @@ export function createDownloadJob(deps: JobDeps) {
           if (refusedInARow >= MAX_REFUSED_IN_A_ROW) {
             st.deferred = ids.length - i - 1 // refused again and again: the site is closed for now, the rest is for a later press
             st.done++
+            say(`Sayt ketma-ket ${MAX_REFUSED_IN_A_ROW} ta qarorni rad etdi: qolgan ${st.deferred} ta urinib koʻrilmadi, taxminan 30 daqiqadan keyin qayta bosing`)
             break
           }
           // otherwise skip it and go on: the next order is a probe
@@ -153,23 +167,28 @@ export function createDownloadJob(deps: JobDeps) {
             if (until && back >= until) {
               st.deferred = ids.length - i
               st.note = `VLM kvotasi tugagan: ${hhmm(back)} da tiklanadi. Qolgan ${ids.length - i} ta qaror shundan keyin yuklanadi`
+              say(st.note)
               break
             }
             st.note = `VLM kvotasi tugagan: ${hhmm(back)} da oʻzi davom etadi (${ids.length - i} ta qaror qoldi). Toʻxtatish uchun «Toʻxtatish» ni bosing`
-            console.log(`[orders-download] ${st.note}`)
+            say(st.note)
             const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-            while (!stopFlag && now() < back + 5_000) await sleep(Math.min(5_000, Math.max(1, back + 5_000 - now())))
+            while (!stopFlag && now() < back + 5_000) {
+              touch()
+              await sleep(Math.min(5_000, Math.max(1, back + 5_000 - now())))
+            }
             st.resumeAt = 0
             st.note = ''
             if (stopFlag) {
               st.phase = 'stopped'
               break
             }
-            console.log('[orders-download] VLM kvotasi tiklandi: yuklash davom etmoqda')
+            say('VLM kvotasi tiklandi: yuklash davom etmoqda')
             i-- // the same order again, now that the quota is back
             continue
           }
           bad('other', message)
+          say(`${d.caseNumber || id}: ${message.slice(0, 160)}`)
           // the SITE is down (502 / 503 / 504): the second one in a row makes the job WAIT (2, 5, 10, 15 … minutes) and try the same order again, instead of burning a solved captcha on
           // every order and stopping after three; a timed run that would end first stops and tells the schedule when to go on. After the last wait it stops as before.
           if (OUTAGE.test(message) && !BLOCKED.test(message)) {
@@ -182,19 +201,24 @@ export function createDownloadJob(deps: JobDeps) {
                 st.resumeAt = back
                 st.deferred = ids.length - i
                 st.note = `Sayt vaqtincha ishlamayapti (HTTP 502/503/504): ${hhmm(back)} dan keyin davom etadi`
+                say(st.note)
                 break
               }
               st.resumeAt = back
               st.note = `Sayt vaqtincha ishlamayapti (HTTP 502/503/504): ${Math.round(ms / 60_000)} daqiqadan keyin (${hhmm(back)}) shu qarordan qayta uriniladi. Toʻxtatish uchun «Toʻxtatish» ni bosing`
-              console.log(`[orders-download] ${st.note}`)
+              say(st.note)
               const sleep = deps.sleep ?? ((w: number) => new Promise<void>((r) => setTimeout(r, w)))
-              while (!stopFlag && now() < back) await sleep(Math.min(5_000, Math.max(1, back - now())))
+              while (!stopFlag && now() < back) {
+                touch()
+                await sleep(Math.min(5_000, Math.max(1, back - now())))
+              }
               st.resumeAt = 0
               st.note = ''
               if (stopFlag) {
                 st.phase = 'stopped'
                 break
               }
+              say('Sayt javob bera boshladimi: shu qarordan qayta urinilmoqda')
               i-- // the same order again
               continue
             }
@@ -204,7 +228,7 @@ export function createDownloadJob(deps: JobDeps) {
           if (READER_MISSED_RE.test(message)) {
             // the local reader could not solve this order's captcha and every model is out: the order is saved as «to try later» (the report lists it; the schedule leaves it out for
             // a while) and the job goes on with the NEXT order, which may get a picture the reader can read. This is not the site's fault and not the same failure for every order.
-            console.log(`[orders-download] ${d.caseNumber || id}: mahalliy oʻqigich captchani yecha olmadi, keyingisiga oʻtildi`)
+            say(`${d.caseNumber || id}: mahalliy oʻqigich captchani yecha olmadi, keyingisiga oʻtildi`)
             st.done++
             continue
           }
@@ -214,6 +238,7 @@ export function createDownloadJob(deps: JobDeps) {
             st.deferred = ids.length - i - 1
             st.note = SYSTEMIC.test(message) ? `Qolganlari urinib koʻrilmadi: sabab hamma qarorlar uchun bir xil. ${message}` : `Ketma-ket ${sameFailure.n} ta qaror bir xil sabab bilan yuklanmadi, shuning uchun qolganlari urinib koʻrilmadi. Sabab: ${message}`
             st.done++
+            say(st.note)
             break
           }
         }
@@ -223,6 +248,7 @@ export function createDownloadJob(deps: JobDeps) {
     st.current = ''
     st.finishedAt = now()
     if (st.phase === 'running') st.phase = 'done'
+    say(`${st.phase === 'done' ? 'Tugadi' : 'Toʻxtadi'}: ${st.ok} ta yuklandi, ${st.problems.length} ta muammo${st.deferred ? `, ${st.deferred} ta urinib koʻrilmadi` : ''}`)
     running = null
     if (st.phase === 'done') {
       try {
@@ -234,7 +260,7 @@ export function createDownloadJob(deps: JobDeps) {
   }
 
   return {
-    state: (): JobState => ({ ...st, problems: [...st.problems] }),
+    state: (): JobState => ({ ...st, problems: [...st.problems], log: [...st.log] }),
     isRunning: (): boolean => st.phase === 'running',
     /** `until`: a timed run (the schedule) ends before the next order once this time (ms) has passed */
     start(ids: string[], opts: { until?: number } = {}): { ok: true } | { ok: false; error: string } {
@@ -246,6 +272,7 @@ export function createDownloadJob(deps: JobDeps) {
       st = { ...fresh(), phase: 'running', total: list.length, startedAt: now() }
       running = run(list, opts.until ?? 0).catch((e) => {
         st.note = `Kutilmagan xato: ${e instanceof Error ? e.message : String(e)}`
+        say(st.note)
         st.phase = 'stopped'
         st.finishedAt = now()
         running = null

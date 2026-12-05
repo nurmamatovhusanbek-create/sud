@@ -6,7 +6,7 @@ import type { JobState } from '../download-job'
 
 const MIN = 60_000
 const idOf = (n: number): string => `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`
-const jobState = (over: Partial<JobState> = {}): JobState => ({ phase: 'done', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0, ...over })
+const jobState = (over: Partial<JobState> = {}): JobState => ({ phase: 'done', total: 0, done: 0, ok: 0, removed: 0, deferred: 0, problems: [], current: '', note: '', resumeAt: 0, startedAt: 0, finishedAt: 0, log: [], activeAt: 0, ...over })
 
 function rig(cfg: Partial<ScheduleConfig> = {}, total = 1000) {
   let t = Date.UTC(2026, 0, 5, 12, 0, 0) // a Monday noon, UTC; tests that use the daily hours pass `date`
