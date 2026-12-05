@@ -8,6 +8,7 @@
 import { beginActivity } from './net-activity'
 import { normalizeCourtType } from '@/core/billing-format'
 import type { BillsAnalysis } from './bills-analysis-type'
+import type { SharedOpponent } from './shared-opponents-type'
 import type { ScheduleConfig, ScheduleEstimate, ScheduleState } from '@/core/orders-schedule'
 import type { JudgeCompany, PartiesGap, PartiesPlan, PartiesView, PartiesWhy, Unresolved } from '@/core/order-parties'
 import type { PartyHistory } from '@/core/party-history'
@@ -203,6 +204,11 @@ export function queryStoredBills(stir: string, p: BillsQueryParams, signal?: Abo
 /** What the company's STORED bills say beyond the totals (months, age of the overdue, courts, kinds, payers). Database only. */
 export function getBillsAnalysis(stir: string, signal?: AbortSignal) {
   return request<{ analysis: BillsAnalysis | null }>(`/api/bills/analysis?inn=${stir}`, signal)
+}
+
+/** Companies that stand against several of our companies (database only). */
+export function getSharedOpponents(signal?: AbortSignal) {
+  return request<{ opponents: SharedOpponent[] }>('/api/shared-opponents', signal)
 }
 
 /** One page of the cases found by number from the company's bills (the cases its TIN lists do not show). Database only. */

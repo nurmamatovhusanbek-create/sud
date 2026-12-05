@@ -7,6 +7,7 @@
  * and cached into the registry meta so home cards and the bell stay in sync.
  */
 
+import { SharedOpponentsCard } from '@/components/sections/shared-opponents'
 import { winRate } from '@/core/rates'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CalendarDays, ChevronDown, Eye, Plus, RefreshCw, X } from 'lucide-react'
@@ -445,6 +446,7 @@ export function WatchlistView() {
         )}
       </div>
       )}
+      {items.length > 0 ? <SharedOpponentsCard /> : null}
     </div>
   )
 }
