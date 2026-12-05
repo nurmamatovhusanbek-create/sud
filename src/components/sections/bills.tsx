@@ -20,6 +20,7 @@ import { ListPagination, clampPage, DEFAULT_PAGE_SIZE } from '@/components/ui-cu
 import { printHtml, escapeHtml } from '@/lib/print'
 import { useStoredBills } from '@/hooks/use-stored-bills'
 import { TelegramCopyCard } from '@/components/sections/telegram-copy-card'
+import { BillsAnalysisCard } from '@/components/sections/bills-analysis'
 import { reportAge } from '@/lib/data-age'
 import { COMPANY_REFRESHED } from '@/lib/hard-refresh'
 import { setCachedBills, setBillsSummary, billsTotals, patchBillsMeta } from '@/lib/bills-cache'
@@ -428,6 +429,8 @@ export function BillsSection() {
               <span>{formatSum(summary?.totalAmount ?? 0)}</span>
             </Kpi>
           </div>
+
+          {stir && summary && summary.count > 0 ? <BillsAnalysisCard stir={stir} version={summary.count} /> : null}
 
           <div className="p-card rise-c">
             <div className="filterbar">
