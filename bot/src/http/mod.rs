@@ -139,6 +139,7 @@ pub fn router(sh: Arc<Shared>) -> Router {
         .route("/api/company/bills", get(api::company_bills))
         .route("/api/orders", get(api::orders))
         .route("/api/orders/profile", get(api::order_profile))
+        .route("/api/orders/opponent", get(api::order_opponent))
         .route("/api/orders/send", post(api::orders_send))
         .route("/api/orders/download", post(api::orders_download))
         .route("/api/me", get(api::me))

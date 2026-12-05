@@ -1293,6 +1293,30 @@ mod orders {
     }
 
     #[tokio::test]
+    async fn the_opponent_api_gives_a_companys_file_and_nothing_for_an_unnamed_one() {
+        let b = backup();
+        let mut all = buckets(false);
+        all.extend(orders_buckets());
+        let row = json!([CASE, "economic", 1_774_000_000_000_i64, [["plaintiff", "«ИПОТЕКА БАНК» АЖ", "202858483", "exact", "company", "orginfo", "IPOTEKA BANK AJ"], ["defendant", "ULTRA MAX MCHJ", "", "none", "company", "", ""]]]);
+        all.push(("parties:25".to_string(), format!("{row}\n")));
+        publish(&b.channel, MAIN, &b.pass, 2, &all);
+        let sh = bot(&b);
+        sh.sync().await.unwrap();
+        let me = signed(4242);
+        let (st, j) = get(&sh, "/api/orders/opponent?tin=202858483", Some(&me)).await;
+        assert_eq!(st, StatusCode::OK, "{j}");
+        assert_eq!(j["opponent"]["tin"], "202858483");
+        assert_eq!(j["opponent"]["orders"], 3, "the case's three instances");
+        assert_eq!(j["opponent"]["cases"], 1);
+        assert_eq!(j["opponent"]["sued"][0]["name"], "ULTRA MAX MCHJ");
+        assert_eq!(j["opponent"]["sued"][0]["cases"], 1);
+        let (st, none) = get(&sh, "/api/orders/opponent?tin=202858484", Some(&me)).await;
+        assert_eq!((st, none["opponent"].is_null()), (StatusCode::OK, true));
+        assert_eq!(get(&sh, "/api/orders/opponent?tin=12", Some(&me)).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(get(&sh, "/api/orders/opponent?tin=202858483", None).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
     async fn the_api_filters_by_named_court_category_and_judge_and_offers_their_values() {
         let (sh, _b) = with_orders().await;
         let me = signed(4242);

@@ -546,6 +546,11 @@ impl Shared {
         Ok(crate::profile::profile(&*self.derived().await?, by, value))
     }
 
+    /// one company's file across the orders (`profile::opponent`); None = no order names it
+    pub async fn order_opponent(&self, tin: &str) -> AppResult<Option<Value>> {
+        Ok(crate::profile::opponent(&*self.derived().await?, tin))
+    }
+
     pub async fn orders_page(&self, q: &orders::Query, tin: &str, offset: usize, limit: usize) -> AppResult<Value> {
         Ok(self.derived().await?.orders_page(q, tin, offset, limit))
     }

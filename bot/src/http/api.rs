@@ -162,6 +162,15 @@ pub async fn order_profile(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<V
     Ok(Json(json!({ "ok": true, "profile": p })))
 }
 
+/// One company's file across the published orders: `tin=<STIR>`. How it fared as plaintiff and as defendant, whom it sued, who sued it.
+pub async fn order_opponent(u: AuthUser, sh: Sh, Query(q): Q) -> AppResult<Json<Value>> {
+    u.need(Feat::Orders)?;
+    let t = tin(&q)?;
+    let file = sh.order_opponent(&t).await?;
+    // a company no order names has an empty file, not an error (the company screen simply shows nothing)
+    Ok(Json(json!({ "ok": true, "opponent": file })))
+}
+
 fn pdf_id_of(body: &Value) -> AppResult<String> {
     let id = body["pdfId"].as_str().unwrap_or("");
     if crate::orders::is_pdf_id(id) {

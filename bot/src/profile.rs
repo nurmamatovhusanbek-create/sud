@@ -168,6 +168,77 @@ pub fn profile(d: &Derived, by: By, value: &str) -> Option<Value> {
     }))
 }
 
+/// One company's file across all the orders (a STIR the courts or the app are sure of): how it fared as plaintiff and as defendant (from ITS side: «won» = its claim was
+/// satisfied as plaintiff, or refused as defendant), whom it sued and who sued it, and which of those are companies the backup scrapes («ours»). None when no order names it.
+pub fn opponent(d: &Derived, tin: &str) -> Option<Value> {
+    let rows: Vec<usize> = d.by_party_tin.get(tin)?.iter().copied().filter(|i| orders::role_in(&d.orders[*i], tin).is_some()).collect();
+    if rows.is_empty() {
+        return None;
+    }
+    #[derive(Default)]
+    struct Side {
+        cases: usize,
+        won: usize,
+        partial: usize,
+        lost: usize,
+    }
+    let (mut plaintiff, mut defendant) = (Side::default(), Side::default());
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    let mut cases: HashMap<&str, ()> = HashMap::new();
+    // the other side of each case, once per case: key → (name, kind, tin, cases)
+    let mut sued: HashMap<String, (String, String, String, usize)> = HashMap::new();
+    let mut sued_by: HashMap<String, (String, String, String, usize)> = HashMap::new();
+    let mut counted: HashMap<(&str, bool), ()> = HashMap::new();
+    for &i in &rows {
+        let (o, x) = (&d.orders[i], &d.ix[i]);
+        let role = orders::role_in(o, tin).unwrap_or("third");
+        for p in o.parties.iter().filter(|p| p.tin == tin && !p.name.trim().is_empty()) {
+            *names.entry(p.name.trim()).or_default() += 1;
+        }
+        cases.insert(&x.case.norm, ());
+        if role == "third" {
+            continue;
+        }
+        // the case once, whatever number of instances (the claim is decided in the first instance)
+        let plaintiff_side = role == "plaintiff";
+        if counted.insert((&x.case.norm, plaintiff_side), ()).is_none() {
+            let other_role = if plaintiff_side { "defendant" } else { "plaintiff" };
+            let target = if plaintiff_side { &mut sued } else { &mut sued_by };
+            let mut seen_here: HashMap<String, ()> = HashMap::new();
+            for p in o.parties.iter().filter(|p| p.role == other_role && p.tin != tin && !p.name.trim().is_empty()) {
+                let key = if p.tin.is_empty() { format!("n:{}", latin_key(&p.name)) } else { format!("t:{}", p.tin) };
+                if seen_here.insert(key.clone(), ()).is_some() {
+                    continue;
+                }
+                let e = target.entry(key).or_insert_with(|| (p.name.trim().to_string(), p.kind.clone(), if orders::is_sure(&p.conf) { p.tin.clone() } else { String::new() }, 0));
+                e.3 += 1;
+            }
+        }
+        if orders::instance_rank(&o.instance) == 0 {
+            let side = if plaintiff_side { &mut plaintiff } else { &mut defendant };
+            side.cases += 1;
+            match (x.outcome, plaintiff_side) {
+                (Some("fulfilled"), true) | (Some("rejected"), false) => side.won += 1,
+                (Some("partial"), _) => side.partial += 1,
+                (Some("rejected"), true) | (Some("fulfilled"), false) => side.lost += 1,
+                _ => {}
+            }
+        }
+    }
+    let name = names.into_iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(a.0))).map(|(n, _)| n.to_string()).unwrap_or_default();
+    let list = |m: HashMap<String, (String, String, String, usize)>| -> Vec<Value> {
+        let mut v: Vec<(String, String, String, usize)> = m.into_values().collect();
+        v.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+        v.into_iter().take(TOP).map(|(n, kind, t, c)| json!({ "name": n, "kind": kind, "tin": t, "cases": c, "ours": !t.is_empty() && d.company_by_tin.contains_key(&t) })).collect()
+    };
+    let side = |s: &Side| json!({ "cases": s.cases, "won": s.won, "partial": s.partial, "lost": s.lost });
+    Some(json!({
+        "tin": tin, "name": name, "orders": rows.len(), "cases": cases.len(),
+        "asPlaintiff": side(&plaintiff), "asDefendant": side(&defendant),
+        "sued": list(sued), "suedBy": list(sued_by),
+    }))
+}
+
 /// a judge sits in courts, a court has judges
 fn by_other(by: By, o: &Order) -> &str {
     match by {
@@ -244,6 +315,43 @@ mod tests {
         assert_eq!((n(&p["appeal"], "upheld"), n(&p["appeal"], "reversed"), n(&p["appeal"], "other")), (1, 2, 0));
         assert_eq!((n(&p["cassation"], "upheld"), n(&p["cassation"], "reversed")), (1, 0));
         assert_eq!(p["others"][0]["value"], "Toshkent sudi");
+    }
+
+    fn opponent_orders() -> Derived {
+        let party = |role: &str, name: &str, tin: &str, kind: &str| Party { role: role.into(), name: name.into(), tin: tin.into(), conf: if tin.is_empty() { "none".into() } else { "exact".into() }, kind: kind.into() };
+        let mk = |id: &str, case: &str, inst: &str, result: &str, parties: Vec<Party>| {
+            let mut o = order(id, case, inst, result, "Toshkent sudi", "Karimov Anvar", "Qarz");
+            o.parties = std::sync::Arc::new(parties);
+            o
+        };
+        let a = |role: &str| party(role, "A MCHJ", "200000001", "company");
+        let b = |role: &str| party(role, "B MCHJ", "200000002", "company");
+        let c = |role: &str| party(role, "C MCHJ", "200000003", "company");
+        let all = vec![
+            mk("1", "4-1001-2601/1", "FIRST", "FULFILLED", vec![a("plaintiff"), b("defendant")]), // A sued B and won
+            mk("2", "4-1001-2601/2", "FIRST", "REFUSED", vec![a("plaintiff"), b("defendant")]), // A sued B and lost
+            mk("3", "4-1001-2601/2", "APPEAL", "APPEAL_UNCHANGED", vec![a("plaintiff"), b("defendant")]), // the appeal of the same case: not a second case
+            mk("4", "4-1001-2601/3", "FIRST", "REFUSED", vec![c("plaintiff"), a("defendant")]), // C sued A, refused: A won
+            mk("5", "4-1001-2601/4", "FIRST", "FULFILLED", vec![c("plaintiff"), a("defendant"), party("defendant", "Karimov Anvar", "", "person")]), // C sued A and a person: A lost
+            mk("6", "4-1001-2601/5", "FIRST", "FULFILLED", vec![b("plaintiff"), c("defendant")]), // does not involve A
+        ];
+        Derived::build("g".into(), all, vec![crate::domain::Company { tin: "200000003".into(), name: "C MCHJ".into(), ..Default::default() }], Vec::new(), &|_, _| {})
+    }
+
+    #[test]
+    fn an_opponent_file_counts_each_case_once_from_the_companys_own_side() {
+        let p = opponent(&opponent_orders(), "200000001").unwrap();
+        assert_eq!(p["name"], "A MCHJ");
+        assert_eq!((n(&p, "orders"), n(&p, "cases")), (5, 4));
+        let (pl, df) = (&p["asPlaintiff"], &p["asDefendant"]);
+        assert_eq!((n(pl, "cases"), n(pl, "won"), n(pl, "lost")), (2, 1, 1));
+        assert_eq!((n(df, "cases"), n(df, "won"), n(df, "lost")), (2, 1, 1));
+        // whom it sued: B in two cases (the appeal is the same case); who sued it: C in two cases, and the company C is one the backup holds
+        assert_eq!((p["sued"][0]["name"].as_str(), n(&p["sued"][0], "cases")), (Some("B MCHJ"), 2));
+        assert_eq!(p["sued"][0]["ours"], false);
+        assert_eq!((p["suedBy"][0]["name"].as_str(), n(&p["suedBy"][0], "cases")), (Some("C MCHJ"), 2));
+        assert_eq!(p["suedBy"][0]["ours"], true);
+        assert!(opponent(&opponent_orders(), "999999999").is_none());
     }
 
     #[test]

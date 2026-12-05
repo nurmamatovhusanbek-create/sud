@@ -11,6 +11,7 @@ import { d } from '../core/text.js'
 import { Action, COURT, CopyButton, companyTitle, courtName, TopBar } from './common.js'
 import { ordersTab } from './orders.js'
 import { hearingsTab } from './hearings.js'
+import { opponentCard } from './opponent.js'
 
 /**
  * a paged list: `fetch(offset, limit)` → { total, rows }, `row(x)` → node, `summary(r)` → the line above. Pages of 10 / 30 / 50 / 100 (one choice for every list,
@@ -98,13 +99,14 @@ function debounce(fn, ms = 300) {
   return (v) => { clearTimeout(t); t = setTimeout(() => fn(v), ms) }
 }
 
-function overviewPane(o, years) {
+function overviewPane(o, years, signal) {
   const courts = Object.entries(o.courts).sort((a, b) => b[1] - a[1])
   return h('div', { class: 'stack' },
     courts.length > 0 && Card({ title: 'Sud turlari boʻyicha ishlar' }, Bars(courts.map(([k, v]) => ({ label: COURT[k] || k, value: v, onPick: () => go({ name: 'company', key: o.tin, tab: 'cases', court: k }) })), { format: num })),
     o.byYear.length > 0 && Card({ title: 'Ishlar roʻyxatga olingan yil' }, Columns(o.byYear.map((y) => ({ label: y.year, a: y.cases })))),
     o.byYear.some((y) => y.bills > 0) && Card({ title: 'Toʻlovlar (ishga bogʻlangan) yil boʻyicha' }, Bars(o.byYear.filter((y) => y.bills > 0).reverse().map((y) => ({ label: String(y.year), value: y.bills, onPick: () => go({ name: 'company', key: o.tin, tab: 'bills', year: String(y.year) }) })), { format: num })),
-    years.length === 0 && Empty('Kvitansiyalar zaxirada yoʻq.'))
+    years.length === 0 && Empty('Kvitansiyalar zaxirada yoʻq.'),
+    opponentCard(o.tin, signal))
 }
 
 /** the watch control under the company header: «Kuzatuvga olish» (asks the admin), the wait for his answer, or «Kuzatuvdan olish» for who may */
@@ -149,13 +151,14 @@ function coverageHint(o) {
 }
 
 /** the overview of a company known only from the orders: ONLY orders (live cases are the app's): how many, in which role (daʼvogar + javobgar [+ uchinchi shaxs] = the orders), in which courts and years */
-function partyPane(o) {
+function partyPane(o, signal) {
   const p = o.party
   const courts = Object.entries(o.courts).sort((a, b) => b[1] - a[1])
   return h('div', { class: 'stack' },
     Card({ title: 'Qarorlardagi oʻrni' }, Kv('Qarorlar', num(p.orders), { raw: true }), Kv('Daʼvogar', `${num(p.plaintiff)} ta qaror`, { raw: true }), Kv('Javobgar', `${num(p.defendant)} ta qaror`, { raw: true }), p.third > 0 && Kv('Uchinchi shaxs', `${num(p.third)} ta qaror`, { raw: true })),
     courts.length > 0 && Card({ title: 'Sud turlari boʻyicha qarorlar' }, Bars(courts.map(([k, v]) => ({ label: COURT[k] || k, value: v })), { format: num })),
     o.byYear.length > 0 && Card({ title: 'Qarorlar yil boʻyicha (ish roʻyxatga olingan yil)' }, Columns(o.byYear.map((y) => ({ label: y.year, a: y.cases })))),
+    opponentCard(o.tin, signal),
     h('p', { class: 'muted small hint' }, 'Bu kompaniya kuzatuvda emas: bu yerda faqat eʼlon qilingan qarorlar hisoblanadi.'))
 }
 
@@ -179,7 +182,7 @@ export async function company(route, { signal }) {
     const mine = ctl
     signal.addEventListener('abort', () => mine.abort(), { once: true })
     const s = mine.signal
-    paneHost.replaceChildren(t === 'overview' ? (party ? partyPane(o) : overviewPane(o, years)) : t === 'cases' ? casesPane(o.tin, r, s) : t === 'orders' ? ordersPane(o.tin, r, s) : t === 'hearings' ? hearingsPane(o.tin, r, s) : billsPane(o.tin, billYears, r, s))
+    paneHost.replaceChildren(t === 'overview' ? (party ? partyPane(o, s) : overviewPane(o, years, s)) : t === 'cases' ? casesPane(o.tin, r, s) : t === 'orders' ? ordersPane(o.tin, r, s) : t === 'hearings' ? hearingsPane(o.tin, r, s) : billsPane(o.tin, billYears, r, s))
   }
   const drawTabs = () => tabsHost.replaceChildren(Tabs(tabList, shown, (v) => {
     if (v === shown) return

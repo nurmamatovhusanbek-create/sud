@@ -24,6 +24,7 @@ Field numbers (owner's logs, Dec 2026): ≈ 33 300 orders stored, ≈ 23 000 PDF
 | Parties: orginfo name matching (head office, same-name groups, exact-name page reading), «Nega aniqlanmadi» | shipped | owner's examples encoded as tests; real-data effect unverified |
 | **Bot memory/speed pass** (locator 268 → 37 bytes a row, Derived 267-350 → 154 MB at 200 k orders, ≤ 2 buckets opened at once, 2 workers, LTO) | done 5 Dec, committed, **NOT deployed** (owner says «deploy») | `cargo test` 228, `membench` numbers in design-notes 26; not yet seen on Render |
 | **Judge / court profile** (bot Mini App): outcome shares per instance, kind of claim, year; what appeal/cassation did with their decisions | built 5 Dec, tests + browser check with mocked API; not deployed. The web app has none: its orders live in the WASM index (a profile there = a new question in `native/orders`) | – |
+| **Opponent file** (bot Mini App, on every company overview): results as plaintiff / defendant from the company's side, whom it sued, who sued it, which are companies the backup holds | built 5 Dec, tests + browser check with mocked API; not deployed | – |
 | Telegram list seeded with existing companies; Mini App watch button follows real state | seeded: shipped. **Button fix (`8caffb8`) is NOT deployed** to Render; owner said skip unless he says «deploy» | – |
 
 ## 3. Known problems and open decisions
