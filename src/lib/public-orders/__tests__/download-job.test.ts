@@ -313,6 +313,28 @@ describe('the captcha readers\' daily quota is used up', () => {
     expect(r.job.state()).toMatchObject({ phase: 'done', ok: 2, problems: [], deferred: 0, resumeAt: 0, note: '' })
     expect(r.clock()).toBeGreaterThanOrEqual(back)
   })
+  test('the time the job waits may come from an async source (the local reader\'s rest: minutes, not the quota\'s day)', async () => {
+    let t = 1_000_000
+    const rest = t + 20 * 60_000
+    let calls = 0
+    const job = createDownloadJob({
+      load: async () => {
+        calls++
+        return calls === 1 ? quota() : ok
+      },
+      has: async () => false,
+      describe: async () => ({ caseNumber: '2-1-25/1', instance: 'x' }),
+      purge: async () => {},
+      quotaBackAt: async () => (t < rest ? rest : null),
+      sleep: async (ms) => void (t += ms),
+      now: () => t,
+    })
+    job.start([ID(1), ID(2)])
+    await job.settled()
+    expect(job.state()).toMatchObject({ phase: 'done', ok: 2, problems: [] })
+    expect(t).toBeGreaterThanOrEqual(rest)
+    expect(t).toBeLessThan(rest + 60_000) // it waited the 20 minutes, not a day
+  })
   test('the run keeps its own journal: the wait for the quota, the resume, the end, and a stamp of the last activity', async () => {
     const back = 1_000_000 + 3 * 3_600_000
     const r = waiting(back, (id, n) => (n === 1 ? quota() : ok))

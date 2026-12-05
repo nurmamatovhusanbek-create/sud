@@ -236,7 +236,7 @@ describe('the model\'s quota is used up and the local reader is all there is', (
   })
   test('with the model already known to be out, the reader answers at once (even though it has not proven itself) and a refusal sends the next picture to the reader again', async () => {
     modelQuota = true
-    pictures = [png(20), png(21), png(22)]
+    pictures = Array.from({ length: 8 }, (_, i) => png(20 + i)) // with the model out the reader gets up to six pictures
     await getCaptchaToken(3).catch(() => {}) // the first one (pictures the reader cannot read) learns that the model is out
     const calls = modelCalls
     const wrong = fix('8minus7-misread.png')
@@ -245,11 +245,12 @@ describe('the model\'s quota is used up and the local reader is all there is', (
     pictures = [wrong, good]
     expect(await getCaptchaToken(3)).toBe('tok-ok')
     expect(modelCalls).toBe(calls) // the model is not asked while it is frozen
-  })
+  }, 20_000)
   test('when the reader cannot read the pictures either, the order gets the «reader missed» note (it is skipped, not waited for)', async () => {
     modelQuota = true
-    pictures = [png(10), png(11), png(12), png(13)]
+    pictures = Array.from({ length: 8 }, (_, i) => png(10 + i))
     await expect(getCaptchaToken(3)).rejects.toThrow('Mahalliy oʻqigich captchani yecha olmadi')
-  })
+    expect(pictures.length).toBeLessThanOrEqual(2) // six pictures were tried before it gave up (not three)
+  }, 20_000)
 })
 

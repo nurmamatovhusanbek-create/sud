@@ -43,7 +43,7 @@ import { readSavedVlmList } from './vlm-config'
 import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
-import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readLocal, recordLive, recordShadow } from './captcha-reader'
+import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readerRestUntil, readLocal, recordLive, recordShadow } from './captcha-reader'
 import { READER_MISSED } from '@/core/captcha-notes'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
@@ -149,7 +149,16 @@ async function getZai() {
 const vlmPool = createVlmPool({ list: readSavedVlmList, call: callVision, now: Date.now, log: (l) => console.error(l) })
 
 /** when the readers' daily quota is back, if EVERY saved reader is out of it (the download job waits for this time); null when a reader can still be asked */
-export const vlmQuotaBackAt = (): number | null => vlmPool.backAt()
+export async function vlmQuotaBackAt(): Promise<number | null> {
+  const quota = vlmPool.backAt()
+  if (quota === null) return null
+  // the models are out for the day, but the LOCAL reader goes on: when it is only braked (a pause after refusals, the hourly cap) the job waits for ITS rest (minutes), not for the models (hours)
+  if (await readerAvailable()) {
+    const rest = readerRestUntil()
+    if (rest > Date.now() && rest < quota) return rest
+  }
+  return quota
+}
 
 /** Read a math captcha image with a model: the expression it shows and the answer calculated from it (a reply that is only a number still counts). */
 async function solveMathImage(imageBase64: string): Promise<CaptchaReading> {
@@ -375,7 +384,9 @@ export async function getCaptchaToken(
   let why = '' // the last reason an attempt failed: said in the final error, so «after 3 attempts» is never the whole story
   let readerOnly = false // the model's quota is used up in this request: only the local reader was tried, and when it fails the order is SKIPPED (READER_MISSED), not waited for
   let localRefused = false // the site refused the local reader's answer once in this request: the rest of it goes to the model, never back to the reader
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+  // with the model's quota out the local reader is the only way and each new picture costs a fraction of a second: it gets more pictures than the usual three
+  const attemptsLeft = (n: number): boolean => n < (readerOnly ? Math.max(maxAttempts, 6) : maxAttempts)
+  for (let attempt = 0; attemptsLeft(attempt); attempt++) {
     // 1. PoW challenge
     onPhase?.('captcha_pow', attempt === 0 ? 'Solving proof-of-work challenge…' : `Retrying PoW (attempt ${attempt + 1})…`)
     const pow = await fetchJsonWithRetry<{
@@ -529,7 +540,8 @@ export async function getCaptchaToken(
           // the earliest time ANY of them is back, when their answers said so (the daily quota: Pacific midnight)
           const backAt = Math.min(...e.failures.map((f) => f.until ?? Infinity))
           // the quota was just found out to be used up, but the local reader is still there: a NEW picture is asked for and the reader tries it (the next pass sees the model as down)
-          if (attempt < maxAttempts - 1 && mayAnswerWithoutModel() && (await readerAvailable())) {
+          // (also on the LAST attempt: the order then ends as «reader missed» and is skipped, not as a quota error that makes the whole job wait for hours)
+          if (mayAnswerWithoutModel() && (await readerAvailable())) {
             readerOnly = true
             why = 'model kvotasi tugagan: mahalliy oʻqigich urinadi'
             continue

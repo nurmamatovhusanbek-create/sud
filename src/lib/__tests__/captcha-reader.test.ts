@@ -73,6 +73,35 @@ describe('the gate', () => {
     expect(reader.mayAnswerWithoutModel(t0 + 1000)).toBe(false) // paused after a run of refusals
     expect(reader.mayAnswerWithoutModel(t0 + reader.PAUSE_MS + 1000)).toBe(true)
   })
+  test('a reader that has proven itself may cause more refusals an hour, and says when it can go on while the models are out', () => {
+    const t0 = Date.now()
+    // not proven: the plain cap
+    for (let i = 0; i < reader.HOURLY_CAP; i++) {
+      reader.recordLive(false, t0 + i)
+      reader.recordLive(true, t0 + i) // an accepted answer keeps the streak away
+      reader.recordLive(true, t0 + i)
+    }
+    expect(reader.mayAnswerWithoutModel(t0 + 1000)).toBe(false) // 20 refused of 60 live answers: 67 % right is not «proven»: the plain cap holds
+    // a proven one (≥ 80 % of its answers accepted)
+    reader.resetReaderForTests()
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
+    for (let i = 0; i < reader.HOURLY_CAP + 5; i++) {
+      reader.recordLive(false, t0 + i)
+      for (let k = 0; k < 9; k++) reader.recordLive(true, t0 + i) // ≈ 90 % accepted
+    }
+    expect(reader.mayAnswerWithoutModel(t0 + 1000)).toBe(true) // past the plain cap of 20, under the proven one
+    expect(reader.readerRestUntil(t0 + 1000)).toBe(0)
+    for (let i = 0; i < reader.HOURLY_CAP_PROVEN; i++) {
+      reader.recordLive(false, t0 + 100 + i)
+      for (let k = 0; k < 9; k++) reader.recordLive(true, t0 + 100 + i)
+    }
+    expect(reader.mayAnswerWithoutModel(t0 + 5000)).toBe(false)
+    // it says when the oldest refusal leaves the hour: minutes, not the models' day
+    const rest = reader.readerRestUntil(t0 + 5000)
+    expect(rest).toBeGreaterThan(t0 + 5000)
+    expect(rest).toBeLessThanOrEqual(t0 + 61 * 60 * 1000)
+    expect(reader.mayAnswerWithoutModel(rest + 1)).toBe(true)
+  })
   test('a run of refusals PAUSES it, and it comes back after the pause', async () => {
     goLive()
     const t0 = Date.now()
@@ -90,7 +119,7 @@ describe('the gate', () => {
     expect(reader.mayAnswer(t0 + 1)).toBe(true)
   })
   test('the hourly cap of refused answers stops it until the hour has passed', () => {
-    goLive()
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(i % 5 < 3) // 60 % right: live, but not «proven» (that one has the larger cap)
     const t0 = Date.now()
     for (let i = 0; i < reader.HOURLY_CAP; i++) {
       reader.recordLive(true, t0 + i) // accepted ones keep the streak and the demotion away

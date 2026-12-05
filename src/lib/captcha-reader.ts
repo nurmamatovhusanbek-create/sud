@@ -23,6 +23,9 @@ export const GO_LIVE = 0.55 // share of those the reader must have right
 export const LIVE_FLOOR = 0.4 // below this share of accepted live answers it drops back to shadow
 export const LIVE_MIN = 20 // live answers needed before that judgement
 export const HOURLY_CAP = 20 // refused local answers per hour
+/** … for a reader that has proven itself (at least 80 % of its comparisons or live answers right): the owner's log showed ≈ 92 % accepted, and 20 refusals an hour was reached after ~250 orders, which made a download wait for the model's quota (up to a day) although the reader could go on */
+export const HOURLY_CAP_PROVEN = 80
+export const PROVEN_SHARE = 0.8
 export const STREAK = 5 // refusals in a row that pause it
 export const PAUSE_MS = 30 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -62,6 +65,9 @@ function writeState(s: State): void {
 
 const rate = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0)
 const recent = (s: State, now: number): number[] => s.refused.filter((t) => now - t < HOUR)
+/** how many refused answers an hour this reader may cause: the proven ones are allowed more */
+const proven = (s: State): boolean => (s.live.length >= LIVE_MIN && rate(s.live) >= PROVEN_SHARE) || (s.shadow.length >= MIN_SHADOW && rate(s.shadow) >= PROVEN_SHARE)
+const capFor = (s: State): number => (proven(s) ? HOURLY_CAP_PROVEN : HOURLY_CAP)
 
 /** can the reader run at all on this computer (the model file and its runtime loaded)? */
 export const readerAvailable = async (): Promise<boolean> => !!(await ocrEngine())
@@ -72,7 +78,7 @@ export const readLocal = (pngBase64: string): Promise<OcrReading | null> => ocrP
 /** may the reader send its own answer now */
 export function mayAnswer(now = Date.now()): boolean {
   const s = readState()
-  return s.liveOn && now >= s.pausedUntil && recent(s, now).length < HOURLY_CAP
+  return s.liveOn && now >= s.pausedUntil && recent(s, now).length < capFor(s)
 }
 
 /**
@@ -82,7 +88,20 @@ export function mayAnswer(now = Date.now()): boolean {
  */
 export function mayAnswerWithoutModel(now = Date.now()): boolean {
   const s = readState()
-  return now >= s.pausedUntil && recent(s, now).length < HOURLY_CAP
+  return now >= s.pausedUntil && recent(s, now).length < capFor(s)
+}
+
+/**
+ * When `mayAnswerWithoutModel` becomes true again: 0 when it is true now, else the later of the end of the pause and the moment the hourly count of refused answers drops under its cap.
+ * The download job waits for THIS (minutes) while the model's quota is out, not for the quota's own time (hours): the reader goes on by itself.
+ */
+export function readerRestUntil(now = Date.now()): number {
+  const s = readState()
+  const r = recent(s, now).sort((a, b) => a - b)
+  const cap = capFor(s)
+  const capAt = r.length >= cap ? r[r.length - cap]! + HOUR : 0
+  const at = Math.max(s.pausedUntil, capAt)
+  return at > now ? at : 0
 }
 
 /** SHADOW: the reader's answer was compared with the answer the site accepted. May switch the reader live. */

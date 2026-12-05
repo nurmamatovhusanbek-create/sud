@@ -36,7 +36,7 @@ export interface JobDeps {
   /** a run ended by itself (not stopped by the person): the next job may go on */
   afterRun?: () => void
   /** when the captcha readers' daily quota is back, if every reader is out of it (null: a reader can be asked): the job waits for it instead of burning orders */
-  quotaBackAt?: () => number | null
+  quotaBackAt?: () => number | null | Promise<number | null>
   /** wait this long (the job asks for short pieces so a stop is noticed); tests give it a fake clock */
   sleep?: (ms: number) => Promise<void>
   now?: () => number
@@ -161,7 +161,7 @@ export function createDownloadJob(deps: JobDeps) {
           const message = e instanceof Error ? e.message : 'yuklab boʻlmadi'
           // the captcha readers' DAILY quota is used up and the time it is back is known: this is not a failure of the order. A manual run WAITS for that time and goes on with
           // the same order (the person asked for all of them); a timed run that would end first stops and says when to go on (the schedule rests until then)
-          const back = QUOTA.test(message) ? (deps.quotaBackAt?.() ?? 0) : 0
+          const back = QUOTA.test(message) ? ((await deps.quotaBackAt?.()) ?? 0) : 0
           if (back > now() && back - now() <= MAX_QUOTA_WAIT_MS) {
             st.resumeAt = back
             if (until && back >= until) {
