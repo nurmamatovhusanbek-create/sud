@@ -5,6 +5,8 @@
 .btn--danger { background: var(--status-negative-soft); color: var(--status-negative-text); }
 .btn--primary { background: var(--accent); background-image: var(--sheen); color: var(--accent-contrast); box-shadow: var(--edge-lit), var(--shadow-button); }
 .btn--primary.btn--block { min-height: var(--size-button); }
+.btn:disabled, .btn--wait { background: var(--surface-inset); background-image: none; color: var(--text-3); box-shadow: none; cursor: default; } /* «waiting»: grey, not pressable */
+.btn:disabled:active { scale: 1; filter: none; }
 .btn--small { min-height: var(--size-control-sm); padding: 0 var(--space-4); font-size: var(--text-sm); border-radius: var(--radius-1); }
 .btn--block { display: flex; width: 100%; }
 

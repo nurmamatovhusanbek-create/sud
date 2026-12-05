@@ -32,12 +32,35 @@ function userRow(u, features) {
     icon('chevron', 16))
 }
 
+/** the «Kuzatuvga olish» requests of everyone, in one list: answer each (or all at once) here instead of one chat message per request */
+function watchInbox(requests, redraw) {
+  const act = (body, said) => async () => {
+    try {
+      const r = await api.adminWatchRequest(body)
+      toast(r.left ? (r.note || 'Ilova ulanmagan: soʻrov kutishda qoldi') : said(r))
+      redraw()
+    } catch (e) { toast(e.message) }
+  }
+  const row = (r) => h('div', { class: 'reqcard' },
+    h('div', { class: 'reqcard__head' },
+      h('div', { class: 'reqcard__who' }, h('b', {}, r.name || `STIR ${r.tin}`), h('span', { class: 'mono small muted' }, `STIR ${r.tin} · ${r.by.map((p) => p.name || p.id).join(', ')}`))),
+    h('div', { class: 'reqcard__acts' },
+      Button({ label: 'Tasdiqlash', size: 'small', variant: 'primary', onClick: act({ action: 'approve', tin: r.tin }, () => 'Tasdiqlandi') }),
+      Button({ label: 'Rad', size: 'small', onClick: act({ action: 'reject', tin: r.tin }, () => 'Rad etildi') }),
+      Button({ label: 'Kompaniya', size: 'small', variant: 'tonal', onClick: () => go({ name: 'company', key: r.tin }) })))
+  return h('section', { class: 'stack' },
+    h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Kuzatuvga olish soʻrovlari · ${requests.length}`),
+      requests.length > 1 && h('button', { type: 'button', class: 'sechead__act', on: { click: act({ action: 'approve_all' }, (r) => `${r.done} ta soʻrov tasdiqlandi`) } }, 'Hammasini tasdiqlash')),
+    ...requests.map(row))
+}
+
 export async function adminScreen(route, ctx) {
-  const j = await api.adminUsers(ctx)
+  const [j, w] = await Promise.all([api.adminUsers(ctx), api.adminWatchRequests(ctx).catch(() => ({ requests: [] }))])
+  let watchRequests = w.requests || []
   const body = h('div', { class: 'stack' })
   let query = ''
   let adding = false
-  const redraw = async () => draw(await api.adminUsers())
+  const redraw = async () => { const [u, wr] = await Promise.all([api.adminUsers(), api.adminWatchRequests().catch(() => ({ requests: watchRequests }))]); watchRequests = wr.requests || []; draw(u) }
   const draw = (data) => {
     const users = data.users.filter((u) => !query || `${personName(u)} ${u.id}`.toLowerCase().includes(query))
     const blocked = data.users.filter((u) => u.role === 'blocked').length
@@ -52,6 +75,7 @@ export async function adminScreen(route, ctx) {
       h('div', { class: 'pagehead' }, h('div', {}, h('h2', { class: 'pagehead__title' }, 'Foydalanuvchilar'), h('p', { class: 'pagehead__line' }, 'Kim nimani koʻra olishini shu yerda belgilaysiz.'))),
       Stats([data.users.length - blocked, 'ruxsatli'], [data.requests.length, 'soʻrov'], [blocked, 'bloklangan']),
       !data.loaded && h('div', { class: 'empty empty--error' }, `Ruxsat roʻyxati Telegramdan oʻqilmadi${data.error ? ` (${data.error})` : ''}: oʻzgartirib boʻlmaydi. Birozdan soʻng qayta oching.`),
+      watchRequests.length > 0 && watchInbox(watchRequests, redraw),
       data.requests.length > 0 && h('section', { class: 'stack' }, h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Yangi soʻrovlar · ${data.requests.length}`)), ...data.requests.map((r) => requestCard(r, redraw))),
       h('div', { class: 'sechead' }, h('h3', { class: 'sechead__title' }, `Hammasi · ${data.users.length}`), h('button', { type: 'button', class: 'sechead__act', on: { click: () => { adding = !adding; draw(data) } } }, adding ? 'Yopish' : '+ Qoʻshish')),
       adding && Card({}, h('div', { class: 'stack' }, idBox, preset, add, h('p', { class: 'muted small' }, 'Odam oʻz ID sini botdan (/start) koʻradi. Qoʻshilgach, unga xabar boradi.'))),

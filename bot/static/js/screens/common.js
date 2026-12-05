@@ -65,6 +65,7 @@ export function Action({ label, busy, run, variant = 'primary' }) {
     note.textContent = busy
     try {
       const done = await run()
+      if (done.keep) return // the control was replaced by what `run` drew
       note.textContent = done.message
       if (done.again) btn.disabled = false
     } catch (e) {

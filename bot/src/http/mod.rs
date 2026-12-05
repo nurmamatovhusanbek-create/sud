@@ -147,6 +147,8 @@ pub fn router(sh: Arc<Shared>) -> Router {
         .route("/api/admin/user", post(api::admin_user))
         .route("/api/admin/requests", get(api::admin_requests))
         .route("/api/admin/request", post(api::admin_request))
+        .route("/api/admin/watch-requests", get(api::admin_watch_requests))
+        .route("/api/admin/watch-request", post(api::admin_watch_request))
         .fallback(|| async { StatusCode::NOT_FOUND })
         .layer(axum::middleware::from_fn(log_api_failures))
         .with_state(sh)

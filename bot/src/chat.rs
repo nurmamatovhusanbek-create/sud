@@ -331,6 +331,9 @@ async fn watch_row(sh: &Arc<Shared>, tin: &str, uid: i64) -> Option<Value> {
     match sh.watch_info(tin, uid, a.is_admin()) {
         ("on", true) => Some(json!([{ "text": "✖ Kuzatuvdan olish", "callback_data": format!("wt:off:{tin}") }])),
         ("off", _) => Some(json!([{ "text": "👁 Kuzatuvga olish", "callback_data": format!("wt:on:{tin}") }])),
+        // the button does not disappear: it says what is happening (a press explains it), for the person who asked and for everybody else
+        ("pending", _) => Some(json!([{ "text": "⏳ Admin tasdiqlashini kutmoqda", "callback_data": format!("wt:wait:{tin}") }])),
+        ("on", false) => Some(json!([{ "text": "👁 Kuzatuvda", "callback_data": format!("wt:info:{tin}") }])),
         _ => None,
     }
 }
@@ -373,7 +376,12 @@ async fn watch_reply(sh: &Arc<Shared>, chat: i64, me: &Access) {
 async fn watch_press(sh: &Arc<Shared>, me: &Access, chat: i64, data: &str) {
     let mut it = data.split(':');
     let (verb, tin) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
-    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) || !(verb == "on" || verb == "off") {
+    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) || !matches!(verb, "on" | "off" | "wait" | "info") {
+        return;
+    }
+    if verb == "wait" || verb == "info" {
+        let text = if verb == "wait" { "⏳ Soʻrov adminga yuborilgan: javobini kuting. Tasdiqlansa, sizga xabar beraman." } else { "Bu kompaniya Telegram orqali kuzatilmoqda. Uni faqat soʻragan odam yoki admin olib tashlay oladi." };
+        sh.outbox.send(chat, text, None).await;
         return;
     }
     let text = match crate::admin::watch_toggle(sh, tin, verb == "on", chat, me.is_admin()).await {

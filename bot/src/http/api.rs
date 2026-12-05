@@ -292,6 +292,37 @@ pub async fn admin_request(_a: AdminUser, sh: Sh, Json(body): Json<Value>) -> Ap
     Ok(Json(json!({ "ok": true, "requests": crate::admin::requests_json(&sh) })))
 }
 
+/// the watch requests waiting for the admin (the Mini App's inbox)
+pub async fn admin_watch_requests(_a: AdminUser, sh: Sh) -> Json<Value> {
+    Json(json!({ "ok": true, "requests": crate::admin::watch_requests_json(&sh) }))
+}
+
+/// `{ action: "approve" | "reject", tin }` on one request, or `{ action: "approve_all" }` on every one waiting; answers `{ requests, done, left }` (what was carried out, and what still waits: the app may be off)
+pub async fn admin_watch_request(_a: AdminUser, sh: Sh, Json(body): Json<Value>) -> AppResult<Json<Value>> {
+    use crate::admin::WatchDecision;
+    let action = body["action"].as_str().unwrap_or("");
+    let tins: Vec<String> = match action {
+        "approve" | "reject" => {
+            let t = body["tin"].as_str().unwrap_or("");
+            if t.len() != 9 || !t.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(AppError::BadRequest("STIR aynan 9 ta raqamdan iborat boʻlishi kerak".into()));
+            }
+            vec![t.to_string()]
+        }
+        "approve_all" => sh.link.lock().unwrap().pending.iter().map(|r| r.tin.clone()).collect(),
+        _ => return Err(AppError::BadRequest("Nomaʼlum amal".into())),
+    };
+    let (mut done, mut stayed) = (0usize, Vec::<String>::new());
+    for t in &tins {
+        match crate::admin::decide_watch(&sh, t, action != "reject").await {
+            WatchDecision::Approved { .. } | WatchDecision::Rejected { .. } => done += 1,
+            WatchDecision::AppOff { why, .. } => stayed.push(crate::format::plain(&why)),
+            WatchDecision::Gone => {}
+        }
+    }
+    Ok(Json(json!({ "ok": true, "done": done, "left": stayed.len(), "note": stayed.first(), "requests": crate::admin::watch_requests_json(&sh) })))
+}
+
 /// the person's notification inbox, the newest first (at most five): `{ notices: [{ id, at, kind, text, tin, read }], unread }`. Anyone the bot lets in has one; nothing is read from the outside.
 pub async fn notices(i: Identity, sh: Sh) -> AppResult<Json<Value>> {
     if !i.access.member() {

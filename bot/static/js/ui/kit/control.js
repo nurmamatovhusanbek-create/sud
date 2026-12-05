@@ -2,8 +2,8 @@
 import { h } from '../h.js'
 import { icon } from '../icons.js'
 
-export const Button = ({ label, onClick, variant, size, block }) =>
-  h('button', { type: 'button', class: ['btn', variant && `btn--${variant}`, size && `btn--${size}`, block && 'btn--block'].filter(Boolean).join(' '), on: { click: onClick } }, label)
+export const Button = ({ label, onClick, variant, size, block, disabled, class: extra }) =>
+  h('button', { type: 'button', disabled: disabled === true, class: ['btn', variant && `btn--${variant}`, size && `btn--${size}`, block && 'btn--block', extra].filter(Boolean).join(' '), on: { click: onClick } }, label)
 
 /** a square button with one icon (an `aria-label` names it for a screen reader) */
 export const IconButton = ({ name, label, onClick }) =>

@@ -618,7 +618,15 @@ pub async fn ask_watch(sh: &Arc<Shared>, tin: &str, who_id: i64, is_admin: bool)
         crate::link::Pending::Full => WatchAsk::Full,
         crate::link::Pending::New => {
             let text = format!("👁 <b>Kuzatuvga olish soʻrovi</b>\n{}\nSoʻragan: {}\n<i>Tasdiqlasangiz, ilova uni «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi (hech narsa oʻzi boshlanmaydi).</i>", company_line(tin, &name), who(&who_.1, who_id));
-            let keys = json!({ "inline_keyboard": [[{ "text": "✅ Tasdiqlash", "callback_data": format!("wa:y:{tin}") }, { "text": "✖ Rad etish", "callback_data": format!("wa:n:{tin}") }]] });
+            let waiting = sh.link.lock().unwrap().pending.len();
+            let mut rows = vec![json!([{ "text": "✅ Tasdiqlash", "callback_data": format!("wa:y:{tin}") }, { "text": "✖ Rad etish", "callback_data": format!("wa:n:{tin}") }])];
+            // with several waiting, the Mini App's inbox answers them all at once instead of one chat message each
+            if waiting > 1 {
+                if let Some(u) = app_url(sh, "admin") {
+                    rows.push(json!([{ "text": format!("📱 Hammasi Mini Appʼda ({waiting})"), "web_app": { "url": u } }]));
+                }
+            }
+            let keys = json!({ "inline_keyboard": rows });
             sh.outbox.send_html(sh.cfg.admin, &text, Some(keys)).await;
             sh.notify(sh.cfg.admin, "watch_request", &format!("Kuzatuvga olish soʻrovi: {} ({})", crate::link::plain_company(sh, tin, &name).await, crate::translit::to_latin(&who_.1)), tin);
             WatchAsk::Sent
@@ -667,45 +675,67 @@ pub async fn watch_toggle(sh: &Arc<Shared>, tin: &str, on: bool, uid: i64, admin
     })
 }
 
+/// what the admin's decision on a watch request came to
+pub enum WatchDecision {
+    /// nobody is waiting for that company any more (decided by someone else a moment ago)
+    Gone,
+    /// rejected: the people who asked were told
+    Rejected { line: String },
+    /// approved: the app was asked to put it on the list, and the people who asked were told
+    Approved { line: String },
+    /// approved, but the app could not be asked (it is off, the queue is full…): the request STAYS so the admin can approve again; `why` says what to do
+    AppOff { line: String, why: String },
+}
+
+/// The ONE place a watch request is decided, for the chat buttons and the Mini App's inbox alike: rejecting tells the people who asked; approving asks the app to put the company on its list
+/// (nothing is read by the app on its own) and tells them. The request leaves the waiting list only when the decision was carried out.
+pub async fn decide_watch(sh: &Arc<Shared>, tin: &str, approve: bool) -> WatchDecision {
+    let Some(req) = sh.link.lock().unwrap().pending.iter().find(|r| r.tin == tin).cloned() else { return WatchDecision::Gone };
+    let line = company_line(tin, &req.name);
+    let label = crate::link::plain_company(sh, tin, &req.name).await;
+    if !approve {
+        sh.link.lock().unwrap().take_pending(tin);
+        for (id, _) in &req.by {
+            sh.notify(*id, "watch_rejected", &format!("{label} kuzatuvga olish soʻrovingiz rad etildi"), tin);
+            sh.outbox.send_html(*id, &format!("⚠️ {line} kuzatuvga olish soʻrovingiz rad etildi."), None).await;
+        }
+        return WatchDecision::Rejected { line };
+    }
+    use crate::link::Queued;
+    match sh.queue_watch(tin, true, req.by.clone(), req.name.clone()) {
+        Queued::New | Queued::Joined | Queued::Recent(_) => {
+            sh.link.lock().unwrap().take_pending(tin);
+            for (id, _) in &req.by {
+                sh.notify(*id, "watch_approved", &format!("{label} kuzatuvga olish soʻrovingiz tasdiqlandi"), tin);
+                sh.outbox.send_html(*id, &format!("✅ {line} kuzatuvga olish soʻrovingiz tasdiqlandi: ilova uni qoʻshmoqda."), None).await;
+            }
+            WatchDecision::Approved { line }
+        }
+        other => WatchDecision::AppOff { line, why: crate::chat::queued_text(other, "Soʻrov", "yuborilgan") },
+    }
+}
+
 /// The admin's button under a watch request (`data` is what follows «wa:»): `y:<STIR>` approves (the app is asked), `n:<STIR>` rejects (the people who asked are told).
 pub async fn watch_press(sh: &Arc<Shared>, chat: i64, data: &str) {
     let mut it = data.split(':');
     let (verb, tin) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
-    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) {
+    if tin.len() != 9 || !tin.bytes().all(|b| b.is_ascii_digit()) || !(verb == "y" || verb == "n") {
         return;
     }
-    let Some(req) = sh.link.lock().unwrap().pending.iter().find(|r| r.tin == tin).cloned() else {
-        sh.outbox.send_html(chat, &format!("Bu soʻrov allaqachon hal qilingan: {}", company_line(tin, "")), None).await;
-        return;
+    let text = match decide_watch(sh, tin, verb == "y").await {
+        WatchDecision::Gone => format!("Bu soʻrov allaqachon hal qilingan: {}", company_line(tin, "")),
+        WatchDecision::Rejected { line } => format!("✖ Rad etildi: {line}"),
+        WatchDecision::Approved { line } => format!("✅ Tasdiqlandi: {line}\nIlovaga yuborildi: u kompaniyani «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi va sizga xabar beraman."),
+        // the request stays: the admin can press again when the app is on
+        WatchDecision::AppOff { line, why } => format!("{line}\n{why}\nSoʻrov kutishda qoldi: ilova ulanganda yana «Tasdiqlash» ni bosing."),
     };
-    let line = company_line(tin, &req.name);
-    match verb {
-        "n" => {
-            sh.link.lock().unwrap().take_pending(tin);
-            sh.outbox.send_html(chat, &format!("✖ Rad etildi: {line}"), None).await;
-            let label = crate::link::plain_company(sh, tin, &req.name).await;
-            for (id, _) in &req.by {
-                sh.notify(*id, "watch_rejected", &format!("{label} kuzatuvga olish soʻrovingiz rad etildi"), tin);
-                sh.outbox.send_html(*id, &format!("⚠️ {line} kuzatuvga olish soʻrovingiz rad etildi."), None).await;
-            }
-        }
-        "y" => {
-            use crate::link::Queued;
-            let asked = sh.queue_watch(tin, true, req.by.clone(), req.name.clone());
-            match asked {
-                Queued::New | Queued::Joined | Queued::Recent(_) => {
-                    sh.link.lock().unwrap().take_pending(tin);
-                    sh.outbox.send_html(chat, &format!("✅ Tasdiqlandi: {line}\nIlovaga yuborildi: u kompaniyani «Telegram orqali kuzatilayotgan» boʻlimiga qoʻshadi va sizga xabar beraman."), None).await;
-                    let label = crate::link::plain_company(sh, tin, &req.name).await;
-                    for (id, _) in &req.by {
-                        sh.notify(*id, "watch_approved", &format!("{label} kuzatuvga olish soʻrovingiz tasdiqlandi"), tin);
-                        sh.outbox.send_html(*id, &format!("✅ {line} kuzatuvga olish soʻrovingiz tasdiqlandi: ilova uni qoʻshmoqda."), None).await;
-                    }
-                }
-                // the request stays: the admin can press again when the app is on
-                other => sh.outbox.send_html(chat, &format!("{line}\n{}\nSoʻrov kutishda qoldi: ilova ulanganda yana «Tasdiqlash» ni bosing.", crate::chat::queued_text(other, "Soʻrov", "yuborilgan")), None).await,
-            }
-        }
-        _ => {}
-    }
+    sh.outbox.send_html(chat, &text, None).await;
+}
+
+/// the watch requests waiting for the admin, oldest first, for the Mini App's inbox: `[{ tin, name, by: [{ id, name }], at }]`
+pub fn watch_requests_json(sh: &Arc<Shared>) -> Vec<Value> {
+    let l = sh.link.lock().unwrap();
+    let mut v: Vec<&crate::link::WatchRequest> = l.pending.iter().collect();
+    v.sort_by_key(|r| r.at);
+    v.into_iter().map(|r| json!({ "tin": r.tin, "name": crate::translit::to_latin(&r.name), "at": r.at, "by": r.by.iter().map(|(id, n)| json!({ "id": id, "name": n })).collect::<Vec<_>>() })).collect()
 }

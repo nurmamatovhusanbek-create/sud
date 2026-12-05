@@ -36,8 +36,10 @@ function row(n) {
     n.tin ? h('span', { class: 'row__chev' }, icon('chevron', 18)) : null,
   ]
   const attrs = { class: `row notice${n.read ? '' : ' notice--unread'}`, 'data-id': String(n.id) }
+  // a request waiting for the admin opens the admin's inbox (where he answers all of them); anything else about a company opens the company
+  const open = n.kind === 'watch_request' ? () => go({ name: 'admin' }) : () => go({ name: 'company', key: n.tin })
   return n.tin
-    ? h('button', { type: 'button', ...attrs, on: { click: () => go({ name: 'company', key: n.tin }) } }, ...body)
+    ? h('button', { type: 'button', ...attrs, on: { click: open } }, ...body)
     : h('div', attrs, ...body)
 }
 

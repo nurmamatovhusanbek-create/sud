@@ -2072,6 +2072,56 @@ mod access_control {
     }
 
     #[tokio::test]
+    async fn the_admins_inbox_lists_the_watch_requests_and_decides_one_or_all_and_the_button_never_disappears() {
+        let (sh, _b) = bot_with_admin().await;
+        let (who, adm) = (signed(4242), signed(ADMIN));
+        let (t1, t2) = (TIN, crate::testkit::OTHER_TIN);
+        // two requests from one person: the admin gets a chat message each (the second one points to the inbox) and a notice
+        post_json(&sh, "/api/watch", json!({ "tin": t1, "on": true }), &who).await;
+        post_json(&sh, "/api/watch", json!({ "tin": t2, "on": true }), &who).await;
+        let msgs = to(&sh, ADMIN);
+        assert!(!keys_of(&msgs[msgs.len() - 2]).contains("web_app") && keys_of(msgs.last().unwrap()).contains("web_app") && keys_of(msgs.last().unwrap()).contains("Hammasi Mini App"), "{msgs:?}");
+        // the inbox: the admin only
+        let (st, l) = get(&sh, "/api/admin/watch-requests", Some(&adm)).await;
+        assert_eq!((st, l["requests"].as_array().map(Vec::len)), (StatusCode::OK, Some(2)), "{l}");
+        assert_eq!(l["requests"][0]["tin"], t1, "oldest first");
+        assert_eq!(l["requests"][0]["by"][0]["id"], 4242);
+        assert_eq!(get(&sh, "/api/admin/watch-requests", Some(&who)).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&sh, "/api/admin/watch-request", json!({ "action": "approve_all" }), &who).await.0, StatusCode::FORBIDDEN);
+        // the button does not disappear: for the person who asked AND for anybody else the state is «pending», and the chat card shows the waiting button
+        for who_ in [&who, &adm] {
+            assert_eq!(get(&sh, &format!("/api/overview?tin={t1}"), Some(who_)).await.1["watch"], json!({ "state": "pending", "canRemove": false }));
+        }
+        for id in [4242i64, ADMIN] {
+            handle_update(sh.clone(), message(id, &format!("/company {t1}"))).await;
+            assert!(keys_of(&to(&sh, id).into_iter().last().unwrap()).contains(&format!("wt:wait:{t1}")), "{:?}", to(&sh, id).last());
+        }
+        handle_update(sh.clone(), press(4242, &format!("wt:wait:{t1}"))).await;
+        assert!(to(&sh, 4242).into_iter().last().unwrap().text.contains("admin"), "pressing it explains");
+        // approving while the app is off: nothing is lost, the requests STAY and the answer says why
+        let (_, r) = post_json(&sh, "/api/admin/watch-request", json!({ "action": "approve_all" }), &adm).await;
+        assert_eq!((r["done"].as_u64(), r["left"].as_u64()), (Some(0), Some(2)), "{r}");
+        assert_eq!(r["requests"].as_array().unwrap().len(), 2);
+        // the app is on: one is approved, the other rejected; each person is told (a notice and a chat message)
+        sh.link.lock().unwrap().pull(crate::state::now());
+        let (_, r) = post_json(&sh, "/api/admin/watch-request", json!({ "action": "approve", "tin": t1 }), &adm).await;
+        assert_eq!((r["done"].as_u64(), r["left"].as_u64()), (Some(1), Some(0)), "{r}");
+        let (_, r) = post_json(&sh, "/api/admin/watch-request", json!({ "action": "reject", "tin": t2 }), &adm).await;
+        assert_eq!((r["done"].as_u64(), r["requests"].as_array().map(Vec::len)), (Some(1), Some(0)), "{r}");
+        let kinds: Vec<String> = get(&sh, "/api/notices", Some(&who)).await.1["notices"].as_array().unwrap().iter().map(|n| n["kind"].as_str().unwrap().to_string()).collect();
+        assert!(kinds.contains(&"watch_approved".to_string()) && kinds.contains(&"watch_rejected".to_string()), "{kinds:?}");
+        // a decision already taken, bad input
+        let (_, again) = post_json(&sh, "/api/admin/watch-request", json!({ "action": "approve", "tin": t1 }), &adm).await;
+        assert_eq!(again["done"], 0);
+        assert_eq!(post_json(&sh, "/api/admin/watch-request", json!({ "action": "approve", "tin": "12" }), &adm).await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&sh, "/api/admin/watch-request", json!({ "action": "explode" }), &adm).await.0, StatusCode::BAD_REQUEST);
+        // someone else's company on the list: a «Kuzatuvda» info button, not nothing
+        sh.link.lock().unwrap().telegram.insert(t1.to_string(), vec![ADMIN]);
+        handle_update(sh.clone(), message(4242, &format!("/company {t1}"))).await;
+        assert!(keys_of(&to(&sh, 4242).into_iter().last().unwrap()).contains(&format!("wt:info:{t1}")));
+    }
+
+    #[tokio::test]
     async fn a_rejection_and_a_failure_reach_the_asker_and_only_five_notices_are_kept() {
         let (sh, _b) = bot_with_admin().await;
         let who = signed(4242);
@@ -2143,7 +2193,8 @@ mod access_control {
         handle_update(sh.clone(), press(4242, &format!("wt:on:{TIN}"))).await;
         assert!(to(&sh, 4242).into_iter().last().unwrap().text.contains("adminga yuborildi"));
         handle_update(sh.clone(), message(4242, &format!("/company {TIN}"))).await;
-        assert!(!keys_of(&to(&sh, 4242).into_iter().last().unwrap()).contains("wt:"), "waiting for the admin: no button");
+        let waiting = keys_of(&to(&sh, 4242).into_iter().last().unwrap());
+        assert!(waiting.contains(&format!("wt:wait:{TIN}")) && !waiting.contains("wt:on:") && !waiting.contains("wt:off:"), "waiting for the admin: a grey «waiting» button, nothing pressable: {waiting}");
         // bad data is ignored
         let before = sh.outbox.captured().len();
         handle_update(sh.clone(), press(ADMIN, "wt:on:12")).await;

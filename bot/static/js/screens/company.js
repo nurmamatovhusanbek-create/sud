@@ -1,6 +1,6 @@
 import { h } from '../ui/h.js'
 import { can } from '../core/me.js'
-import { Bars, Card, Columns, Empty, ErrorBox, Field, Hero, Kv, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
+import { Bars, Button, Card, Columns, Empty, ErrorBox, Field, Hero, Kv, Pager, Row, Select, Skeletons, Stats, Tabs } from '../ui/components.js'
 import { billWord } from '../ui/status.js'
 import { api } from '../core/api.js'
 import { go, remember } from '../core/router.js'
@@ -109,10 +109,20 @@ function overviewPane(o, years) {
 /** the watch control under the company header: «Kuzatuvga olish» (asks the admin), the wait for his answer, or «Kuzatuvdan olish» for who may */
 function watchControl(tin, watch, signal) {
   const state = watch?.state || 'off'
-  if (state === 'pending') return h('p', { class: 'muted small hint', role: 'status' }, 'Kuzatuvga olish soʻrovi adminga yuborilgan: tasdiqlashini kuting.')
-  if (state === 'on' && !watch.canRemove) return h('p', { class: 'muted small hint' }, 'Bu kompaniya Telegram orqali kuzatilmoqda. Uni faqat soʻragan odam yoki admin olib tashlay oladi.')
+  // the button never disappears: while the admin has not answered it is a grey, pressed-in «waiting» button for the person who asked and for everybody else; a company somebody else put on the list says so
+  const waiting = (label, note) => h('div', { class: 'stack' }, Button({ label, block: true, variant: 'tonal', disabled: true, class: 'btn--wait' }), h('p', { class: 'muted small hint', role: 'status' }, note))
+  if (state === 'pending') return waiting('Admin tasdiqlashini kutmoqda', 'Soʻrov adminga yuborilgan. Tasdiqlansa, sizga bildirishnoma keladi.')
+  if (state === 'on' && !watch.canRemove) return waiting('Kuzatuvda', 'Bu kompaniya Telegram orqali kuzatilmoqda. Uni faqat soʻragan odam yoki admin olib tashlay oladi.')
   const on = state === 'on'
-  return Action({ label: on ? 'Kuzatuvdan olish' : 'Kuzatuvga olish', busy: 'Soʻralmoqda…', variant: on ? 'tonal' : 'primary', run: async () => { const r = await api.watch(tin, !on, { signal }); return { message: r.message, again: ['full', 'too_many', 'not_linked', 'not_watched'].includes(r.status) } } })
+  const host = h('div', {})
+  const draw = () => host.replaceChildren(Action({ label: on ? 'Kuzatuvdan olish' : 'Kuzatuvga olish', busy: 'Soʻralmoqda…', variant: on ? 'tonal' : 'primary', run: async () => {
+    const r = await api.watch(tin, !on, { signal })
+    // sent to the admin: the button turns into the grey waiting one at once (it must not vanish, and must not be pressed again)
+    if (r.status === 'pending') { host.replaceChildren(waiting('Admin tasdiqlashini kutmoqda', r.message)); return { message: r.message, keep: true } }
+    return { message: r.message, again: ['full', 'too_many', 'not_linked', 'not_watched'].includes(r.status) }
+  } }))
+  draw()
+  return host
 }
 
 /** what the app has sent for a company on the Telegram list: the bot scrapes NOTHING, so everything comes from the app's backup; says so when there is none yet */

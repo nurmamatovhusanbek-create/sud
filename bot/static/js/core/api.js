@@ -84,6 +84,9 @@ export const api = {
   adminUsers: (o) => get('/api/admin/users', o),
   adminUser: (body, o) => post('/api/admin/user', body, o),
   adminRequest: (body, o) => post('/api/admin/request', body, o),
+  /** the «Kuzatuvga olish» requests waiting for the admin; one decision (`approve` / `reject` with a `tin`) or `approve_all` */
+  adminWatchRequests: (o) => get('/api/admin/watch-requests', o),
+  adminWatchRequest: (body, o) => post('/api/admin/watch-request', body, o),
   companies: (o) => get('/api/companies', o),
   /** the person's notification inbox (at most five, newest first): { notices: [{ id, at, kind, text, tin, read }], unread }; `readNotices(upto)` = the page showed them (two ticks) */
   notices: (o) => get('/api/notices', o),
