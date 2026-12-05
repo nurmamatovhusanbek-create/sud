@@ -245,21 +245,74 @@ struct Raw<'a> {
     court_type: Cow<'a, str>,
 }
 
+/// A PDF id as a key: the 128 bits of a UUID (16 bytes instead of a 36-character string and a map entry for it), or the text of a legacy id (`old-economic-123`)
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Uuid(u128),
+    Other(Rc<str>),
+}
+
+fn parse_key(s: &str) -> Key {
+    let b = s.as_bytes();
+    if b.len() == 36 && b.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() }) {
+        let mut v: u128 = 0;
+        for (i, c) in b.iter().enumerate() {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                continue;
+            }
+            v = (v << 4) | (*c as char).to_digit(16).unwrap() as u128;
+        }
+        return Key::Uuid(v);
+    }
+    Key::Other(Rc::from(s))
+}
+
+fn key_string(k: &Key) -> String {
+    match k {
+        Key::Uuid(v) => {
+            let h = format!("{:032x}", v);
+            format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+        }
+        Key::Other(s) => s.to_string(),
+    }
+}
+
+/// court, judge and category of an order are interned together (a few hundred combinations in a whole archive); `prefix` is `fold(court judge category)`
+struct Combo {
+    court: u32,
+    judge: u32,
+    category: u32,
+    prefix: Span,
+}
+
+/// the haystack holds `ql` although `prefix` alone does not: in `tail`, or across the space between them
+fn tail_has(prefix: &str, tail: &str, ql: &str) -> bool {
+    if tail.is_empty() {
+        return false;
+    }
+    if tail.contains(ql) {
+        return true;
+    }
+    !prefix.is_empty() && ql.match_indices(' ').any(|(i, _)| prefix.ends_with(&ql[..i]) && tail.starts_with(&ql[i + 1..]))
+}
+
+/// `fold(court judge category pdfName)` contains `ql`? The haystack is `prefix`, a space, `tail` (an empty part is left out, as `fold` collapses its space).
+pub fn hay_has(prefix: &str, tail: &str, ql: &str) -> bool {
+    prefix.contains(ql) || tail_has(prefix, tail, ql)
+}
+
 struct Row {
     shard: u16,
     seq: u32,
     id: Rc<str>,
     case: Span,
-    /// the file id as the court wrote it, when it is not already the lower-case key of `pid` (almost never)
-    pdf_raw: Option<Box<str>>,
     pdf_name: Span,
-    /// `fold(court judge category pdfName)`: what a word typed in the search box is looked for in
-    hay: Span,
+    /// `fold(pdfName)`: the same bytes as `pdf_name` when the name is already folded (usually)
+    tail: Span,
+    /// court, judge, category (interned together)
+    combo: u32,
     instance: u32,
     result: u32,
-    court: u32,
-    judge: u32,
-    category: u32,
     ctype: u32,
     pdf_size: f64,
     pid: u32,
@@ -308,8 +361,12 @@ pub struct Index {
     /// file names the court gave, from the download log
     names: Interner,
     text: Text,
-    pids: HashMap<Rc<str>, u32>,
-    pid_keys: Vec<Rc<str>>,
+    pids: HashMap<Key, u32>,
+    pid_keys: Vec<Key>,
+    combos: Vec<Combo>,
+    combo_ix: HashMap<(u32, u32, u32), u32>,
+    /// the file id as the court wrote it, for the few orders where it is not the lower case of the key: order id → text
+    raw_pdf: HashMap<Rc<str>, Box<str>>,
     pdfs: Vec<Pdf>,
     /// pid → the slot of the order (the LAST in list order) that carries this PDF id; NONE when there is none
     owner: Vec<u32>,
@@ -335,6 +392,9 @@ impl Default for Index {
             text: Text::default(),
             pids: HashMap::default(),
             pid_keys: Vec::new(),
+            combos: Vec::new(),
+            combo_ix: HashMap::default(),
+            raw_pdf: HashMap::default(),
             pdfs: Vec::new(),
             owner: Vec::new(),
             owner_dirty: false,
@@ -361,7 +421,7 @@ pub struct OrderOut<'a> {
     pub judge: &'a str,
     pub category: &'a str,
     #[serde(rename = "pdfId")]
-    pub pdf_id: &'a str,
+    pub pdf_id: Cow<'a, str>,
     #[serde(rename = "pdfName")]
     pub pdf_name: &'a str,
     #[serde(rename = "pdfSize")]
@@ -426,8 +486,8 @@ pub struct Query {
 }
 
 #[derive(Serialize)]
-pub struct FileOut<'a> {
-    pub id: &'a str,
+pub struct FileOut {
+    pub id: String,
     pub size: f64,
     #[serde(rename = "savedAt")]
     pub saved_at: f64,
@@ -436,7 +496,7 @@ pub struct FileOut<'a> {
 #[derive(Serialize)]
 pub struct HistOut<'a> {
     #[serde(rename = "pdfId")]
-    pub pdf_id: &'a str,
+    pub pdf_id: String,
     pub size: f64,
     #[serde(rename = "savedAt")]
     pub saved_at: f64,
@@ -518,17 +578,18 @@ fn js_str(s: &str) -> String {
 
 /// `orderLine` of lib/orders-buckets.ts: [id, case, instance, result, court, judge, category, file id (lower case), file name, size, court type, saved at (rounded)]
 fn order_line(ix: &Index, r: &Row, saved_at: f64) -> String {
-    let pdf = &ix.pid_keys[r.pid as usize];
+    let pdf = ix.key_text(r.pid);
+    let combo = &ix.combos[r.combo as usize];
     format!(
         "[{},{},{},{},{},{},{},{},{},{},{},{}]",
         js_str(&r.id),
         js_str(ix.text.get(r.case)),
         js_str(ix.strs.get(r.instance)),
         js_str(ix.strs.get(r.result)),
-        js_str(ix.strs.get(r.court)),
-        js_str(ix.strs.get(r.judge)),
-        js_str(ix.strs.get(r.category)),
-        js_str(pdf),
+        js_str(ix.strs.get(combo.court)),
+        js_str(ix.strs.get(combo.judge)),
+        js_str(ix.strs.get(combo.category)),
+        js_str(&pdf),
         js_str(ix.text.get(r.pdf_name)),
         js_number(r.pdf_size),
         js_str(ix.strs.get(r.ctype)),
@@ -546,16 +607,37 @@ impl Index {
     }
 
     fn pid_of(&mut self, lower_id: &str) -> u32 {
-        if let Some(&p) = self.pids.get(lower_id) {
+        let k = parse_key(lower_id);
+        if let Some(&p) = self.pids.get(&k) {
             return p;
         }
-        let rc: Rc<str> = Rc::from(lower_id);
         let p = self.pdfs.len() as u32;
-        self.pids.insert(rc.clone(), p);
-        self.pid_keys.push(rc);
+        self.pids.insert(k.clone(), p);
+        self.pid_keys.push(k);
         self.pdfs.push(Pdf::default());
         self.owner.push(NONE);
         p
+    }
+
+    /// the pid of this id (lower case) when there is one
+    fn find_pid(&self, id: &str) -> Option<u32> {
+        self.pids.get(&parse_key(id)).copied()
+    }
+
+    fn key_text(&self, pid: u32) -> String {
+        key_string(&self.pid_keys[pid as usize])
+    }
+
+    fn combo_of(&mut self, court: u32, judge: u32, category: u32) -> u32 {
+        if let Some(&c) = self.combo_ix.get(&(court, judge, category)) {
+            return c;
+        }
+        let prefix = fold(&[self.strs.get(court), self.strs.get(judge), self.strs.get(category)].join(" "));
+        let span = self.text.push(&prefix);
+        let c = self.combos.len() as u32;
+        self.combos.push(Combo { court, judge, category, prefix: span });
+        self.combo_ix.insert((court, judge, category), c);
+        c
     }
 
     fn order_key(&self, slot: u32) -> (u16, u32) {
@@ -594,11 +676,15 @@ impl Index {
         }
         let mut fresh = Text::default();
         fresh.buf.reserve(self.text.buf.len() - self.text.garbage);
+        for c in self.combos.iter_mut() {
+            c.prefix = fresh.push(self.text.get(c.prefix));
+        }
         for r in self.rows.iter_mut().flatten() {
-            let (c, n, h) = (self.text.get(r.case), self.text.get(r.pdf_name), self.text.get(r.hay));
+            let same = r.tail == r.pdf_name;
+            let (c, n, h) = (self.text.get(r.case), self.text.get(r.pdf_name), self.text.get(r.tail));
             r.case = fresh.push(c);
             r.pdf_name = fresh.push(n);
-            r.hay = fresh.push(h);
+            r.tail = if same { r.pdf_name } else { fresh.push(h) };
         }
         self.text = fresh;
     }
@@ -615,10 +701,12 @@ impl Index {
         let judge = self.strs.id(&raw.judge);
         let category = self.strs.id(&raw.category);
         let ctype = self.strs.id(&raw.court_type);
-        let hay = fold(&[&*raw.court, &*raw.judge, &*raw.category, &*raw.pdf_name].join(" "));
+        let combo = self.combo_of(court, judge, category);
+        let name_folded = fold(&raw.pdf_name);
         let key = raw.pdf_id.to_lowercase();
         let pid = if raw.pdf_id.is_empty() { NONE } else { self.pid_of(&key) };
-        let pdf_raw: Option<Box<str>> = if *raw.pdf_id != *key { Some((&*raw.pdf_id).into()) } else { None };
+        // the file id as written, kept only when it is not the canonical lower-case form of its key
+        let pdf_raw: Option<Box<str>> = if pid != NONE && *raw.pdf_id != *self.key_text(pid) { Some((&*raw.pdf_id).into()) } else { None };
         let id: Rc<str> = Rc::from(&*raw.id);
         if let Some(&slot) = self.by_id.get(&id) {
             // a re-crawled order: the new copy replaces the old in place (the position of the first copy stays); a copy from an earlier shard never replaces a later one
@@ -627,11 +715,19 @@ impl Index {
                 return true;
             }
             let (keep_shard, keep_seq, old_pid) = (old.shard, old.seq, old.pid);
-            self.text.garbage += (old.case.1 + old.pdf_name.1 + old.hay.1) as usize;
+            self.text.garbage += (old.case.1 + old.pdf_name.1 + if old.tail == old.pdf_name { 0 } else { old.tail.1 }) as usize;
             let case = self.text.push(&raw.case_number);
             let pdf_name = self.text.push(&raw.pdf_name);
-            let hay = self.text.push(&hay);
-            self.rows[slot as usize] = Some(Row { shard: keep_shard, seq: keep_seq, id, case, pdf_raw, pdf_name, hay, instance, result, court, judge, category, ctype, pdf_size: raw.pdf_size, pid });
+            let tail = if *name_folded == *raw.pdf_name { pdf_name } else { self.text.push(&name_folded) };
+            match pdf_raw {
+                Some(r) => {
+                    self.raw_pdf.insert(id.clone(), r);
+                }
+                None => {
+                    self.raw_pdf.remove(&*id);
+                }
+            }
+            self.rows[slot as usize] = Some(Row { shard: keep_shard, seq: keep_seq, id, case, pdf_name, tail, combo, instance, result, ctype, pdf_size: raw.pdf_size, pid });
             if old_pid != pid {
                 if old_pid != NONE && self.owner[old_pid as usize] == slot {
                     self.owner_dirty = true;
@@ -645,8 +741,8 @@ impl Index {
         let seq = self.next_seq();
         let case = self.text.push(&raw.case_number);
         let pdf_name = self.text.push(&raw.pdf_name);
-        let hay = self.text.push(&hay);
-        let row = Row { shard, seq, id: id.clone(), case, pdf_raw, pdf_name, hay, instance, result, court, judge, category, ctype, pdf_size: raw.pdf_size, pid };
+        let tail = if *name_folded == *raw.pdf_name { pdf_name } else { self.text.push(&name_folded) };
+        let row = Row { shard, seq, id: id.clone(), case, pdf_name, tail, combo, instance, result, ctype, pdf_size: raw.pdf_size, pid };
         let slot = if let Some(s) = self.free.pop() {
             self.rows[s as usize] = Some(row);
             s
@@ -654,6 +750,9 @@ impl Index {
             self.rows.push(Some(row));
             (self.rows.len() - 1) as u32
         };
+        if let Some(r) = pdf_raw {
+            self.raw_pdf.insert(id.clone(), r);
+        }
         self.by_id.insert(id, slot);
         self.shard_rows.entry(shard).or_default().push(slot);
         self.live += 1;
@@ -685,7 +784,8 @@ impl Index {
                 continue;
             }
             let r = self.rows[slot as usize].take().expect("live slot");
-            self.text.garbage += (r.case.1 + r.pdf_name.1 + r.hay.1) as usize;
+            self.text.garbage += (r.case.1 + r.pdf_name.1 + if r.tail == r.pdf_name { 0 } else { r.tail.1 }) as usize;
+            self.raw_pdf.remove(&*r.id);
             self.by_id.remove(&r.id);
             if r.pid != NONE && self.owner[r.pid as usize] == slot {
                 self.owner[r.pid as usize] = NONE;
@@ -739,13 +839,17 @@ impl Index {
             case_number: self.text.get(r.case),
             instance: self.strs.get(r.instance),
             result: self.strs.get(r.result),
-            court: self.strs.get(r.court),
-            judge: self.strs.get(r.judge),
-            category: self.strs.get(r.category),
-            pdf_id: match (&r.pdf_raw, r.pid) {
-                (Some(raw), _) => raw,
-                (None, NONE) => "",
-                (None, p) => &self.pid_keys[p as usize],
+            court: self.strs.get(self.combos[r.combo as usize].court),
+            judge: self.strs.get(self.combos[r.combo as usize].judge),
+            category: self.strs.get(self.combos[r.combo as usize].category),
+            pdf_id: if r.pid == NONE {
+                Cow::Borrowed("")
+            } else {
+                // the id as the court wrote it, when that is not the canonical lower-case form
+                match self.raw_pdf.get(&*r.id) {
+                    Some(raw) => Cow::Borrowed(&**raw),
+                    None => Cow::Owned(self.key_text(r.pid)),
+                }
             },
             pdf_name: self.text.get(r.pdf_name),
             pdf_size: r.pdf_size,
@@ -779,7 +883,7 @@ impl Index {
         if self.owner_dirty {
             self.rebuild_owner();
         }
-        let &pid = self.pids.get(pdf_lower)?;
+        let pid = self.find_pid(pdf_lower)?;
         let slot = self.owner[pid as usize];
         if slot == NONE {
             return None;
@@ -799,7 +903,7 @@ impl Index {
         if self.owner_dirty {
             self.rebuild_owner();
         }
-        let Some(&p) = self.pids.get(pdf_lower) else { return false };
+        let Some(p) = self.find_pid(pdf_lower) else { return false };
         let slot = self.owner[p as usize];
         slot != NONE && self.rows[slot as usize].as_ref().is_some_and(|r| !self.is_purged(r))
     }
@@ -821,16 +925,16 @@ impl Index {
 
     /// The folder was listed: `names` are the ids (lower case) of the PDFs in it. A saved file that is not in it is gone. Returns the ids to look at (`stat`): new ones, and `redo`.
     pub fn files_diff(&mut self, names: &[&str], redo: &HashSet<&str>) -> Vec<String> {
-        let present: HashSet<&str> = names.iter().copied().collect();
+        let present: HashSet<Key> = names.iter().map(|n| parse_key(n)).collect();
         for pid in 0..self.pdfs.len() {
-            if self.pdfs[pid].has(F_SAVED) && !present.contains(&*self.pid_keys[pid]) {
+            if self.pdfs[pid].has(F_SAVED) && !present.contains(&self.pid_keys[pid]) {
                 self.pdfs[pid].set(F_SAVED, false);
                 self.files -= 1;
             }
         }
         let mut need = Vec::new();
         for n in names {
-            let known = self.pids.get(*n).is_some_and(|&p| self.pdfs[p as usize].has(F_SAVED));
+            let known = self.find_pid(n).is_some_and(|p| self.pdfs[p as usize].has(F_SAVED));
             if !known || redo.contains(n) {
                 need.push((*n).to_string());
             }
@@ -849,7 +953,7 @@ impl Index {
     }
 
     pub fn file_del(&mut self, id_lower: &str) {
-        if let Some(&p) = self.pids.get(id_lower) {
+        if let Some(p) = self.find_pid(id_lower) {
             if self.pdfs[p as usize].has(F_SAVED) {
                 self.pdfs[p as usize].set(F_SAVED, false);
                 self.files -= 1;
@@ -865,7 +969,7 @@ impl Index {
                 continue;
             }
             if seen >= offset && out.len() < limit {
-                out.push(FileOut { id: &self.pid_keys[p], size: d.size as f64, saved_at: d.saved_at });
+                out.push(FileOut { id: self.key_text(p as u32), size: d.size as f64, saved_at: d.saved_at });
             }
             seen += 1;
         }
@@ -874,7 +978,7 @@ impl Index {
 
     /// files on disk the download log does not know
     pub fn files_unseen(&self) -> String {
-        let out: Vec<FileOut> = self.pdfs.iter().enumerate().filter(|(_, d)| d.has(F_SAVED) && !d.has(F_HIST)).map(|(p, d)| FileOut { id: &self.pid_keys[p], size: d.size as f64, saved_at: d.saved_at }).collect();
+        let out: Vec<FileOut> = self.pdfs.iter().enumerate().filter(|(_, d)| d.has(F_SAVED) && !d.has(F_HIST)).map(|(p, d)| FileOut { id: self.key_text(p as u32), size: d.size as f64, saved_at: d.saved_at }).collect();
         serde_json::to_string(&out).unwrap_or_else(|_| "[]".into())
     }
 
@@ -939,7 +1043,7 @@ impl Index {
                 continue;
             }
             if seen >= offset && out.len() < limit {
-                out.push(HistOut { pdf_id: &self.pid_keys[p], size: d.h_size as f64, saved_at: d.h_at, name: self.names.get(d.h_name), via: VIA[d.h_via as usize] });
+                out.push(HistOut { pdf_id: self.key_text(p as u32), size: d.h_size as f64, saved_at: d.h_at, name: self.names.get(d.h_name), via: VIA[d.h_via as usize] });
             }
             seen += 1;
         }
@@ -996,10 +1100,11 @@ impl Index {
     /// every order (not purged) whose file id is one of `ids` (lower case)
     pub fn by_pdfs(&mut self, ids: &HashSet<&str>) -> String {
         let slots = self.ordered();
+        let keys: HashSet<Key> = ids.iter().map(|i| parse_key(i)).collect();
         let mut out: Vec<OrderOut> = Vec::new();
         for slot in slots.iter() {
             let r = self.rows[*slot as usize].as_ref().expect("live");
-            if r.pid != NONE && !self.is_purged(r) && ids.contains(&*self.pid_keys[r.pid as usize]) {
+            if r.pid != NONE && !self.is_purged(r) && keys.contains(&self.pid_keys[r.pid as usize]) {
                 out.push(self.order_out(r));
             }
         }
@@ -1084,15 +1189,15 @@ impl Index {
 
     /// the file ids (lower case) that are on disk AND carried by an order of the list: the PDFs the backup holds, sorted
     pub fn linked_pdfs(&mut self) -> Vec<String> {
-        let mut v: Vec<&str> = Vec::new();
+        let mut v: Vec<String> = Vec::new();
         let mut seen: HashSet<u32> = HashSet::default();
         for r in self.rows.iter().flatten() {
             if r.pid != NONE && !self.is_purged(r) && self.pdfs[r.pid as usize].has(F_SAVED) && seen.insert(r.pid) {
-                v.push(&self.pid_keys[r.pid as usize]);
+                v.push(self.key_text(r.pid));
             }
         }
         v.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        v.into_iter().map(|s| s.to_string()).collect()
+        v
     }
 
     // ---- the Qarorlar page ----
@@ -1129,6 +1234,8 @@ impl Index {
         let mut matched: Vec<M> = Vec::new();
         let mut stored = 0usize;
         let text = &self.text;
+        // does a combination of court, judge and category (the long part of the haystack) hold the query? decided once per combination, not once per order
+        let mut combo_hit: Vec<u8> = vec![0; self.combos.len()];
         for (slot, r) in self.rows.iter().enumerate() {
             let Some(r) = r else { continue };
             if self.is_purged(r) {
@@ -1138,8 +1245,19 @@ impl Index {
             if ct.is_some_and(|c| r.ctype != c) || inst.is_some_and(|i| r.instance != i) {
                 continue;
             }
-            if !q.qn.is_empty() && !text.get(r.case).contains(q.qn.as_str()) && !(!q.ql.is_empty() && text.get(r.hay).contains(q.ql.as_str())) && !party.as_ref().is_some_and(|p| p.contains(text.get(r.case))) {
-                continue;
+            if !q.qn.is_empty() && !text.get(r.case).contains(q.qn.as_str()) {
+                let by_words = !q.ql.is_empty() && {
+                    let c = r.combo as usize;
+                    let prefix = text.get(self.combos[c].prefix);
+                    if combo_hit[c] == 0 {
+                        combo_hit[c] = if prefix.contains(q.ql.as_str()) { 1 } else { 2 };
+                    }
+                    // the combination holds the words: no need to look at the file name; otherwise the file name alone, or across the joining space
+                    combo_hit[c] == 1 || tail_has(prefix, text.get(r.tail), q.ql.as_str())
+                };
+                if !by_words && !party.as_ref().is_some_and(|p| p.contains(text.get(r.case))) {
+                    continue;
+                }
             }
             let (state, _size, at, hidden) = self.state_of(r);
             matched.push(M { slot: slot as u32, state, hidden, at, case: r.case, inst: r.instance, ord: (r.shard, r.seq) });
@@ -1179,11 +1297,16 @@ impl Index {
         let start = q.offset.min(total);
         let end = (start + q.limit.max(1)).min(total);
         // only the window is put in order when it is a small part of the matches (a deep page of a huge result sorts everything)
-        if end < total && end * 8 < total && end > 0 {
-            out.select_nth_unstable_by(end - 1, cmp);
-            out[..end].sort_unstable_by(cmp);
-        } else {
-            out.sort_unstable_by(cmp);
+        // (two selections, not a sort of everything: the items before the window are only separated out, then the window is put in order)
+        if start < end {
+            if start > 0 {
+                out.select_nth_unstable_by(start, cmp);
+            }
+            let window = &mut out[start..];
+            if end - start < window.len() {
+                window.select_nth_unstable_by(end - start - 1, cmp);
+            }
+            window[..end - start].sort_unstable_by(cmp);
         }
         let items: Vec<ItemOut> = out[start..end]
             .iter()

@@ -1,5 +1,9 @@
 import 'server-only'
 import zlib from 'node:zlib'
+import { promisify } from 'node:util'
+
+// compressing a bucket (up to tens of MB) on the event loop froze every download lane and every captcha for a second or more: the thread pool does it
+const gunzipAsync = promisify(zlib.gunzip) as (b: Buffer) => Promise<Buffer>
 import { bucketAad, bucketId, open, sha256, type ManifestV2 } from './backup-crypto'
 import { getDb } from './db'
 import { parseBucket } from './db-buckets'
@@ -41,7 +45,7 @@ export async function syncIndex(token: string, m: ManifestV2, key: Buffer): Prom
         return { ok: false, error: 'Indeks boʻlagini ochib boʻlmadi' }
       }
     }
-    const text = zlib.gunzipSync(Buffer.concat(gz))
+    const text = await gunzipAsync(Buffer.concat(gz))
     if (bucketId(key, text) !== b.id) return { ok: false, error: 'Indeks mazmuni id ga mos kelmadi' }
     const rows = text.toString('utf8').split('\n').filter(Boolean)
     db.transaction(() => {

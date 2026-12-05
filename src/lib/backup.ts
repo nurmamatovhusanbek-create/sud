@@ -4,6 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { promisify } from 'node:util'
+
+// compressing a bucket (up to tens of MB) on the event loop froze every download lane and every captcha for a second or more: the thread pool does it
+const gzipAsync = promisify(zlib.gzip) as (b: Buffer, o?: zlib.ZlibOptions) => Promise<Buffer>
+const gunzipAsync = promisify(zlib.gunzip) as (b: Buffer) => Promise<Buffer>
 import { pipeline } from 'node:stream/promises'
 import {
   CHUNK_PLAIN, MIN_PASSPHRASE, bucketAad, bucketId, chunkAad, chunkPlain, deriveKey, newSalt, open, openManifest, openManifestWithKey, seal, sealManifest, sha256,
@@ -216,7 +221,7 @@ async function downloadBucket(token: string, key: Buffer, b: BucketRef): Promise
       return null
     }
   }
-  const text = zlib.gunzipSync(Buffer.concat(gz))
+  const text = await gunzipAsync(Buffer.concat(gz))
   return bucketId(key, text) === b.id ? text : null
 }
 
@@ -413,7 +418,7 @@ async function runBackup(passphrase: string, token: string, chat: string, donor?
     /** gzip, seal and send one bucket's text in pieces; its reference, or null (the reason is in `putFailed`) */
     const put = async (name: string, text: Buffer, rows: number): Promise<BucketRef | null> => {
       const bid = bucketId(key, text)
-      const gz = zlib.gzipSync(text, { level: 6 })
+      const gz = await gzipAsync(text, { level: 6 })
       const size = chunkPlain()
       const count = Math.max(1, Math.ceil(gz.length / size))
       const parts: PartRef[] = []
@@ -610,7 +615,7 @@ async function runRestore(passphrase: string, token: string, chat: string): Prom
           return failRestore(dest, target, `${n + 1}/${total}-boʻlakni ochib boʻlmadi`)
         }
       }
-      const text = zlib.gunzipSync(Buffer.concat(gzParts))
+      const text = await gunzipAsync(Buffer.concat(gzParts))
       if (bucketId(key, text) !== b.id) return failRestore(dest, target, `${n + 1}/${total}-boʻlak mazmuni id ga mos kelmadi`)
       importBucket(b.name, text, target)
       plainBytes += text.length
@@ -879,7 +884,7 @@ async function runLoad(passphrase: string, token: string, chat: string, tins: st
         return fail(`${n + 1}/${total}-boʻlakni ochib boʻlmadi`)
       }
     }
-    const text = zlib.gunzipSync(Buffer.concat(gzParts))
+    const text = await gunzipAsync(Buffer.concat(gzParts))
     if (bucketId(key, text) !== b.id) return fail(`${n + 1}/${total}-boʻlak mazmuni id ga mos kelmadi`)
     // the database's own copy of this company is NEWER than the backup: its bills are only added to
     const live = p.tin ? (readCompany(p.tin)?.refreshedAt ?? 0) : 0

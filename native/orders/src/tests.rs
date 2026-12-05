@@ -270,3 +270,36 @@ fn the_cases_of_the_orders_the_orders_of_some_files_and_the_files_that_belong_to
     assert!(ix.by_id("zz").is_none());
     assert_eq!(ix.stats().file_bytes, 10.0);
 }
+
+#[test]
+fn the_split_haystack_finds_what_the_whole_one_would() {
+    use crate::fold::fold;
+    use crate::index::hay_has;
+    let words = ["toshkent", "shahar", "sudi", "judge", "a", "b", "qaror", "12", "o'zbek"];
+    let seed = std::cell::Cell::new(99u32);
+    let next = |n: usize| {
+        seed.set(seed.get().wrapping_mul(1664525).wrapping_add(1013904223));
+        (seed.get() >> 8) as usize % n
+    };
+    let phrase = |max: usize| (0..next(max + 1)).map(|_| words[next(words.len())]).collect::<Vec<_>>().join(" ");
+    for _ in 0..5000 {
+        let (p, t) = (phrase(4), phrase(3));
+        let whole = fold(&format!("{p} {t}"));
+        // every query a person could type: a run of the whole haystack, cut anywhere
+        let chars: Vec<char> = whole.chars().collect();
+        for _ in 0..6 {
+            if chars.is_empty() {
+                break;
+            }
+            let a = next(chars.len());
+            let b = a + 1 + next(chars.len() - a);
+            let ql = fold(&chars[a..b].iter().collect::<String>());
+            if ql.is_empty() {
+                continue;
+            }
+            assert_eq!(hay_has(&fold(&p), &fold(&t), &ql), whole.contains(&ql), "p={p:?} t={t:?} q={ql:?}");
+        }
+        // and one that is not there
+        assert_eq!(hay_has(&fold(&p), &fold(&t), "zzz q"), whole.contains("zzz q"));
+    }
+}
