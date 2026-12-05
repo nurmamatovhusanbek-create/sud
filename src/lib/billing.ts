@@ -44,7 +44,7 @@ import { callVision } from './vlm-client'
 import { createVlmPool, VlmPoolError } from './vlm-pool'
 import { CAPTCHA_PROMPT, readCaptchaReply, type CaptchaReading } from '@/core/captcha'
 import { mayAnswer as readerMayAnswer, mayAnswerWithoutModel, readerAvailable, readerRestUntil, readLocal, recordLive, recordShadow } from './captcha-reader'
-import { READER_MISSED } from '@/core/captcha-notes'
+import { challengeExpired, READER_MISSED } from '@/core/captcha-notes'
 import { readerFirstTries } from './captcha-policy'
 import { countAnalyze, routeKey, count as countCaptcha, forget as forgetPicture, noteHit as noteMemoryHit, pictureKey, recall as recallPicture, remember as rememberPicture } from './captcha-memory'
 
@@ -446,6 +446,7 @@ export async function getCaptchaToken(
 
     console.log(`[captcha] analyze result: score=${analyze.score}, challengeRequired=${analyze.challengeRequired}, hasToken=${!!analyze.token}, hasChallenge=${!!analyze.challenge}`)
 
+    const pictureAt = Date.now()
     countAnalyze(routeKey(worker), !analyze.challengeRequired && !!analyze.token)
     if (!analyze.challengeRequired && analyze.token) {
       console.log('[captcha] got token directly (score high enough) — no VLM needed')
@@ -497,6 +498,14 @@ export async function getCaptchaToken(
         }
         if (modelDown && via === 'local') readerOnly = true
         const answer = reading.answer
+        // a model that was slow (timeouts, a queue) may answer after the site's challenge has expired: sending it only gets «Challenge has expired» (counted as a refusal) and burns the picture.
+        // Judged by the time THIS computer waited (more than 10 s) AND the site's own expiry, so a clock that is a little off never throws a good answer away.
+        if (via === 'model' && challengeExpired(analyze.challenge.expiresAt, pictureAt, Date.now())) {
+          why = 'model javobi kechikdi: captcha muddati tugagan, yangi rasm olinadi'
+          console.error(`[captcha] the model answered after ${Math.round((Date.now() - pictureAt) / 1000)} s: the challenge has expired → a new picture`)
+          await new Promise((r) => setTimeout(r, 300))
+          continue
+        }
         const solveStart = Date.now()
         const result = await fetchJsonWithRetry<{
           success: boolean

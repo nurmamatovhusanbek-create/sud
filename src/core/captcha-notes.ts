@@ -16,3 +16,12 @@ export const clampReaderTries = (n: unknown): number => {
   const v = typeof n === 'number' ? n : Number(n)
   return Number.isFinite(v) ? Math.min(READER_FIRST_MAX, Math.max(0, Math.round(v))) : READER_FIRST_DEFAULT
 }
+
+/**
+ * Did the model answer too late for the site's challenge? True only when the challenge's own expiry has passed AND this computer waited more than `waitedMs` since it got the
+ * picture, so a clock that is a little off never throws a good answer away.
+ */
+export const challengeExpired = (expiresAt: string | undefined, pictureAt: number, now: number, waitedMs = 10_000): boolean => {
+  const at = Date.parse(expiresAt ?? '')
+  return Number.isFinite(at) && now > at && now - pictureAt > waitedMs
+}

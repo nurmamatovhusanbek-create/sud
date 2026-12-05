@@ -26,6 +26,8 @@ export const HOURLY_CAP = 20 // refused local answers per hour
 /** … for a reader that has proven itself (at least 80 % of its comparisons or live answers right): the owner's log showed ≈ 92 % accepted, and 20 refusals an hour was reached after ~250 orders, which made a download wait for the model's quota (up to a day) although the reader could go on */
 export const HOURLY_CAP_PROVEN = 80
 export const PROVEN_SHARE = 0.8
+/** … and a proven reader may be refused up to this share of its answers of the last hour (≈ 8 % are refused in the field): with several download lanes a fixed count was reached in an hour and every lane fell back to the model's quota */
+export const PROVEN_REFUSAL_SHARE = 0.2
 export const STREAK = 5 // refusals in a row that pause it
 export const PAUSE_MS = 30 * 60 * 1000
 const HOUR = 60 * 60 * 1000
@@ -40,16 +42,18 @@ interface State {
   refused: number[] // timestamps of refused live answers (the last hour matters)
   streak: number // refusals in a row
   pausedUntil: number
+  /** live answers per minute over the last hour: `m` = minute, `n` = answers, the refused ones are in `refused` */
+  mins: { m: number; n: number }[]
 }
 
-const fresh = (): State => ({ shadow: [], live: [], liveOn: false, refused: [], streak: 0, pausedUntil: 0 })
+const fresh = (): State => ({ shadow: [], live: [], liveOn: false, refused: [], streak: 0, pausedUntil: 0, mins: [] })
 
 function readState(): State {
   try {
     const r = getDb().prepare('SELECT v FROM meta WHERE k = ?').get(META) as { v: string } | undefined
     const j = r ? (JSON.parse(String(r.v)) as Partial<State>) : {}
     const nums = (x: unknown): number[] => (Array.isArray(x) ? x.filter((n) => typeof n === 'number') : [])
-    return { shadow: nums(j.shadow), live: nums(j.live), liveOn: !!j.liveOn, refused: nums(j.refused), streak: Number(j.streak) || 0, pausedUntil: Number(j.pausedUntil) || 0 }
+    return { shadow: nums(j.shadow), live: nums(j.live), liveOn: !!j.liveOn, refused: nums(j.refused), streak: Number(j.streak) || 0, pausedUntil: Number(j.pausedUntil) || 0, mins: Array.isArray(j.mins) ? j.mins.filter((x) => x && typeof x.m === 'number' && typeof x.n === 'number') : [] }
   } catch {
     return fresh()
   }
@@ -67,7 +71,8 @@ const rate = (xs: number[]): number => (xs.length ? xs.reduce((a, b) => a + b, 0
 const recent = (s: State, now: number): number[] => s.refused.filter((t) => now - t < HOUR)
 /** how many refused answers an hour this reader may cause: the proven ones are allowed more */
 const proven = (s: State): boolean => (s.live.length >= LIVE_MIN && rate(s.live) >= PROVEN_SHARE) || (s.shadow.length >= MIN_SHADOW && rate(s.shadow) >= PROVEN_SHARE)
-const capFor = (s: State): number => (proven(s) ? HOURLY_CAP_PROVEN : HOURLY_CAP)
+const answersLastHour = (s: State, now: number): number => s.mins.filter((x) => now - x.m * 60_000 < HOUR).reduce((a, x) => a + x.n, 0)
+const capFor = (s: State, now: number): number => (proven(s) ? Math.max(HOURLY_CAP_PROVEN, Math.ceil(answersLastHour(s, now) * PROVEN_REFUSAL_SHARE)) : HOURLY_CAP)
 
 /** can the reader run at all on this computer (the model file and its runtime loaded)? */
 export const readerAvailable = async (): Promise<boolean> => !!(await ocrEngine())
@@ -78,7 +83,7 @@ export const readLocal = (pngBase64: string): Promise<OcrReading | null> => ocrP
 /** may the reader send its own answer now */
 export function mayAnswer(now = Date.now()): boolean {
   const s = readState()
-  return s.liveOn && now >= s.pausedUntil && recent(s, now).length < capFor(s)
+  return s.liveOn && now >= s.pausedUntil && recent(s, now).length < capFor(s, now)
 }
 
 /**
@@ -88,7 +93,7 @@ export function mayAnswer(now = Date.now()): boolean {
  */
 export function mayAnswerWithoutModel(now = Date.now()): boolean {
   const s = readState()
-  return now >= s.pausedUntil && recent(s, now).length < capFor(s)
+  return now >= s.pausedUntil && recent(s, now).length < capFor(s, now)
 }
 
 /**
@@ -98,7 +103,7 @@ export function mayAnswerWithoutModel(now = Date.now()): boolean {
 export function readerRestUntil(now = Date.now()): number {
   const s = readState()
   const r = recent(s, now).sort((a, b) => a - b)
-  const cap = capFor(s)
+  const cap = capFor(s, now)
   const capAt = r.length >= cap ? r[r.length - cap]! + HOUR : 0
   const at = Math.max(s.pausedUntil, capAt)
   return at > now ? at : 0
@@ -121,6 +126,11 @@ export function recordShadow(correct: boolean): void {
 export function recordLive(accepted: boolean, now = Date.now()): void {
   const s = readState()
   s.live = [...s.live, accepted ? 1 : 0].slice(-LIVE_WINDOW)
+  const minute = Math.floor(now / 60_000)
+  const last = s.mins[s.mins.length - 1]
+  if (last && last.m === minute) last.n++
+  else s.mins.push({ m: minute, n: 1 })
+  s.mins = s.mins.filter((x) => now - x.m * 60_000 < HOUR)
   if (accepted) {
     s.streak = 0
   } else {
@@ -159,7 +169,8 @@ export async function readerStatus(now = Date.now()): Promise<ReaderStatus> {
   const engine = await ocrEngine()
   const s = readState()
   const refusedLastHour = recent(s, now).length
-  const paused = now < s.pausedUntil || refusedLastHour >= HOURLY_CAP
+  const cap = capFor(s, now)
+  const paused = now < s.pausedUntil || refusedLastHour >= cap
   const mode: ReaderStatus['mode'] = !engine ? 'unavailable' : !s.liveOn ? 'shadow' : paused ? 'paused' : 'live'
   const need: string[] = []
   if (engine && !s.liveOn) {
@@ -174,7 +185,7 @@ export async function readerStatus(now = Date.now()): Promise<ReaderStatus> {
     liveAnswers: s.live.length,
     liveAccuracy: Math.round(rate(s.live) * 100),
     refusedLastHour,
-    hourlyCap: HOURLY_CAP,
+    hourlyCap: cap,
     need,
   }
 }

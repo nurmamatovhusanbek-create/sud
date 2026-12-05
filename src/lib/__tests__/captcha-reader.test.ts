@@ -91,16 +91,32 @@ describe('the gate', () => {
     }
     expect(reader.mayAnswerWithoutModel(t0 + 1000)).toBe(true) // past the plain cap of 20, under the proven one
     expect(reader.readerRestUntil(t0 + 1000)).toBe(0)
+    // refusals up to the proven cap, with answers few enough that the cap is still the plain 80 (refused: 25 + 55 = 80; answered: ≈ 400)
+    reader.resetReaderForTests()
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
     for (let i = 0; i < reader.HOURLY_CAP_PROVEN; i++) {
-      reader.recordLive(false, t0 + 100 + i)
-      for (let k = 0; k < 9; k++) reader.recordLive(true, t0 + 100 + i)
+      reader.recordLive(false, t0 + i)
+      for (let k = 0; k < 3; k++) reader.recordLive(true, t0 + i)
     }
+    for (let k = 0; k < 50; k++) reader.recordLive(true, t0 + 100) // the last 50 answers all accepted: proven
     expect(reader.mayAnswerWithoutModel(t0 + 5000)).toBe(false)
     // it says when the oldest refusal leaves the hour: minutes, not the models' day
     const rest = reader.readerRestUntil(t0 + 5000)
     expect(rest).toBeGreaterThan(t0 + 5000)
     expect(rest).toBeLessThanOrEqual(t0 + 61 * 60 * 1000)
     expect(reader.mayAnswerWithoutModel(rest + 1)).toBe(true)
+  })
+  test('a proven reader\'s cap grows with its answers: ordinary refusals of many download lanes never pause it', async () => {
+    for (let i = 0; i < reader.MIN_SHADOW; i++) reader.recordShadow(true)
+    const t0 = Date.now()
+    for (let i = 0; i < 100; i++) {
+      reader.recordLive(false, t0 + i * 1000)
+      for (let k = 0; k < 11; k++) reader.recordLive(true, t0 + i * 1000) // 8 % refused, 1 200 answers an hour
+    }
+    expect(reader.mayAnswer(t0 + 101_000)).toBe(true) // 100 refused, above the plain 80
+    const st = await reader.readerStatus(t0 + 101_000)
+    expect(st.mode).toBe('live')
+    expect(st.hourlyCap).toBeGreaterThan(100)
   })
   test('a run of refusals PAUSES it, and it comes back after the pause', async () => {
     goLive()

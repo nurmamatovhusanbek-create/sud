@@ -101,7 +101,7 @@ Read this BEFORE changing a file: the right column is everything that can break.
 | `bill-rows.ts` | api/bills/export/route, api/bills/query/route, components/sections/bills.tsx, lib/api-types.ts, lib/bill-cases.ts, lib/bills-store.ts, lib/db-import.ts | core/__tests__/bill-rows.test.ts, lib/__tests__/bills-store.test.ts |
 | `billing-format.ts` | api/bills/export/route, api/court-cases/route, components/sections/bills.tsx, components/sections/cases.tsx, components/sections/found-cases.tsx, components/sections/overview.tsx, core/bill-cases.ts, +5 | core/__tests__/billing-format-dates.test.ts, core/__tests__/court-type.test.ts, server/__tests__/case-by-number.test.ts |
 | `brand-mark.ts` | components/proto/brand-mark.tsx, lib/print.ts, lib/report/render-ink.ts, lib/report/render.ts | core/__tests__/brand-mark.test.ts |
-| `captcha-notes.ts` | lib/billing.ts, lib/captcha-policy.ts, lib/public-orders/download-job.ts |  |
+| `captcha-notes.ts` | lib/billing.ts, lib/captcha-policy.ts, lib/public-orders/download-job.ts | core/__tests__/captcha-notes.test.ts |
 | `captcha-ocr.ts` | lib/captcha-ocr.ts, lib/captcha-png.ts, lib/captcha-reader.ts | core/__tests__/captcha-ocr.test.ts |
 | `captcha.ts` | core/captcha-ocr.ts, lib/billing.ts | lib/__tests__/captcha-memory.test.ts |
 | `case-freeze.ts` | lib/served-case.ts | core/__tests__/case-freeze.test.ts |
